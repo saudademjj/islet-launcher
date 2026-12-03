@@ -348,3 +348,116 @@ fn tweak(version: &mut VersionJson, tweaker: &str) {
             ]);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn version(libraries: &[&str]) -> VersionJson {
+        let libraries: Vec<Value> = libraries
+            .iter()
+            .map(|name| serde_json::json!({ "name": name }))
+            .collect();
+        serde_json::from_value(serde_json::json!({
+            "id": "1.12.2",
+            "type": "release",
+            "mainClass": "net.minecraft.client.main.Main",
+            "libraries": libraries,
+        }))
+        .unwrap()
+    }
+
+    fn library(name: &str) -> Library {
+        serde_json::from_value(serde_json::json!({ "name": name })).unwrap()
+    }
+
+    fn names(version: &VersionJson) -> Vec<&str> {
+        version.libraries.iter().map(|l| l.name.as_str()).collect()
+    }
+
+    #[test]
+    fn should_key_a_library_by_its_group_and_artifact() {
+        assert_eq!(key("com.example:artifact:1.0"), "com.example:artifact");
+        assert_eq!(
+            key("com.example:artifact:1.0:natives-linux"),
+            "com.example:artifact"
+        );
+        assert_eq!(key("com.example:artifact"), "com.example:artifact");
+        assert_eq!(key("artifact"), "artifact");
+    }
+
+    #[test]
+    fn should_drop_every_other_version_of_a_replaced_library() {
+        let mut version = version(&["com.example:artifact:1.0", "other:thing:2.0"]);
+        replace(&mut version, library("com.example:artifact:9.9"));
+        assert_eq!(
+            names(&version),
+            ["other:thing:2.0", "com.example:artifact:9.9"]
+        );
+    }
+
+    #[test]
+    fn should_drop_a_classifier_of_the_same_coordinate_too() {
+        let mut version = version(&["com.example:artifact:1.0:natives-linux"]);
+        replace(&mut version, library("com.example:artifact:1.0"));
+        assert_eq!(names(&version), ["com.example:artifact:1.0"]);
+    }
+
+    #[test]
+    fn should_append_a_library_it_did_not_have() {
+        let mut version = version(&["other:thing:2.0"]);
+        replace(&mut version, library("com.example:artifact:1.0"));
+        assert_eq!(
+            names(&version),
+            ["other:thing:2.0", "com.example:artifact:1.0"]
+        );
+    }
+
+    #[test]
+    fn should_append_the_tweak_to_the_legacy_arguments() {
+        let mut version = version(&[]);
+        version.minecraft_arguments = Some("--username Steve".into());
+        tweak(&mut version, "com.example.Tweaker");
+        assert_eq!(
+            version.minecraft_arguments.as_deref(),
+            Some("--username Steve --tweakClass com.example.Tweaker")
+        );
+        assert!(version.arguments.is_none());
+    }
+
+    #[test]
+    fn should_append_the_tweak_to_the_modern_arguments() {
+        let mut version = version(&[]);
+        tweak(&mut version, "com.example.Tweaker");
+        let game = version.arguments.as_ref().unwrap().game.clone();
+        assert_eq!(game.len(), 2);
+        assert!(matches!(&game[0], version::Argument::Plain(flag) if flag == "--tweakClass"));
+        assert!(
+            matches!(&game[1], version::Argument::Plain(name) if name == "com.example.Tweaker")
+        );
+    }
+
+    #[test]
+    fn should_keep_the_arguments_already_there_when_adding_a_tweak() {
+        let mut version = version(&[]);
+        version.arguments = Some(version::Arguments {
+            game: vec![version::Argument::Plain("--demo".into())],
+            ..Default::default()
+        });
+        tweak(&mut version, "com.example.Tweaker");
+        let game = version.arguments.as_ref().unwrap().game.clone();
+        assert_eq!(game.len(), 3);
+        assert!(matches!(&game[0], version::Argument::Plain(flag) if flag == "--demo"));
+    }
+
+    #[test]
+    fn should_add_the_tweak_each_time_it_is_asked_for() {
+        // The module does not deduplicate: asking twice adds the flag twice.
+        // If that changes, this test changes with it.
+        let mut version = version(&[]);
+        tweak(&mut version, "com.example.Tweaker");
+        tweak(&mut version, "com.example.Tweaker");
+        let game = version.arguments.as_ref().unwrap().game.clone();
+        assert_eq!(game.len(), 4);
+    }
+}
