@@ -108,16 +108,93 @@ pub(super) fn content_range_bounds(response: &reqwest::Response) -> Option<(u64,
         .get(reqwest::header::CONTENT_RANGE)?
         .to_str()
         .ok()?;
-    let (span, total) = value.strip_prefix("bytes ")?.split_once('/')?;
-    let (start, end) = span.split_once('-')?;
-    Some((
-        start.trim().parse().ok()?,
-        end.trim().parse().ok()?,
-        total.trim().parse().ok()?,
-    ))
+    parse_content_range(value)
+}
+
+/// Parses a `Content-Range` value of the form `bytes <start>-<end>/<total>`.
+///
+/// The range unit is case-insensitive (RFC 9110 section 14.1.2) and the
+/// surrounding whitespace is ignored. A wildcard total (`*`), a start after
+/// the end, and an end at or past the total are all rejected: the callers
+/// slice files with these bounds, so a header that cannot describe a real
+/// slice must not be trusted.
+pub(super) fn parse_content_range(value: &str) -> Option<(u64, u64, u64)> {
+    let (unit, rest) = value.trim().split_once(' ')?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    let (span, total) = rest.trim().split_once('/')?;
+    let (start, end) = span.trim().split_once('-')?;
+    let start: u64 = start.trim().parse().ok()?;
+    let end: u64 = end.trim().parse().ok()?;
+    let total: u64 = total.trim().parse().ok()?;
+    if start > end || end >= total {
+        return None;
+    }
+    Some((start, end, total))
 }
 
 /// Start offset of a `Content-Range: bytes <start>-<end>/<total>` header.
 pub(super) fn content_range_start(response: &reqwest::Response) -> Option<u64> {
     content_range_bounds(response).map(|(start, _, _)| start)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_content_range;
+
+    #[test]
+    fn should_read_a_standard_range() {
+        assert_eq!(parse_content_range("bytes 0-99/100"), Some((0, 99, 100)));
+    }
+
+    #[test]
+    fn should_accept_the_unit_in_any_case() {
+        assert_eq!(parse_content_range("Bytes 0-99/100"), Some((0, 99, 100)));
+        assert_eq!(parse_content_range("BYTES 10-19/20"), Some((10, 19, 20)));
+    }
+
+    #[test]
+    fn should_ignore_surrounding_whitespace() {
+        assert_eq!(parse_content_range("bytes 0-99/100  "), Some((0, 99, 100)));
+        assert_eq!(parse_content_range("  bytes 0-99/100"), Some((0, 99, 100)));
+        assert_eq!(parse_content_range("bytes  0-99/100"), Some((0, 99, 100)));
+        assert_eq!(parse_content_range("bytes 0-99 / 100"), Some((0, 99, 100)));
+    }
+
+    #[test]
+    fn should_accept_a_single_byte_range() {
+        assert_eq!(parse_content_range("bytes 0-0/1"), Some((0, 0, 1)));
+    }
+
+    #[test]
+    fn should_reject_a_wildcard_total() {
+        assert_eq!(parse_content_range("bytes */100"), None);
+    }
+
+    #[test]
+    fn should_reject_inverted_bounds() {
+        assert_eq!(parse_content_range("bytes 50-10/100"), None);
+    }
+
+    #[test]
+    fn should_reject_an_end_at_or_past_the_total() {
+        assert_eq!(parse_content_range("bytes 0-100/100"), None);
+        assert_eq!(parse_content_range("bytes 0-99/0"), None);
+    }
+
+    #[test]
+    fn should_reject_another_unit() {
+        assert_eq!(parse_content_range("items 0-99/100"), None);
+        assert_eq!(parse_content_range("bytes0-99/100"), None);
+    }
+
+    #[test]
+    fn should_reject_a_malformed_value() {
+        assert_eq!(parse_content_range(""), None);
+        assert_eq!(parse_content_range("bytes"), None);
+        assert_eq!(parse_content_range("bytes 0-99"), None);
+        assert_eq!(parse_content_range("bytes -99/100"), None);
+        assert_eq!(parse_content_range("bytes 0-x/100"), None);
+    }
 }
