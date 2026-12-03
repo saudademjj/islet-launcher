@@ -34,7 +34,7 @@ npx tsc --noEmit -p .            # 类型检查
 
 - `MC_LAUNCHER_DATA_DIR=<目录>`：使用独立的数据目录，不碰你真实的账号和世界。
 - 浏览器预览（`npm run dev`）在没有 Tauri 时自动换成 `web/src/api/mock.ts` 的演示后端，可以完整点击安装、启动、日志、登录等流程。新增后端命令时记得在这里补上演示实现。
-- 前后端接口自测：在 `web/.env.development.local` 写入 `VITE_SELFTEST=1`，再用独立数据目录运行 `npm run tauri dev`。`web/src/dev/selftest.ts` 会在真实窗口里依次调用各个命令、等待对应事件，结果写进数据目录下的 `logs/launcher.log.*`（搜索 `[selftest]`）。它会创建并删除一个世界和一个离线账号，不下载游戏文件。
+- 前后端接口自测：在 `web/.env.development.local` 写入 `VITE_SELFTEST=1`，再用独立数据目录运行 `npm run tauri dev`。`web/src/dev/selftest.ts` 会在真实窗口里依次调用各个命令、等待对应事件，结果写进数据目录下的 `logs/launcher.log.*`（搜索 `[selftest]`）。它会创建并删除一个临时世界并校验配置接口，不下载游戏文件。
 - 页面脚本报错会经 `frontend_log` 命令写进同一份日志；如果页面没能显示窗口，Rust 端 4 秒后会强制显示。
 
 ## 代码结构
@@ -60,7 +60,7 @@ scripts/                     打包、更新清单、第三方许可清单、字
 
 ## 界面约定
 
-- 视觉：森林绿外框、纸色内容区、草方块绿作唯一强调色，全部纯实色，不用渐变和毛玻璃；像素风图标和地形。
+- 视觉：森林绿外框、纸色内容区、亮绿色作唯一强调色，全部纯实色，不用渐变和毛玻璃；原创像素风图标和地形。
 - 动效：统一时长（120 / 200 / 300 ms），进场 ease-out、退场 ease-in；尊重系统和设置里的「减少动效」。
 - 文案：所有界面文字用 `t("中文", "English")` 同时写中英文。
 - 界面小字用的 Fusion Pixel 已按用到的字符子集化。构建与测试会自动执行 `npm run check:font`（零依赖校验）；新增中文文字导致缺字时，运行 `npm run font:subset`（或 `uv run --with fonttools --with brotli python3 scripts/subset-font.py --fetch`）即可自动下载缓存官方 OFL 源字体到 `.cache/fonts/` 并重新生成子集。

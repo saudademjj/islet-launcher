@@ -127,7 +127,7 @@ function Overlays() {
         {modal?.kind === "exportPack" && <ExportPack key="export-pack" id={modal.id} />}
         {modal?.kind === "exportServer" && <ExportServer key="export-server" id={modal.id} />}
         {modal?.kind === "remote" && <RemoteServer key={`remote-${modal.id}`} id={modal.id} />}
-        {modal?.kind === "serverMods" && <ServerModsDialog key={`server-mods-${modal.id}`} id={modal.id} address={modal.address} check={modal.check} offline={modal.offline} />}
+        {modal?.kind === "serverMods" && <ServerModsDialog key={`server-mods-${modal.id}`} id={modal.id} address={modal.address} check={modal.check} />}
         {modal?.kind === "tunnel" && <TunnelDialog key={`tunnel-${modal.id}`} id={modal.id} />}
         {modal?.kind === "group" && <GroupDialog key={`group-${modal.id}`} id={modal.id} />}
         {modal?.kind === "skin" && <SkinDialog key={`skin-${modal.accountId}`} accountId={modal.accountId} />}

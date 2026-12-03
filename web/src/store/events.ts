@@ -34,7 +34,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           remoteProgress: null,
           joinAfterFix: null,
         });
-        if (join && "Ok" in event.data) void s.launchInstance(join.id, undefined, join.address, join.offline, true);
+        if (join && "Ok" in event.data) void s.launchInstance(join.id, undefined, join.address, true);
         void s.refresh().then(() => {
           const { modal } = get();
           if (modal?.kind === "manage") {

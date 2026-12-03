@@ -469,8 +469,8 @@ fn map_minecraft_login_error(status: reqwest::StatusCode, body: &str) -> AppErro
     };
     let message = match status.as_u16() {
         403 => crate::core::i18n::pick(
-            "当前 Client ID 尚未通过 Mojang 应用审核（HTTP 403）；请等待审核通过，或在设置中填写已过审的 Client ID。",
-            "This Azure Client ID hasn't been approved by Mojang yet (HTTP 403); wait for approval, or enter an approved Client ID in Settings.",
+            "当前应用的微软登录尚未通过 Mojang 审核（HTTP 403）；请等待审核通过，或在设置中配置你自己的已过审 Azure 应用注册。",
+            "This application's Microsoft sign-in registration is pending Mojang approval (HTTP 403). Try again after approval, or configure your own Mojang-approved Azure App Registration in Settings.",
         ),
         429 => crate::core::i18n::pick(
             "Minecraft 登录请求过于频繁，请过一会儿再试。",

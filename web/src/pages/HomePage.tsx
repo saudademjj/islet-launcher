@@ -96,7 +96,7 @@ function ErrorBanner({ error, instance }: { error: LastError; instance: Instance
         actions={
           <>
             {fix && (
-              <Button variant="hero" size="sm" icon={error.code === "auth_offline" ? "play" : "user"} onClick={fix.run}>
+              <Button variant="hero" size="sm" icon="user" onClick={fix.run}>
                 {fix.label}
               </Button>
             )}
@@ -400,7 +400,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
             <span className="stage-continue-label">
               {t("继续存档", "Continue")}
               {worlds.worlds[0].icon ? <img className="stage-continue-icon" src={worlds.worlds[0].icon} alt="" /> : <Icon name="map" />}
-              <span className="truncate">{worlds.worlds[0].folder}</span>
+              <span className="truncate">{worlds.worlds[0].name || worlds.worlds[0].folder}</span>
             </span>
             {worlds.worlds[0].modifiedMs && <span className="stage-continue-when">{formatRelative(worlds.worlds[0].modifiedMs)}</span>}
           </motion.button>
@@ -589,7 +589,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
           <span className="fact-unit">{t("个", "")}</span>
         </div>
         <span className="fact-sub truncate">
-          {!worlds ? t("正在读取…", "Loading…") : worlds.worlds[0] ? t(`最近的存档：${worlds.worlds[0].folder}`, `Latest: ${worlds.worlds[0].folder}`) : t("还没有存档", "No saves yet")}
+          {!worlds ? t("正在读取…", "Loading…") : worlds.worlds[0] ? t(`最近的存档：${worlds.worlds[0].name || worlds.worlds[0].folder}`, `Latest: ${worlds.worlds[0].name || worlds.worlds[0].folder}`) : t("还没有存档", "No saves yet")}
         </span>
         <Icon name="chevronRight" className="fact-go" />
       </button>
@@ -809,7 +809,7 @@ function Welcome({ hasInstances }: { hasInstances: boolean }) {
     {
       title: t("登录微软账号", "Sign in with Microsoft"),
       text: t("需验证已拥有 Minecraft Java 版的微软账号", "Requires a Microsoft account that owns Minecraft: Java Edition"),
-      done: account !== null,
+      done: account?.ownership === true,
       action: <FirstSignIn onMore={() => s.setPage("accounts")} />,
     },
     {

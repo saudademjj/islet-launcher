@@ -1,7 +1,7 @@
 // Development-only end-to-end check of the command/event contract with the
 // real Rust backend. Enabled by VITE_SELFTEST=1 in a dev server; results go to
 // the launcher log under target "web". Run it against a scratch data
-// directory (MC_LAUNCHER_DATA_DIR): it creates and removes an instance and an
+// directory (MC_LAUNCHER_DATA_DIR): it creates and removes an instance and updates
 // settings, but downloads no game files.
 
 import { backend, call, toError } from "../api/backend";

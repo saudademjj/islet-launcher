@@ -126,7 +126,7 @@ impl AppServices {
         let mut saved = remote::load(&self.paths, id).ok_or_else(not_set_up)?;
         saved.memory_mb = target.memory_mb;
         saved.game_port = target.game_port;
-        saved.online_mode = target.online_mode;
+        saved.online_mode = true;
         saved.address = target.address;
         saved.autostart = target.autostart;
         saved.daily_backup = target.daily_backup;
@@ -254,7 +254,7 @@ impl AppServices {
                 memory_mb: target.memory_mb,
                 world: if update { None } else { options.world.clone() },
                 port: target.game_port,
-                online_mode: target.online_mode,
+                online_mode: true,
                 client_pack: true,
                 address: target.public_address(),
                 host_uuid: None,

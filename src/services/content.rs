@@ -524,7 +524,7 @@ impl AppServices {
             settings.download_source,
         ))?;
         if options.world.is_some() {
-            options.host_uuid = self.host_uuid(&instance, options.online_mode);
+            options.host_uuid = self.host_uuid(&instance);
         }
         let summary = runtime.block_on(crate::core::server_pack::create(&http, &self.paths, &instance, &base, Path::new(&java.path), settings.download_source, &options, destination, cancel))?;
         if !options.client_pack {

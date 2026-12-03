@@ -251,7 +251,7 @@ fn paper_project_kit_and_deploy() {
 
     // A Paper project with a plugin: no install, never in the world list.
     let project = services.create_server_project("Paper", VERSION, "paper").unwrap();
-    let settings = ServerProject { motd: "Islet Paper".into(), port: game_port, online_mode: false, memory_mb: 0, ..ServerProject::default() };
+    let settings = ServerProject { motd: "Islet Paper".into(), port: game_port, online_mode: true, memory_mb: 0, ..ServerProject::default() };
     services.configure_server_project(&project.id, "Paper", VERSION, "paper", settings).unwrap();
     let plugin = modrinth(&runtime, "chunky", "paper", &paths.instance_game_dir(&project.id).join("mods"));
     assert!(services.install_instance(&project.id).is_err(), "a project is never installed or played");
@@ -259,7 +259,7 @@ fn paper_project_kit_and_deploy() {
     // Exported: the server, its plugin and the deploy kit.
     let kit = root.path().join("kit");
     std::fs::create_dir_all(&kit).unwrap();
-    let options = ServerOptions { accept_eula: true, memory_mb: 0, world: None, port: game_port, online_mode: false, client_pack: false, address: String::new(), ..Default::default() };
+    let options = ServerOptions { accept_eula: true, memory_mb: 0, world: None, port: game_port, online_mode: true, client_pack: false, address: String::new(), ..Default::default() };
     services.file_operation(&project.id, FileOperation::ExportServer { destination: kit.clone(), options }).unwrap();
     println!("export: {}", operation(&events, &runtime));
     for file in ["server.jar", "start.sh", "start.bat", "islet.sh", ".islet/java-x86_64", ".islet/java-aarch64", "eula.txt"] {

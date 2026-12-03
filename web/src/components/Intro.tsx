@@ -1,41 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
-import { paintGrid } from "../lib/pixel";
-import { INTRO_TOP_TILE, Celestial, Clouds, PixelSvg, PX } from "./Pixel";
+import { BrandMark, Celestial, Clouds, PX } from "./Pixel";
 
-// The intro, in milliseconds from the first frame the window shows: nine
-// blocks fall into an island, a sun steps up behind it and a tree grows,
+// The intro, in milliseconds from the first frame the window shows: the
+// lighthouse island emblem settles under drifting clouds and sun rays,
 // the name fills in, then the whole screen breaks into squares that shrink
-// away over the launcher. Solid paints only; the motion steps the way the
-// game's own sprites do.
+// away over the launcher.
 
-const U = PX * 2; // one pixel of the intro's art
-const B = U * 8; // one block
-const CELL = 60; // one square of the closing mosaic
+const U = PX * 2;
+const B = U * 8;
+const CELL = 60;
 
-const DROP_AT = 120;
-const DROP_GAP = 60;
-const DROP = 300;
-const LEAVE_AT = 2100;
+const LANDED = 520;
+const LEAVE_AT = 1950;
 const LEAVE = 760;
-
-const DIRT = paintGrid(["ddDddedd", "dedddDdd", "dddDdddd", "dDdddeDd", "ddedDddd", "dDdddddD", "dddeddDd", "ddDddddd"], { d: "d", D: "d2", e: "d3" });
-const TREE = paintGrid([".llllll.", "llLlllll", "lllllLll", "lLllllll", "llllLlll", ".llllll.", "...ww...", "...ww...", "...ww..."], { l: "l", L: "l2", w: "w" });
-const FLOWER = paintGrid([".f.", "fdf", ".f.", ".l."], { f: "f", d: "d3", l: "l" });
-
-// Bottom up, so each block lands on the one below it.
-const ISLAND = [
-  [2, 2],
-  [1, 1],
-  [2, 1],
-  [3, 1],
-  [0, 0],
-  [1, 0],
-  [2, 0],
-  [3, 0],
-  [4, 0],
-].map(([col, row], i) => ({ col, row, at: DROP_AT + i * DROP_GAP }));
-const LANDED = DROP_AT + (ISLAND.length - 1) * DROP_GAP + DROP;
 
 const RAYS = Array.from({ length: 8 }, (_, i) => {
   const angle = (i / 8) * Math.PI * 2;
@@ -58,7 +36,6 @@ function mosaic() {
     const scatter = ((x * 73 + y * 151) % 7) * 10;
     return Math.round(60 + (Math.hypot(x - cx, y - cy) / far) * 360 + scatter);
   });
-  // Clouds wide enough to drift a little without showing an edge.
   return { cols, delays, sky: Math.ceil(window.innerWidth / (PX * 4)) + 24 };
 }
 
@@ -69,9 +46,6 @@ export function Intro({ onDone }: { onDone(): void }) {
   done.current = onDone;
   const grid = useMemo(mosaic, []);
 
-  // WebKit holds animation frames while the window is still hidden, so the
-  // first one marks when the intro can be seen. A timer backs it up, so a
-  // window that never paints can't keep the launcher covered.
   useEffect(() => {
     const start = () => setPhase((p) => (p === "wait" ? "play" : p));
     const frame = requestAnimationFrame(start);
@@ -88,7 +62,6 @@ export function Intro({ onDone }: { onDone(): void }) {
     return () => window.clearTimeout(timer);
   }, [phase]);
 
-  // Until it starts to leave, input skips the intro and goes no further.
   useEffect(() => {
     if (phase === "leave") return;
     const skip = (e: Event) => {
@@ -113,40 +86,26 @@ export function Intro({ onDone }: { onDone(): void }) {
       </div>
       <Clouds seed="islet-intro" cols={grid.sky} rows={14} unit={PX} className="intro-sky" />
       <div className="intro-stage" style={{ "--u": `${U}px`, "--b": `${B}px` } as CSSProperties}>
-        <div className="intro-scene" style={{ width: 5 * B, height: 3 * B, ...at(LANDED) }}>
-          <div className="intro-sun" style={{ left: 4 * B, top: -2.5 * B, ...at(760) }}>
+        <div className="intro-scene" style={{ width: 96, height: 96, ...at(LANDED) }}>
+          <div className="intro-sun" style={{ left: 88, top: -64, ...at(560) }}>
             {RAYS.map((ray, i) => (
-              <i key={i} className="intro-ray" style={{ "--x": `${ray.x}px`, "--y": `${ray.y}px`, ...at(1350) } as CSSProperties} />
+              <i key={i} className="intro-ray" style={{ "--x": `${ray.x}px`, "--y": `${ray.y}px`, ...at(1150) } as CSSProperties} />
             ))}
             <Celestial night={false} unit={PX} />
           </div>
-          <div className="intro-tree" style={{ left: 3 * B, top: -TREE.height * U, ...at(LANDED) }}>
-            <PixelSvg art={TREE} unit={U} />
+          <div className="intro-block" style={{ left: 0, top: 0, ...at(120) }}>
+            <BrandMark size={96} />
           </div>
-          <div className="intro-flower" style={{ left: B + 2 * U, top: -FLOWER.height * U, ...at(LANDED + 160) }}>
-            <PixelSvg art={FLOWER} unit={U} />
-          </div>
-          <div className="intro-flower" style={{ left: 4 * B + 3 * U, top: -FLOWER.height * U, ...at(LANDED + 240) }}>
-            <PixelSvg art={FLOWER} unit={U} />
-          </div>
-          {ISLAND.map((block) => (
-            <div key={`${block.col}-${block.row}`} className={`intro-block${block.row === 0 ? " grass" : ""}`} style={{ left: block.col * B, top: block.row * B, ...at(block.at) }}>
-              <PixelSvg art={block.row === 0 ? INTRO_TOP_TILE : DIRT} unit={U} />
-              <i className="intro-dust left" />
-              <i className="intro-dust high" />
-              <i className="intro-dust right" />
-            </div>
-          ))}
         </div>
         <div className="intro-word">
           <span className="intro-han">
-            <span style={at(1050)}>草</span>
-            <span style={at(1130)}>岛</span>
+            <span style={at(800)}>草</span>
+            <span style={at(880)}>岛</span>
           </span>
-          <i className="intro-bar" style={at(1250)} />
+          <i className="intro-bar" style={at(1000)} />
           <span className="intro-latin">
             {"ISLET".split("").map((letter, i) => (
-              <span key={i} style={at(1300 + i * 50)}>
+              <span key={i} style={at(1050 + i * 50)}>
                 {letter}
               </span>
             ))}

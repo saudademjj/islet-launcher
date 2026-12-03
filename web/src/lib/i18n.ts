@@ -30,7 +30,7 @@ export const isEnglish = lang === "en";
 
 if (typeof document !== "undefined") {
   document.documentElement.lang = isEnglish ? "en" : "zh-CN";
-  if (isEnglish) document.title = "Islet";
+  document.title = isEnglish ? "Islet" : "草岛";
 }
 
 export function t(zh: string, en: string): string {

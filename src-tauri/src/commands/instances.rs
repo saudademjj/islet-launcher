@@ -266,9 +266,8 @@ pub async fn launch_instance(
     id: String,
     world: Option<String>,
     server: Option<String>,
-    offline: Option<bool>,
 ) -> CmdResult<()> {
-    state.services().launch_instance(&id, world, server, offline.unwrap_or(false)).map_err(fail)
+    state.services().launch_instance(&id, world, server).map_err(fail)
 }
 
 #[tauri::command]

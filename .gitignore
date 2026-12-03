@@ -11,6 +11,7 @@ __pycache__/
 # Local agent configuration and working notes
 /.claude/
 /notes/
+/promo/
 
 # Local environment files (templates stay tracked)
 .env

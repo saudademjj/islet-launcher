@@ -239,7 +239,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
         list.push({
           id: `save:${instance.id}:${world.folder}`,
           kind: "save",
-          label: world.folder,
+          label: world.name || world.folder,
           sub: t(`存档 · ${instance.name}${world.modifiedMs ? ` · ${formatRelative(world.modifiedMs)}` : ""}`, `Save · ${instance.name}${world.modifiedMs ? ` · ${formatRelative(world.modifiedMs)}` : ""}`),
           keywords: `save world 存档 ${instance.name}`,
           icon: world.icon ? <img className="palette-img pixelated" src={world.icon} alt="" /> : <Icon name="map" />,
@@ -250,7 +250,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
           preview: () => (
             <div className="pv">
               <div className="pv-figure">{world.icon ? <img className="pv-save pixelated" src={world.icon} alt="" /> : <Icon name="map" size={32} />}</div>
-              <div className="pv-title">{world.folder}</div>
+              <div className="pv-title">{world.name || world.folder}</div>
               <dl className="pv-facts">
                 <dt>{t("所在世界", "World")}</dt>
                 <dd>{instance.name}</dd>

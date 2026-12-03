@@ -343,7 +343,7 @@ html.reduce-motion *::after {
 }
 
 .crash-report-note {
-  margin-right: auto;
+  margin: 4px 0 0;
   color: var(--faint);
   font-size: var(--text-xs);
 }

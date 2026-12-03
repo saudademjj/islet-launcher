@@ -525,13 +525,13 @@ export function SettingsPage() {
           </Section>
 
           <Section id="download" icon="download" title={t("下载", "Download")}>
-            <Field label={t("下载源", "Download source")} hint={t("国内推荐镜像源，失败时自动切换官方源", "Mirror is faster in mainland China, with official fallback")}>
+            <Field label={t("下载源", "Download source")} hint={t("默认走 Mojang 官方源；中国大陆可切换镜像，失败时自动回退官方源", "Uses Mojang official servers by default; optional mirror with official fallback")}>
               <div>
                 <Segmented
                   value={form.downloadSource}
                   options={[
-                    { value: "bmclapi", label: t("BMCLAPI 镜像", "BMCLAPI mirror") },
                     { value: "official", label: t("Mojang 官方", "Mojang official") },
+                    { value: "bmclapi", label: t("BMCLAPI 镜像", "BMCLAPI mirror") },
                   ]}
                   onChange={(downloadSource) => set({ downloadSource })}
                 />
@@ -750,10 +750,10 @@ export function SettingsPage() {
                         <li>{t("Microsoft Entra ID → 应用注册 → 新注册", "Microsoft Entra ID → App registrations → New registration")}</li>
                         <li>{t("受支持的账户类型选择「仅个人 Microsoft 帐户」", "For supported account types choose \"Personal Microsoft accounts only\"")}</li>
                         <li>
-                          {t("重定向 URI 选择「移动和桌面应用程序」，填写 ", "For the redirect URI choose \"Mobile and desktop applications\" and enter ")}<span className="mono">http://localhost</span>
+                          {t("重定向 URI 选择「移动和桌面应用程序」，填写 ", "For the redirect URI choose \"Mobile and desktop applications\" and enter ")}<span className="mono">http://localhost/callback</span>
                         </li>
                         <li>{t("在「身份验证」中启用「允许公共客户端流」", "Under Authentication turn on \"Allow public client flows\"")}</li>
-                        <li>{t("创建后复制「应用程序(客户端) ID」粘贴到上面", "Copy the \"Application (client) ID\" and paste it above")}</li>
+                        <li>{t("向 Mojang 提交 AppID 审核（aka.ms/mce-reviewappid），通过后将「应用程序(客户端) ID」粘贴到上面", "Request Mojang Minecraft API access (aka.ms/mce-reviewappid), then paste your Application (client) ID above")}</li>
                       </ol>
                       <Button size="sm" icon="external" onClick={() => void s.openUrl(AZURE_PORTAL)}>
                         {t("打开 Azure Portal", "Open Azure Portal")}
@@ -778,7 +778,7 @@ export function SettingsPage() {
               <div className="col">
                 <span className="setting-name">{t("开源许可", "License")}</span>
                 <span className="field-hint">
-                  {t("GPL-3.0 开源。非 Mojang 或 Microsoft 官方产品。", "Open source under GPL-3.0. Not an official Mojang or Microsoft product.")}
+                  {t("GPL-3.0 开源。非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联。", "Open source under GPL-3.0. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.")}
                 </span>
               </div>
               <Button size="sm" variant="ghost" icon="external" onClick={() => void useStore.getState().openUrl(REPOSITORY)}>

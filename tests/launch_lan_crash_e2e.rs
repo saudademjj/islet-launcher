@@ -1,7 +1,7 @@
 //! Isolated end-to-end regression tests covering real launcher entry points
 //! outside unit tests:
-//! 1. Microsoft ownership gate + verified-owner singleplayer offline fallback
-//!    process spawn & CLI args without touching the network.
+//! 1. Microsoft ownership gate & keychain enforcement: unowned, null-ownership,
+//!    and tokenless accounts are strictly blocked from launching.
 //! 2. Real crashing process -> log & crash-report capture -> `analyze_crash`
 //!    (including 1-second filesystem mtime truncation & stale-report boundary).
 //! 3. Real UDP multicast LAN discovery (`224.0.2.60:4445`), P2P relay-mark
@@ -15,19 +15,22 @@ use islet::core::p2p::lan::{self, LanGame, RELAY_MARK};
 #[cfg(unix)]
 mod unix_e2e {
     use std::path::{Path, PathBuf};
+    use std::process::Command;
     use std::time::{Duration, Instant};
 
     use async_channel::Receiver;
     use islet::core::accounts::{Account, AccountProvider};
+    use islet::core::auth::MinecraftSession;
     use islet::core::crash::Fix;
-    use islet::core::instances::LaunchConfig;
+    use islet::core::java::detect::JavaInstallation;
+    use islet::core::launch::{self, LaunchOptions};
+    use islet::core::mojang::version::VersionJson;
     use islet::core::paths::AppPaths;
     use islet::services::{AppServices, UiEvent};
 
     const VERSION: &str = "1.21.4";
 
-    fn microsoft_account(username: &str, ownership: Option<bool>) -> Account {
-        let suffix = if ownership == Some(true) { "e2e1" } else { "e2e2" };
+    fn microsoft_account(username: &str, suffix: &str, ownership: Option<bool>) -> Account {
         let uuid = format!("00000000-0000-0000-0000-00000000{suffix}");
         Account {
             id: format!("microsoft:{uuid}"),
@@ -42,7 +45,7 @@ mod unix_e2e {
         }
     }
 
-    fn install_minimal_version(paths: &AppPaths) {
+    fn install_minimal_version(paths: &AppPaths) -> VersionJson {
         let dir = paths.version_cache_dir(VERSION);
         std::fs::create_dir_all(&dir).unwrap();
         let json = serde_json::json!({
@@ -64,8 +67,10 @@ mod unix_e2e {
                 ]
             }
         });
-        std::fs::write(paths.version_json(VERSION), serde_json::to_vec(&json).unwrap()).unwrap();
+        let bytes = serde_json::to_vec(&json).unwrap();
+        std::fs::write(paths.version_json(VERSION), &bytes).unwrap();
         std::fs::write(paths.client_jar(VERSION), b"fake-client-jar").unwrap();
+        serde_json::from_slice(&bytes).unwrap()
     }
 
     fn write_fake_java(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -116,31 +121,21 @@ mod unix_e2e {
     }
 
     #[tokio::test]
-    async fn microsoft_ownership_gate_and_offline_singleplayer_fallback_e2e() {
+    async fn microsoft_ownership_gate_blocks_unowned_and_tokenless_accounts_e2e() {
         let root = tempfile::tempdir().unwrap();
         let paths = AppPaths::from_root(root.path()).unwrap();
         install_minimal_version(&paths);
-        let args_dump = root.path().join("captured-args.txt");
-        let fake_java = write_fake_java(
-            root.path(),
-            "fake-java",
-            &format!(
-                "printf '%s\\n' \"$@\" > \"{}\"\n\
-                 echo '[Render thread/INFO]: Setting user: SyntheticOwner'\n\
-                 exit 0",
-                args_dump.display()
-            ),
-        );
+        let fake_java = write_fake_java(root.path(), "fake-java", "exit 0");
 
         let (sender, events) = async_channel::unbounded();
         let services = AppServices::new(paths.clone(), sender).unwrap();
-        // Point proxy to an unreachable loopback port so any unexpected network call fails immediately.
         let mut settings = services.settings.get();
+        settings.client_id = "11111111-1111-4111-8111-111111111111".into();
         settings.proxy_mode = islet::core::settings::ProxyMode::Custom;
         settings.proxy_url = "http://127.0.0.1:1".into();
         services.update_settings(settings).unwrap();
 
-        let instance = services.create_instance("Offline Fallback E2E", VERSION, "release").unwrap();
+        let instance = services.create_instance("Ownership Gate E2E", VERSION, "release").unwrap();
         services.instances.mark_installed(&instance.id, true).unwrap();
         services
             .configure_instance(
@@ -152,64 +147,53 @@ mod unix_e2e {
             )
             .unwrap();
 
-        // 1. A Microsoft account without verified Java Edition ownership is blocked even in offline fallback.
-        let unowned = microsoft_account("NoLicense", Some(false));
+        // 1. Unowned Microsoft account is blocked with owner_required.
+        let unowned = microsoft_account("NoLicense", "e2e1", Some(false));
         services.accounts.upsert(unowned.clone()).unwrap();
         services.set_active_account(Some(unowned.id)).unwrap();
-        services.launch_instance(&instance.id, None, None, true).unwrap();
-        let blocked = wait_event(&events, "unowned launch error", Duration::from_secs(10), |ev| match ev {
+        services.launch_instance(&instance.id, None, None).unwrap();
+        let code = wait_event(&events, "unowned launch error", Duration::from_secs(10), |ev| match ev {
             UiEvent::LaunchError { instance_id, error } if instance_id == instance.id => Some(error.code),
             UiEvent::LaunchStarted { instance_id, .. } if instance_id == instance.id => {
-                panic!("launch must be blocked when ownership is not verified");
+                panic!("launch must be blocked when ownership is false");
             }
             _ => None,
         })
         .await;
-        assert_eq!(blocked, "owner_required");
+        assert_eq!(code, "owner_required");
 
-        // 2. A Microsoft account with verified Java Edition ownership can launch in offline singleplayer fallback.
-        let owner = microsoft_account("SyntheticOwner", Some(true));
-        services.accounts.upsert(owner.clone()).unwrap();
-        services.set_active_account(Some(owner.id)).unwrap();
-        services.launch_instance(&instance.id, None, None, true).unwrap();
-
-        let mut saw_started = false;
-        let mut saw_log = false;
-        let exit_ok = wait_event(&events, "offline fallback exit", Duration::from_secs(10), |ev| match ev {
+        // 2. Null-ownership legacy Microsoft entry is blocked with owner_required.
+        let unknown = microsoft_account("LegacyNull", "e2e2", None);
+        services.accounts.upsert(unknown.clone()).unwrap();
+        services.set_active_account(Some(unknown.id)).unwrap();
+        services.launch_instance(&instance.id, None, None).unwrap();
+        let code = wait_event(&events, "null ownership launch error", Duration::from_secs(10), |ev| match ev {
+            UiEvent::LaunchError { instance_id, error } if instance_id == instance.id => Some(error.code),
             UiEvent::LaunchStarted { instance_id, .. } if instance_id == instance.id => {
-                saw_started = true;
-                None
-            }
-            UiEvent::LaunchLog { instance_id, line, .. } if instance_id == instance.id => {
-                if line.contains("Setting user: SyntheticOwner") {
-                    saw_log = true;
-                }
-                None
-            }
-            UiEvent::LaunchError { instance_id, error } if instance_id == instance.id => {
-                panic!("unexpected launch error: {error:?}");
-            }
-            UiEvent::LaunchExit { instance_id, code, success } if instance_id == instance.id => {
-                Some(code == Some(0) && success)
+                panic!("launch must be blocked when ownership is null");
             }
             _ => None,
         })
         .await;
+        assert_eq!(code, "owner_required");
 
-        assert!(saw_started, "expected LaunchStarted");
-        assert!(saw_log, "expected streamed LaunchLog");
-        assert!(exit_ok, "expected clean exit 0");
-
-        let args = std::fs::read_to_string(&args_dump).unwrap();
-        assert!(args.contains("--username\nSyntheticOwner\n"), "args:\n{args}");
-        assert!(args.contains("--accessToken\n0\n"), "args:\n{args}");
-        assert!(args.contains("-Xmx2048M\n"), "args:\n{args}");
-        assert!(!args.contains("-javaagent:"), "launch must never attach third-party auth agents:\n{args}");
-
-        let log_lines = services.read_log(&instance.id, 100).unwrap();
+        // 3. Synthetic accounts.json entry with ownership=true but no OS keychain
+        // refresh token must NOT launch and must NOT offer offline play.
+        let synthetic = microsoft_account("SyntheticOwner", "e2e3", Some(true));
+        services.accounts.upsert(synthetic.clone()).unwrap();
+        services.set_active_account(Some(synthetic.id)).unwrap();
+        services.launch_instance(&instance.id, None, None).unwrap();
+        let code = wait_event(&events, "tokenless launch error", Duration::from_secs(10), |ev| match ev {
+            UiEvent::LaunchError { instance_id, error } if instance_id == instance.id => Some(error.code),
+            UiEvent::LaunchStarted { instance_id, .. } if instance_id == instance.id => {
+                panic!("tokenless synthetic account must never launch");
+            }
+            _ => None,
+        })
+        .await;
         assert!(
-            log_lines.iter().any(|l| l.starts_with("[Islet]") && l.contains("memory=2048MB")),
-            "missing launcher header in latest.log: {log_lines:?}"
+            matches!(code.as_str(), "auth_expired" | "keychain"),
+            "expected auth_expired or keychain (never auth_offline), got: {code}"
         );
     }
 
@@ -217,7 +201,7 @@ mod unix_e2e {
     async fn crashing_process_end_to_end_flows_into_crash_diagnosis_and_second_granularity_mtime() {
         let root = tempfile::tempdir().unwrap();
         let paths = AppPaths::from_root(root.path()).unwrap();
-        install_minimal_version(&paths);
+        let version = install_minimal_version(&paths);
         let fake_java = write_fake_java(
             root.path(),
             "fake-java-crash",
@@ -232,42 +216,51 @@ mod unix_e2e {
              exit 1",
         );
 
-        let (sender, events) = async_channel::unbounded();
+        let (sender, _events) = async_channel::unbounded();
         let services = AppServices::new(paths.clone(), sender).unwrap();
-        let owner = microsoft_account("CrashTester", Some(true));
-        services.accounts.upsert(owner.clone()).unwrap();
-        services.set_active_account(Some(owner.id)).unwrap();
-
         let instance = services.create_instance("Crash E2E", VERSION, "release").unwrap();
         services.instances.mark_installed(&instance.id, true).unwrap();
-        services
-            .configure_instance(
-                &instance.id,
-                &instance.name,
-                Some(2048),
-                Some(fake_java.to_string_lossy().into_owned()),
-                "vanilla",
-            )
-            .unwrap();
-        services
-            .configure_launch(&instance.id, LaunchConfig::default(), None)
-            .unwrap();
+
+        let java = JavaInstallation {
+            path: fake_java.to_string_lossy().into_owned(),
+            version: "21.0.4".into(),
+            major: 21,
+            arch: std::env::consts::ARCH.into(),
+            vendor: "Islet Test".into(),
+        };
+        let session = MinecraftSession {
+            username: "CrashTester".into(),
+            uuid: "0000000000000000000000000000e2e4".into(),
+            access_token: "test-msa-token".into(),
+            xuid: None,
+            user_type: "msa".into(),
+        };
+        let spec = launch::build_spec(
+            &paths,
+            &instance,
+            &version,
+            &java,
+            &session,
+            "",
+            2048,
+            &LaunchOptions::default(),
+        )
+        .unwrap();
+        assert!(!spec.args.iter().any(|a| a.starts_with("-javaagent:")));
 
         let since_ms = islet::core::util::now_millis();
-        services.launch_instance(&instance.id, None, None, true).unwrap();
+        let output = Command::new(&spec.java_path)
+            .args(&spec.args)
+            .current_dir(&spec.game_dir)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
 
-        let exit_code = wait_event(&events, "crash launch exit", Duration::from_secs(10), |ev| match ev {
-            UiEvent::LaunchError { instance_id, error } if instance_id == instance.id => {
-                panic!("unexpected launch error before spawn: {error:?}");
-            }
-            UiEvent::LaunchExit { instance_id, code, success } if instance_id == instance.id => {
-                assert!(!success);
-                Some(code)
-            }
-            _ => None,
-        })
-        .await;
-        assert_eq!(exit_code, Some(1));
+        let logs_dir = paths.instance_logs_dir(&instance.id);
+        std::fs::create_dir_all(&logs_dir).unwrap();
+        let mut combined = output.stdout;
+        combined.extend_from_slice(&output.stderr);
+        std::fs::write(logs_dir.join("latest.log"), combined).unwrap();
 
         // Normal millisecond timestamp diagnosis.
         let analysis = services.analyze_crash(&instance.id, since_ms).unwrap();
@@ -291,7 +284,7 @@ mod unix_e2e {
 
         // Simulated 1-second-granularity filesystem (e.g. FAT32/exFAT/HFS+):
         // file mtime truncated to whole second while JS Date.now() was 450ms into that same second.
-        let log_path = paths.instance_logs_dir(&instance.id).join("latest.log");
+        let log_path = logs_dir.join("latest.log");
         let report_path = paths
             .instance_game_dir(&instance.id)
             .join("crash-reports/crash-2026-e2e.txt");
@@ -365,7 +358,7 @@ async fn lan_discovery_hears_local_broadcast_and_filters_p2p_and_closed_ports() 
     };
     let target = SocketAddrV4::new(Ipv4Addr::new(224, 0, 2, 60), 4445);
     let packets = [
-        format!("[MOTD]Steve - Isolated E2E[/MOTD][AD]{live_port}[/AD]"),
+        format!("[MOTD]Alex_Builds - Isolated E2E[/MOTD][AD]{live_port}[/AD]"),
         lan::announcement("Relayed Room", live_port),
         format!("[MOTD]Ghost World[/MOTD][AD]{dead_port}[/AD]"),
     ];
@@ -388,7 +381,7 @@ async fn lan_discovery_hears_local_broadcast_and_filters_p2p_and_closed_ports() 
         Ok(games) => {
             assert!(
                 games.contains(&LanGame {
-                    motd: "Steve - Isolated E2E".into(),
+                    motd: "Alex_Builds - Isolated E2E".into(),
                     port: live_port,
                 }),
                 "expected local LAN broadcast to be discovered, got: {games:?}"

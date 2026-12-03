@@ -7,13 +7,11 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
-use super::accounts::offer_offline;
 use super::{
     AppServices, CrashAnalysis, InstancePaths, LaunchTarget, STOP_GRACE, UiEvent,
     instance_mod_count, load_version, lock, projects,
 };
 use crate::core::accounts::Account;
-use crate::core::auth::offline;
 use crate::core::crash;
 use crate::core::error::{AppError, AppResult};
 use crate::core::instances::Instance;
@@ -204,14 +202,11 @@ impl AppServices {
     /// Starts the game; with `world`, it opens that singleplayer world
     /// directly instead of the title screen (Minecraft 1.20+); with `server`,
     /// it joins that server.
-    /// `offline` plays as the account without signing in, for when its
-    /// sign-in servers can't be reached: singleplayer works, online servers don't.
     pub fn launch_instance(
         self: &Arc<Self>,
         instance_id: &str,
         world: Option<String>,
         server: Option<String>,
-        offline: bool,
     ) -> AppResult<()> {
         self.ensure_idle(instance_id)?;
         if self.instances.get(instance_id)?.server.is_some() {
@@ -264,7 +259,7 @@ impl AppServices {
                 _ => LaunchTarget::Title,
             };
             let result = run_this
-                .run_launch(&id, &instance, &settings, &account, target, offline)
+                .run_launch(&id, &instance, &settings, &account, target)
                 .await;
             lock(&this.starting).remove(&id);
             if let Err(error) = result {
@@ -278,18 +273,12 @@ impl AppServices {
         Ok(())
     }
 
-    /// Live status of a server: players, latency, message of the day.
-    /// The UUID the host plays as on a server, so their things from the save
-    /// come along: the Microsoft one on an online-mode server, the one the
-    /// server derives from the name otherwise.
-    pub(super) fn host_uuid(&self, instance: &Instance, online_mode: bool) -> Option<String> {
+    /// The Microsoft UUID the host plays as on a server, so their player data
+    /// from the save carries over.
+    pub(super) fn host_uuid(&self, instance: &Instance) -> Option<String> {
         let account_id = instance.account_id.clone().filter(|id| self.accounts.get(id).is_some()).or_else(|| self.settings.get().active_account_id)?;
         let account = self.accounts.get(&account_id)?;
-        let uuid = if online_mode {
-            account.uuid.replace('-', "")
-        } else {
-            crate::core::auth::offline::offline_uuid(&account.username).replace('-', "")
-        };
+        let uuid = account.uuid.replace('-', "");
         let uuid = uuid::Uuid::parse_str(&uuid).ok()?;
         Some(uuid.hyphenated().to_string())
     }
@@ -376,18 +365,13 @@ impl AppServices {
         settings: &Settings,
         account: &Account,
         target: LaunchTarget<'_>,
-        offline: bool,
     ) -> AppResult<()> {
-        // Every launch requires a Microsoft account with verified Minecraft:
-        // Java Edition ownership.
+        // Every launch requires a verified Microsoft account owning
+        // Minecraft: Java Edition with a live Mojang session.
         if !account.owns_game() {
             return Err(crate::core::accounts::owner_required());
         }
-        let session = if offline {
-            offline::session(account)
-        } else {
-            self.session_for_account(account).await.map_err(|err| offer_offline(account, err))?
-        };
+        let session = self.session_for_account(account).await?;
         let version = load_version(&self.paths, instance)?;
         if matches!(target, LaunchTarget::World(_)) && !launch::supports_quick_play(&version) {
             return Err(AppError::new(

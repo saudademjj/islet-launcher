@@ -64,3 +64,7 @@ shasum -a 256 Islet-0.5.0-arm64.dmg                        # macOS / Linux
 - 游戏崩溃时启动器会自动分析原因，多数情况下可以一键修复。
 - 启动器自己的日志在数据目录下的 `logs/`。
 - 仍然解决不了，请[提交 Issue](https://github.com/saudademjj/islet-launcher/issues/new/choose)，附上日志面板里「上传日志求助」得到的链接。
+
+---
+
+非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联（NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.）。

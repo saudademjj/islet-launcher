@@ -1,6 +1,5 @@
 use tokio::io::BufReader;
 
-use super::accounts::offer_offline;
 use super::launch::{
     analysis_log_text, build_excerpt, drain_readers, launcher_header, read_lossy_line,
     read_tail_text, resolve_memory_mb,
@@ -12,9 +11,9 @@ use crate::core::{crash, platform};
 
 fn account(ownership: Option<bool>) -> Account {
     Account {
-        id: "microsoft:test".into(),
+        id: "microsoft:00000000-0000-0000-0000-000000000001".into(),
         provider: AccountProvider::Microsoft,
-        username: "Steve".into(),
+        username: "Alex_Builds".into(),
         uuid: "00000000-0000-0000-0000-000000000001".into(),
         xuid: None,
         ownership,
@@ -24,17 +23,27 @@ fn account(ownership: Option<bool>) -> Account {
     }
 }
 
-#[test]
-fn unreachable_sign_in_offers_offline_play() {
-    let microsoft = account(Some(true));
-    let down = AppError::detail("xbox", "Xbox 授权失败", "HTTP 503");
-    assert_eq!(offer_offline(&microsoft, down).code(), "auth_offline");
-    // Signing in again fixes these; playing offline would hide that.
-    for code in ["auth_expired", "not_owned", "client_id", "keychain"] {
-        assert_eq!(offer_offline(&microsoft, AppError::new(code, "x")).code(), code);
+#[tokio::test]
+async fn session_requires_verified_ownership_and_keychain_token() {
+    let (_root, services, _id) = crash_services();
+    let mut settings = services.settings.get();
+    settings.client_id = "11111111-1111-4111-8111-111111111111".into();
+    services.update_settings(settings).unwrap();
+
+    for unowned in [account(Some(false)), account(None)] {
+        let err = services.session_for_account(&unowned).await.unwrap_err();
+        assert_eq!(err.code(), "owner_required");
     }
-    let unowned = account(Some(false));
-    assert_eq!(offer_offline(&unowned, AppError::new("xbox", "x")).code(), "xbox");
+
+    // A synthetic accounts.json entry with ownership=true but no OS keychain
+    // refresh token cannot obtain a launch session.
+    let synthetic = account(Some(true));
+    let err = services.session_for_account(&synthetic).await.unwrap_err();
+    assert!(
+        matches!(err.code(), "auth_expired" | "keychain"),
+        "expected auth_expired or keychain, got {:?}",
+        err
+    );
 }
 
 #[tokio::test]

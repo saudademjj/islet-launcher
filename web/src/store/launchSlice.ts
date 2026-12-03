@@ -167,12 +167,12 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
       get().toast(t("正在取消…", "Cancelling…"));
     },
 
-    async launchInstance(id, world, server, offline = false, skipModCheck = false) {
+    async launchInstance(id, world, server, skipModCheck = false) {
       // A server made with Islet lists its mods; the world gets them first.
       if (server && !skipModCheck) {
         const check = await call<ServerModCheck | null>("check_server_mods", { id, address: server }).catch(() => null);
         if (check) {
-          set({ modal: { kind: "serverMods", id, address: server, check, offline } });
+          set({ modal: { kind: "serverMods", id, address: server, check } });
           return;
         }
       }
@@ -190,7 +190,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         logsInstance: id,
       });
       try {
-        await call("launch_instance", { id, world: world ?? null, server: server ?? null, offline });
+        await call("launch_instance", { id, world: world ?? null, server: server ?? null });
       } catch (error) {
         // Only clear state that belongs to this attempt. If the event already
         // moved the run on, it has handled (and reported) the failure itself.
@@ -202,14 +202,6 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
     },
 
     launchFix(id, code) {
-      if (code === "auth_offline")
-        return {
-          label: t("离线进入单人", "Play offline"),
-          run: () => {
-            get().toast(t("将以离线模式启动，仅支持单人游戏", "Starting offline for singleplayer only"));
-            void get().launchInstance(id, undefined, undefined, true);
-          },
-        };
       if (code === "owner_required")
         return { label: t("登录微软账号", "Sign in with Microsoft"), run: () => get().setPage("accounts") };
       if (code !== "auth_expired") return null;
@@ -301,7 +293,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         set({ authBusy: false });
         const e = toError(error);
         s.toast(e.message, "error");
-        if (e.code === "client_id" || !s.settings.clientId) set({ page: "settings", showAzureHelp: true });
+        if (e.code === "client_id" || (!s.loginConfigured && !s.settings.clientId)) set({ page: "settings", showAzureHelp: true });
       }
     },
 

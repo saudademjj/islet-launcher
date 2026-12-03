@@ -141,7 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         svc.accounts.upsert(owner.clone())?;
         svc.set_active_account(Some(owner.id))?;
-        svc.launch_instance(&instance.id, None, None, true)?;
+        svc.launch_instance(&instance.id, None, None)?;
         let deadline = Instant::now() + Duration::from_secs(90);
         let mut ready = false;
         let mut stopped = false;

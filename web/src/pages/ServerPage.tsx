@@ -469,13 +469,6 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
             </div>
             <Switch label={t("白名单", "Whitelist")} checked={form.whitelist} onChange={(v) => set("whitelist", v)} />
           </div>
-          <div className="setting-row">
-            <div className="col">
-              <span className="setting-name">{t("正版验证", "Online mode")}</span>
-              <span className="field-hint">{t("验证加入玩家的 Minecraft 账号（建议开启）", "Verify joining players with Minecraft authentication (recommended)")}</span>
-            </div>
-            <Switch label={t("正版验证", "Online mode")} checked={form.onlineMode} onChange={(v) => set("onlineMode", v)} />
-          </div>
         </FormSection>
         <FormSection title={t("性能", "Performance")} text={t("启动时按机器配置自动优化", "Auto-tuned to the server on start")}>
           <MemoryField value={form.memory} onChange={(memory) => set("memory", memory)} />

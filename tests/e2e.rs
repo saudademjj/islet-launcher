@@ -1,6 +1,6 @@
-//! End to end on a real computer: install Minecraft, start it with an
-//! offline account until it renders, then export a Fabric world and a
-//! NeoForge world as servers and run each until it is up. Downloads about
+//! End to end on a real computer: install Minecraft, start it with a
+//! verified Microsoft account until it renders, then export a Fabric world
+//! and a NeoForge world as servers and run each until it is up. Downloads about
 //! 1 GB and needs a display (Xvfb works):
 //!
 //! `xvfb-run -a cargo test --test e2e -- --ignored --nocapture`
@@ -131,13 +131,13 @@ fn install_play_and_host() {
     let services = AppServices::new(paths.clone(), sender).unwrap();
     let waiter = Waiter { runtime: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(), events };
 
-    // The game: install, start in verified-owner offline fallback, wait for it to render, stop it.
+    // The game: install, start with the signed-in Microsoft account, wait for it to render, stop it.
     let account = owner();
     services.accounts.upsert(account.clone()).unwrap();
     services.set_active_account(Some(account.id)).unwrap();
     let vanilla = services.create_instance("E2E", VERSION, "release").unwrap();
     waiter.install(&services, &vanilla.id);
-    services.launch_instance(&vanilla.id, None, None, true).unwrap();
+    services.launch_instance(&vanilla.id, None, None).unwrap();
     let mut log = Vec::new();
     waiter.until("the game to render", Duration::from_secs(10 * 60), |event| match event {
         UiEvent::LaunchLog { line, .. } => {

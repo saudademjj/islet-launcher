@@ -223,7 +223,7 @@ export function BlockProgress({ ratio, cells = 32, grow }: { ratio: number; cell
 
 // ----- pixel art ----------------------------------------------------------------
 
-/** Mirrored 5×5 pattern; `build` makes the cells appear one by one.
+/** Geometric 5×5 crest; `build` makes the cells appear one by one.
     `accent` marks the current item on paper, `hero` sits on forest. */
 export function Identicon({ seed, size = 36, accent, hero, build }: { seed: string; size?: number; accent?: boolean; hero?: boolean; build?: boolean }) {
   const cells = identiconCells(seed);

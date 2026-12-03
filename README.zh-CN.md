@@ -4,14 +4,16 @@
 
 # 草岛 Islet
 
-**小而快的 Minecraft Java 版启动器。**<br>
+**小而快的独立第三方 Minecraft Java 版启动器。**<br>
 每个世界都是一座小岛；想和朋友一起玩，发个房间码就行。
 
 [![Release](https://img.shields.io/github/v/release/saudademjj/islet-launcher?style=flat-square&label=release&color=7fb238&labelColor=17321f)](https://github.com/saudademjj/islet-launcher/releases/latest)
 [![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-7fb238?style=flat-square&labelColor=17321f)](#下载)
 [![License](https://img.shields.io/github/license/saudademjj/islet-launcher?style=flat-square&color=7fb238&labelColor=17321f)](LICENSE)
 
-**[下载](https://github.com/saudademjj/islet-launcher/releases/latest)** · [安装说明](docs/INSTALL.md) · [English](README.md)
+**[下载](https://github.com/saudademjj/islet-launcher/releases/latest)** · [安装说明](docs/INSTALL.md) · [微软登录配置](docs/azure-setup.md) · [问题反馈](https://github.com/saudademjj/islet-launcher/issues) · [English](README.md)
+
+<sub>非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联。</sub>
 
 <br>
 
@@ -34,7 +36,7 @@ Rust 内核，界面用系统自带的 WebView。Windows 安装包只有 5&nbsp;
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
 <b>一码联机</b><br>
-在游戏里「对局域网开放」，把房间码发给好友就能一起玩。点对点加密，不用公网 IP，也不用端口转发；和 HMCL、PCL CE 的联机房间互通。
+在游戏里「对局域网开放」，把房间码发给好友就能一起玩。点对点加密，不用公网 IP，也不用端口转发，支持标准 Scaffolding（`U/`）房间码。
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
@@ -51,7 +53,7 @@ Modrinth、CurseForge 一起搜，中文名也认得。前置自动带上，全�
 <td valign="top">
 <img src="docs/images/icons/play.svg" width="40" alt=""><br>
 <b>点开始就能玩</b><br>
-游戏和对应的 Java 首次启动自动下载。默认走 BMCLAPI 镜像，不通时自动换回官方源。
+游戏和对应的 Java 首次启动自动下载。默认走 Mojang 官方源，也可在设置中切换 BMCLAPI 镜像（失败自动回退官方源）。
 </td>
 <td valign="top">
 <img src="docs/images/icons/block.svg" width="40" alt=""><br>
@@ -100,7 +102,7 @@ Modrinth、CurseForge 一起搜，中文名也认得。前置自动带上，全�
 到[最新版本](https://github.com/saudademjj/islet-launcher/releases/latest)下载。安装包暂时没有代码签名，Windows 和 macOS 首次打开时会弹出安全提示，照着[安装说明](docs/INSTALL.md)操作即可。
 
 > [!NOTE]
-> 草岛仅通过官方 Microsoft OAuth 2.0 与 Xbox Live 登录，并在启动游戏前通过 Mojang 官方接口校验 Minecraft Java 版正版拥有权。发行版内置微软登录将在 Mojang 通过草岛的 AppID 审核后自动启用。
+> 草岛仅通过官方 Microsoft OAuth 2.0（外部浏览器 PKCE 或设备代码）与 Xbox Live 登录，并在每次启动游戏前通过 Mojang 官方接口校验 Minecraft Java 版正版所有权；不支持离线账号与第三方替代认证。发行版内置微软登录将在 Mojang 通过草岛的 AppID 审核后自动启用（详见 [docs/azure-setup.md](docs/azure-setup.md)）。
 
 ## 还有这些
 
@@ -130,12 +132,12 @@ npm run tauri dev   # 完整的应用，真实后端
 npm run dev         # 只看界面：演示数据，浏览器打开 http://localhost:5173
 ```
 
-欢迎提 Issue 和 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+欢迎通过 [GitHub Issues](https://github.com/saudademjj/islet-launcher/issues) 反馈问题或提交 Pull Request，详见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，或联系维护者 [@saudademjj](https://github.com/saudademjj)。
 
 ## 致谢
 
-[BMCLAPI](https://bmclapidoc.bangbang93.com/) 提供下载镜像 · [Modrinth](https://modrinth.com/) 与 [CurseForge](https://www.curseforge.com/) 提供模组和整合包 · [EasyTier](https://github.com/EasyTier/EasyTier) 支撑 P2P 联机 · [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 像素字体 · [mclo.gs](https://mclo.gs/) 日志分享 · [Tauri](https://tauri.app/)，以及 [THIRD-PARTY.md](docs/THIRD-PARTY.md) 里的所有开源项目
+[BMCLAPI](https://bmclapidoc.bangbang93.com/) 提供可选下载镜像 · [Modrinth](https://modrinth.com/) 与 [CurseForge](https://www.curseforge.com/) 提供模组和整合包 · [EasyTier](https://github.com/EasyTier/EasyTier) 支撑 P2P 联机 · [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 像素字体 · [mclo.gs](https://mclo.gs/) 日志分享 · [Tauri](https://tauri.app/)，以及 [THIRD-PARTY.md](docs/THIRD-PARTY.md) 里的所有开源项目
 
 ## 许可
 
-[GPL-3.0](LICENSE)。草岛不是 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，也与其无关。
+[GPL-3.0](LICENSE)。非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联（NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.）。

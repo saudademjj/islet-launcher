@@ -15,7 +15,7 @@
 - [ ] 四处版本号一致：`Cargo.toml`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`package.json`，标签是 `v<版本>`。
 - [ ] 仓库的 Actions Variables 里填了 `MC_LAUNCHER_CLIENT_ID`（Mojang AppID 审核通过后），构建日志里没有「MC_LAUNCHER_CLIENT_ID is not set」的警告。
 - [ ] `Release` 工作流生成的草稿里有 Windows 安装包和免安装 exe、DMG、AppImage、deb、`latest.json` 和 `SHA256SUMS.txt`；文件名都不含空格。
-- [ ] `latest.json` 里三个平台（`windows-x86_64` / `linux-x86_64` / `macos-aarch64`）都有条目，版本号一致，下载地址指向这个标签。
+- [ ] `latest.json` 里六个平台（`windows-x86_64` / `windows-aarch64` / `linux-x86_64` / `linux-aarch64` / `macos-aarch64` / `macos-x86_64`）都有条目，版本号一致，下载地址指向这个标签。
 - [ ] 下载草稿里的安装包，用 `shasum -a 256`（Windows：`Get-FileHash`）核对与 `SHA256SUMS.txt` 一致。
 
 ## 1. 签名与系统提示
@@ -39,11 +39,11 @@
 - [ ] 有披风的账号在背后显示当前启用的披风；换披风后预览跟着变。
 - [ ] 上传新皮肤后预览刷新，游戏里也生效。
 
-## 4. 微软账号断网单人回退
+## 4. 正版所有权与会话校验
 
-- [ ] 用已验证拥有 Java 版的微软账号正常在线登录并启动一次游戏。
-- [ ] 断开网络再次启动：首页提示连不上登录服务器并提供「离线进入单人」按钮，点击后可进入单人世界且存档完好。
-- [ ] 恢复网络后重新启动：恢复正常在线微软令牌刷新。
+- [ ] 未登录微软账号或使用未拥有 Minecraft Java 版的微软账号时，无法启动游戏并明确提示需要正版微软账号。
+- [ ] 无系统钥匙串刷新令牌时无法绕过认证启动游戏，界面提示重新登录微软账号。
+- [ ] 使用拥有 Java 版的微软账号正常登录并启动游戏：自动完成令牌刷新与游戏启动。
 
 ## 5. 启动与退出后命令
 
@@ -73,7 +73,7 @@
 - [ ] 设置 → 检查更新：显示新版本号、更新说明和发布页链接。
 - [ ] 下载进度正常；把 `latest.json` 里的 SHA-256 改错一位时，启动器拒绝安装并提示校验失败。
 - [ ] macOS（DMG）：安装后自动重启为新版本；旧版保存为 `Islet.previous-*.app.backup`，新版启动约 60 秒后被清理。
-- [ ] Windows（NSIS）：启动器退出并运行新安装包，装完后是新版本。便携版走的也是这个安装包（清单里只有一个 `windows-x86_64`），确认这符合预期。
+- [ ] Windows（NSIS）：启动器退出并运行新安装包，装完后是新版本。便携版走的也是对应架构（`windows-x86_64` / `windows-aarch64`）安装包，确认这符合预期。
 - [ ] Linux（AppImage）：从 AppImage 运行时原地替换文件并重启为新版本，文件仍可执行；deb 安装或不是从 AppImage 运行时，下载校验后在文件夹中显示更新包。
 - [ ] 更新后约 60 秒，缓存里旧的 `update-*` 目录和 `updates` 下的旧安装包被删除。
 - [ ] 游戏或后台任务进行中点安装：提示先结束再更新。

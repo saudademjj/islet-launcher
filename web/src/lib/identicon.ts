@@ -1,5 +1,5 @@
-// 5×5 mirrored pixel pattern derived from a seed, matching the GPUI launcher:
-// instances and accounts are told apart by shape, not by hue.
+// 5×5 diagonally symmetric geometric pixel crest derived from a seed:
+// instances are told apart by abstract shape without bilateral face symmetry.
 
 function seedHash(seed: string): bigint {
   let hash = 0xcbf29ce484222325n;
@@ -16,17 +16,21 @@ export function identiconCells(seed: string): boolean[][] {
   if (hit) return hit;
   const hash = seedHash(seed);
   const bits = Array.from({ length: 5 }, () => Array<boolean>(5).fill(false));
+  // Fill upper triangle and mirror across the main diagonal (y = x) so every
+  // badge forms a crisp abstract chevron/diamond/wave crest rather than a face.
+  let bit = 0n;
   let filled = 0;
   for (let y = 0; y < 5; y++) {
-    for (let x = 0; x < 3; x++) {
-      const on = ((hash >> BigInt(y * 3 + x)) & 1n) === 1n;
+    for (let x = y; x < 5; x++) {
+      const on = ((hash >> bit) & 1n) === 1n;
+      bit += 1n;
       bits[y][x] = on;
-      bits[y][4 - x] = on;
-      if (on) filled += 1;
+      bits[x][y] = on;
+      if (on) filled += x === y ? 1 : 2;
     }
   }
-  // Nearly empty or nearly full patterns are hard to tell apart; invert.
-  if (filled < 4 || filled > 11) {
+  // Keep visual density balanced so crests are crisp and distinct.
+  if (filled < 8 || filled > 17) {
     for (const row of bits) row.forEach((cell, i) => (row[i] = !cell));
   }
   cache.set(seed, bits);

@@ -30,7 +30,7 @@ export function AccountsPage() {
     {
       icon: "shield" as IconName,
       title: t("微软账号", "Microsoft account"),
-      text: ready ? t("正版账号，可加入所有服务器", "Official account for all servers") : t("需要先在设置里填写 Client ID", "Needs a Client ID in Settings first"),
+      text: ready ? t("验证正版微软账号，可加入所有服务器", "Microsoft account for online servers") : t("需要先在设置里填写 Client ID", "Needs a Client ID in Settings first"),
       primary: true,
       tag: ready ? undefined : t("需配置", "Setup needed"),
       disabled: s.authBusy,

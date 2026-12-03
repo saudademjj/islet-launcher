@@ -123,7 +123,6 @@ export function CrashDialog({
       onClose={s.closeModal}
       footer={
         <>
-          <span className="crash-report-note">{t("诊断只使用本次启动的日志", "Uses only this launch's log")}</span>
           <Button size="sm" icon="copy" onClick={() => void s.copy(report, t("诊断报告", "Diagnosis report"))}>
             {t("复制诊断报告", "Copy report")}
           </Button>
@@ -210,6 +209,7 @@ export function CrashDialog({
               <span className="spinner" />{t(" 正在校验并修复游戏文件，请稍候…", " Verifying and repairing game files…")}
             </div>
           ) : null}
+          <p className="crash-report-note">{t("诊断只使用本次启动的日志", "Uses only this launch's log")}</p>
         </div>
       )}
     </Modal>

@@ -307,7 +307,7 @@ function JoinCard({ name }: { name: string }) {
   const go = () => ready && !busy && void join(code, name);
   return (
     <section className="card room-card">
-      <CardHeader icon="link" title={t("加入房间", "Join a room")} text={t("兼容 HMCL、PCL CE 等启动器开的房间", "Works with rooms from HMCL, PCL CE and similar launchers")} />
+      <CardHeader icon="link" title={t("加入房间", "Join a room")} text={t("支持标准 Scaffolding（U/）房间码", "Works with standard Scaffolding (U/) room codes")} />
       <div className="room-card-body">
         <Input
           ref={codeRef}

@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
   # release.yml calls this for tagged releases.
   workflow_call:
-  pull_request:
 permissions:
   contents: read
 jobs:

@@ -140,12 +140,6 @@ export function Celestial({ night, unit = PX }: { night: boolean; unit?: number 
   return <PixelSvg art={night ? MOON : SUN} unit={unit} />;
 }
 
-/** Grass tile for the intro animation's building blocks. */
-export const INTRO_TOP_TILE = paintGrid(
-  ["ghgggghg", "gggGgggg", "GdgGdGgd", "dddGdddd", "dDdddeDd", "ddedDddd", "dDdddddD", "dddeddDd"],
-  { g: "g", h: "g3", G: "g2", d: "d", D: "d2", e: "d3" },
-);
-
 const ISLET_MARK_ROWS = [
   ".KKKKKKKKKK.",
   "KKKKKKKSSKKK",

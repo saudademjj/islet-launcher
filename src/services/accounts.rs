@@ -167,6 +167,9 @@ impl AppServices {
     }
 
     pub(super) async fn session_for_account(&self, account: &Account) -> AppResult<MinecraftSession> {
+        if !account.owns_game() {
+            return Err(crate::core::accounts::owner_required());
+        }
         let settings = self.settings.get();
         let client_id =
             microsoft::validate_client_id(&settings.effective_client_id())?.to_string();
@@ -178,8 +181,19 @@ impl AppServices {
             return Ok(session);
         }
         let http = self.http()?;
-        let (updated, session, rotated, lifetime) =
-            microsoft::refresh_login(&http, &client_id, &refresh_token).await?;
+        let (updated, session, rotated, lifetime) = match microsoft::refresh_login(&http, &client_id, &refresh_token).await {
+            Ok(result) => result,
+            Err(err) => {
+                if err.code() == "not_owned" {
+                    lock(&self.sessions).remove(&account.id);
+                    let mut revoked = self.accounts.get(&account.id).unwrap_or_else(|| account.clone());
+                    revoked.ownership = Some(false);
+                    let _ = self.accounts.upsert(revoked);
+                    self.send(UiEvent::AccountsChanged(self.accounts.list()));
+                }
+                return Err(err);
+            }
+        };
         if let Some(rotated) = rotated {
             keychain::save_refresh_token(&account.id, &rotated)?;
         }
@@ -258,30 +272,4 @@ impl AppServices {
             });
         }
     }
-}
-
-/// A sign-in that failed for a reason that may pass (no network, Xbox or
-/// Minecraft services down) becomes `auth_offline`, which the interface
-/// answers with "play offline". Expired or invalid sign-ins stay as they are:
-/// signing in again fixes those.
-pub(super) fn offer_offline(account: &Account, err: AppError) -> AppError {
-    let passing = matches!(
-        err.code(),
-        "network" | "auth" | "auth_slow_down" | "xbox" | "minecraft_auth" | "minecraft_profile"
-    );
-    if !account.owns_game() || !passing {
-        return err;
-    }
-    let reason = match err.detail_text() {
-        Some(detail) => format!("{} ({detail})", err.user_message()),
-        None => err.user_message(),
-    };
-    AppError::detail(
-        "auth_offline",
-        crate::core::i18n::pick(
-            "连不上登录服务器。可以先以离线身份玩单人游戏，存档和进度都在；联机服务器要等网络恢复。",
-            "Couldn't reach the sign-in servers. You can play singleplayer offline for now with your saves intact; online servers need the connection back.",
-        ),
-        reason,
-    )
 }

@@ -41,7 +41,7 @@ import { useStore } from "../store";
 import { installDomShims, makeInstance, resetStore } from "../test/dom";
 import { MultiplayerPage } from "./MultiplayerPage";
 
-describe("MultiplayerPage LAN discovery & offline host hints", () => {
+describe("MultiplayerPage LAN discovery & room hosting", () => {
   beforeEach(() => {
     installDomShims();
     callMock.mockClear();
@@ -87,11 +87,11 @@ describe("MultiplayerPage LAN discovery & offline host hints", () => {
     });
 
     // Once LAN detection succeeds on manual retry, the error clears and port autofills.
-    detectImpl = async () => [{ motd: "Steve - 孤岛生存", port: 51234 }];
+    detectImpl = async () => [{ motd: "Alex_Builds - 孤岛生存", port: 51234 }];
     fireEvent.click(screen.getByRole("button", { name: t("重新检测", "Scan again") }));
 
     await waitFor(() => {
-      expect(screen.getByText("Steve - 孤岛生存")).toBeTruthy();
+      expect(screen.getByText("Alex_Builds - 孤岛生存")).toBeTruthy();
     });
     expect(screen.queryByRole("alert")).toBeNull();
     expect((screen.getByLabelText(t("游戏端口", "Game port")) as HTMLInputElement).value).toBe("51234");
@@ -125,6 +125,5 @@ describe("MultiplayerPage LAN discovery & offline host hints", () => {
     render(<MultiplayerPage />);
     expect(screen.getByText("U/AAAA-BBBB-CCCC-DDDD")).toBeTruthy();
     expect(screen.getByText("已对局域网开放（端口 51234）")).toBeTruthy();
-    expect(screen.queryByText(/CustomLAN/)).toBeNull();
   });
 });

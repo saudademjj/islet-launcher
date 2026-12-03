@@ -1,5 +1,4 @@
 pub mod microsoft;
-pub mod offline;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +12,7 @@ pub struct MinecraftSession {
     pub uuid: String,
     pub access_token: String,
     pub xuid: Option<String>,
-    /// "msa" for online Microsoft sessions, "legacy" for verified-owner singleplayer outage fallback.
+    /// Always `"msa"` for verified Microsoft sessions.
     pub user_type: String,
 }
 

@@ -3,7 +3,7 @@
 构建草岛 Windows 版时用到的 Rust 组件如下（含编译期使用的过程宏），许可证信息来自各组件发布时的声明。
 完整许可证文本可在 crates.io 对应版本的源码包中找到。
 
-Minecraft 是 Mojang Studios 的商标；本启动器与 Mojang 和 Microsoft 无关，不包含任何游戏文件。
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. 非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联；本启动器不包含任何游戏文件。
 
 共 417 个组件。此文件由 `python3 scripts/third-party.py` 生成。
 

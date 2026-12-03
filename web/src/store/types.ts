@@ -88,7 +88,7 @@ export type Modal =
   /** A world's server on a Linux host: set up, upload, keep running. */
   | { kind: "remote"; id: string }
   /** The server about to be joined runs mods this world lacks. */
-  | { kind: "serverMods"; id: string; address: string; check: ServerModCheck; offline: boolean }
+  | { kind: "serverMods"; id: string; address: string; check: ServerModCheck }
   | { kind: "tunnel"; id: string }
   /** Which group a world sits in on the worlds page. */
   | { kind: "group"; id: string }
@@ -235,7 +235,7 @@ export interface State {
   /** A server upload under way: its stage and bytes or seconds. */
   remoteProgress: RemoteProgress | null;
   /** Join this server once the missing mods are in. */
-  joinAfterFix: { id: string; address: string; offline: boolean } | null;
+  joinAfterFix: { id: string; address: string } | null;
 
   loader: { key: string; versions: LoaderVersion[]; loading: boolean; error: string | null };
   modSearch: ModSearch;
@@ -291,9 +291,9 @@ export interface Actions {
   cancelInstall(): void;
   /** With `world`, opens that singleplayer world directly (1.20+); with
       `server`, joins that multiplayer server. */
-  launchInstance(id: string, world?: string, server?: string, offline?: boolean, skipModCheck?: boolean): Promise<void>;
+  launchInstance(id: string, world?: string, server?: string, skipModCheck?: boolean): Promise<void>;
   /** The one thing to do about a failed launch's error code, if there is one
-      beyond reading the log: sign in again, or play offline. */
+      beyond reading the log: sign in again. */
   launchFix(id: string, code: string | undefined): Toast["action"] | null;
   setActiveInstance(id: string): void;
   /** Stars a world and puts it in a group (null for none). */
@@ -361,7 +361,7 @@ export type SliceGet = () => Store;
 export const emptySettings: Settings = {
   schemaVersion: 3,
   clientId: "",
-  downloadSource: "bmclapi",
+  downloadSource: "official",
   maxConcurrentDownloads: 32,
   memoryMb: 4096,
   memoryAuto: true,

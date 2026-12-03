@@ -75,7 +75,7 @@ function FlowHost() {
   );
 }
 
-describe("Launch -> offline fallback & crash diagnosis end-to-end UI flow", () => {
+describe("Launch -> ownership enforcement & crash diagnosis end-to-end UI flow", () => {
   beforeEach(() => {
     installDomShims();
     callMock.mockClear();
@@ -86,7 +86,7 @@ describe("Launch -> offline fallback & crash diagnosis end-to-end UI flow", () =
         {
           id: "microsoft:owner-1",
           provider: "microsoft",
-          username: "OwnerSteve",
+          username: "Alex_Builds",
           uuid: "00000000-0000-0000-0000-000000000001",
           xuid: null,
           ownership: true,
@@ -106,46 +106,37 @@ describe("Launch -> offline fallback & crash diagnosis end-to-end UI flow", () =
     cleanup();
   });
 
-  it("offers offline singleplayer launch on auth_offline and dispatches offline=true", async () => {
+  it("dispatches launch_instance without offline bypass and routes owner_required to Accounts", async () => {
     render(<FlowHost />);
 
-    // Initial online launch triggers launch_instance with offline=false.
     fireEvent.click(screen.getByRole("button", { name: t("开始游戏", "Play") }));
     await waitFor(() => {
       expect(callMock).toHaveBeenCalledWith("launch_instance", {
         id: "world-e2e",
         world: null,
         server: null,
-        offline: false,
       });
     });
 
-    // Backend reports unreachable sign-in server -> auth_offline.
+    // Backend reports missing Java Edition ownership -> routes to Accounts page.
     act(() => {
       useStore.getState().handleEvent({
         type: "launchError",
         data: {
           instanceId: "world-e2e",
           error: {
-            code: "auth_offline",
-            message: "连不上登录服务器。可以先以离线身份玩单人游戏，存档和进度都在；联机服务器要等网络恢复。",
-            detail: "HTTP 503",
+            code: "owner_required",
+            message: "需要先登录一个拥有 Minecraft Java 版的微软账号。",
+            detail: null,
           },
         },
       });
     });
 
-    const offlineBtn = await screen.findByRole("button", { name: t("离线进入单人", "Play offline") });
-    fireEvent.click(offlineBtn);
+    const signInBtn = await screen.findByRole("button", { name: t("登录微软账号", "Sign in with Microsoft") });
+    fireEvent.click(signInBtn);
 
-    await waitFor(() => {
-      expect(callMock).toHaveBeenCalledWith("launch_instance", {
-        id: "world-e2e",
-        world: null,
-        server: null,
-        offline: true,
-      });
-    });
+    expect(useStore.getState().page).toBe("accounts");
   });
 
   it("opens CrashDialog on non-zero launchExit and routes corruptConfig fix straight to Tools", async () => {

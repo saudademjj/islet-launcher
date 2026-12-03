@@ -6,7 +6,7 @@ import { t } from "../lib/i18n";
 
 /** Before joining a server made with Islet: the mods it runs that this
     world lacks, fetched in one go so the server doesn't turn the player away. */
-export function ServerModsDialog({ id, address, check, offline }: { id: string; address: string; check: ServerModCheck; offline: boolean }) {
+export function ServerModsDialog({ id, address, check }: { id: string; address: string; check: ServerModCheck }) {
   const s = usePick((s) => ({
     fileBusy: s.fileBusy,
     closeModal: s.closeModal,
@@ -15,12 +15,12 @@ export function ServerModsDialog({ id, address, check, offline }: { id: string; 
   }));
   const join = () => {
     s.closeModal();
-    void s.launchInstance(id, undefined, address, offline, true);
+    void s.launchInstance(id, undefined, address, true);
   };
   const fix = () => {
     if (s.fileBusy) return;
     s.closeModal();
-    useStore.setState({ joinAfterFix: { id, address, offline } });
+    useStore.setState({ joinAfterFix: { id, address } });
     void s.fileOperation(id, { kind: "fixServerMods", address });
   };
   const shown = check.missing.slice(0, 12);

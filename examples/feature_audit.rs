@@ -10,7 +10,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::args().nth(1).ok_or("pass isolated data root")?;
     let paths = AppPaths::from_root(root)?;
     let client = reqwest::Client::builder()
-        .user_agent("Islet feature acceptance/0.4.0")
+        .user_agent("Islet feature acceptance/0.5.0")
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(45))
         .build()?;
@@ -82,16 +82,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .await?;
             let instance = store.create(&format!("Legacy {mc}"), mc, "release")?;
-            let account = islet::core::accounts::Account {
-                id: "microsoft:00000000-0000-0000-0000-000000000001".into(),
-                provider: islet::core::accounts::AccountProvider::Microsoft,
+            let session = islet::core::auth::MinecraftSession {
                 username: "Audit".into(),
-                uuid: "00000000-0000-0000-0000-000000000001".into(),
+                uuid: "00000000000000000000000000000001".into(),
+                access_token: "audit-msa-token".into(),
                 xuid: None,
-                ownership: Some(true),
-                skin_url: None,
-                skin_slim: false,
-                created_at: 0,
+                user_type: "msa".into(),
             };
             let java = JavaInstallation {
                 path: "not-spawned".into(),
@@ -109,7 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &instance,
                 &plan.version,
                 &java,
-                &islet::core::auth::offline::session(&account),
+                &session,
                 "",
                 2048,
                 &options,

@@ -552,7 +552,7 @@ fn properties(instance: &Instance, options: &ServerOptions, rules: &WorldRules) 
         "# Written by Islet; the server adds the rest on first start.".to_string(),
         format!("motd={}", properties_escape(&instance.name)),
         format!("server-port={}", if options.port == 0 { 25565 } else { options.port }),
-        format!("online-mode={}", options.online_mode),
+        "online-mode=true".to_string(),
         "level-name=world".to_string(),
     ];
     if let Some(difficulty) = rules.difficulty {
@@ -658,9 +658,9 @@ mod tests {
             "id": "a", "name": "生存", "versionId": "1.21.1", "versionType": "release", "createdAt": 0, "installed": true, "loader": "fabric"
         }))
         .unwrap();
-        let options = ServerOptions { online_mode: false, port: 25570, ..Default::default() };
+        let options = ServerOptions { online_mode: true, port: 25570, ..Default::default() };
         let text = properties(&instance, &options, &rules);
-        for line in ["motd=\\u751f\\u5b58", "server-port=25570", "online-mode=false", "difficulty=3", "gamemode=1", "allow-flight=true"] {
+        for line in ["motd=\\u751f\\u5b58", "server-port=25570", "online-mode=true", "difficulty=3", "gamemode=1", "allow-flight=true"] {
             assert!(text.lines().any(|l| l == line), "{line} in {text}");
         }
         assert!(!text.contains("hardcore"));

@@ -467,10 +467,9 @@ pub fn unpack_script(dir: &str, update: bool) -> String {
 /// Settings the launcher manages in `server.properties` and beside it.
 pub fn configure_script(target: &Target) -> String {
     format!(
-        "{cd}&& sh islet.sh set-prop server-port {port} && sh islet.sh set-prop online-mode {online} && echo {keep} > .islet/keep && sh islet.sh memory {memory} && sh islet.sh schedule {autostart} {backup}",
+        "{cd}&& sh islet.sh set-prop server-port {port} && sh islet.sh set-prop online-mode true && echo {keep} > .islet/keep && sh islet.sh memory {memory} && sh islet.sh schedule {autostart} {backup}",
         cd = cd(&target.dir),
         port = target.game_port,
-        online = target.online_mode,
         keep = target.keep_backups.clamp(1, 100),
         memory = target.memory_mb,
         autostart = u8::from(target.autostart),

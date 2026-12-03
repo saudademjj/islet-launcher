@@ -9,8 +9,8 @@ use crate::core::util::{atomic_write, read_json_or_default};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum DownloadSource {
-    Official,
     #[default]
+    Official,
     Bmclapi,
 }
 
@@ -91,7 +91,7 @@ impl Default for Settings {
         Self {
             schema_version: SCHEMA_VERSION,
             client_id: String::new(),
-            download_source: DownloadSource::Bmclapi,
+            download_source: DownloadSource::Official,
             max_concurrent_downloads: DEFAULT_CONCURRENT_DOWNLOADS,
             memory_mb: 4096,
             memory_auto: true,

@@ -1,6 +1,8 @@
 # Azure 应用注册（微软正版登录）
 
-微软正版登录使用 OAuth 2.0 公开客户端流程，不需要 client secret。正式发布的安装包会内置本项目的 Client ID；自己从源码构建时，用 `MC_LAUNCHER_CLIENT_ID` 环境变量内置你自己的，或者在「设置 → 微软登录」里填写。不要复用其他启动器的 Client ID。
+[English](azure-setup.en.md)
+
+草岛（Islet）是一款独立的第三方 Minecraft Java 版启动器，仅通过官方 Microsoft OAuth 2.0 公开客户端流程与 Xbox Live 登录，并在每次启动前通过 Mojang 官方接口校验 Minecraft Java 版正版所有权；不支持离线账号与第三方替代认证。正式发布的安装包会内置本项目的 Client ID；自己从源码构建时，用 `MC_LAUNCHER_CLIENT_ID` 环境变量内置你自己的已过审应用 ID，或在「设置 → 微软登录」里填写。切勿复用其他启动器的 Client ID。
 
 > [!IMPORTANT]
 > 新注册的 Azure 应用**默认不能登录 Minecraft**：微软账号授权和 Xbox Live 认证都能成功，但最后一步换取 Minecraft 令牌会被拒绝。必须先按下面的「Mojang AppID 审核」申请，通过后才能使用。本项目的申请正在进行中，在此之前发布版的微软登录不可用。
@@ -39,7 +41,7 @@ Mojang 只允许审核通过的 Azure 应用调用 Minecraft 登录接口（`log
 - 没有公开的网站或项目主页，或者主页上看不出这是一个启动器；
 - 看起来不像面向公众发布的项目（例如还没有公开的发行版本）。
 
-改正后可以再次申请。项目主页写清楚「非 Mojang / Microsoft 官方产品」会有帮助。
+改正后可再次申请。项目主页与文档应清晰声明非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联。
 
 ## 为什么重定向地址只填 `http://localhost/callback`
 
@@ -64,3 +66,7 @@ Mojang 只允许审核通过的 Azure 应用调用 Minecraft 登录接口（`log
 - 启动器只拿到微软 OAuth 的 refresh token，并把它保存在系统凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux Secret Service）；access token 只在内存中使用。
 - 启动器不会接触你的微软密码，密码只在微软官方登录页面输入。
 - 不需要也不应该把 client secret 放进启动器；公开客户端使用 PKCE 保证授权码安全。
+
+---
+
+非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联（NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.）。

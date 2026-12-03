@@ -76,7 +76,7 @@ fn install(services: &Arc<AppServices>, rx: &Rx, id: &str) -> Result<(), String>
 }
 
 fn launch(services: &Arc<AppServices>, rx: &Rx, id: &str, log_dir: &Path) {
-    if let Err(e) = services.launch_instance(id, None, None, false) {
+    if let Err(e) = services.launch_instance(id, None, None) {
         println!("  LAUNCH REFUSED: {}", e.user_message());
         return;
     }

@@ -64,3 +64,7 @@ Microsoft sign-in tokens are stored separately in the system credential store, u
 - When the game crashes, Islet works out why, and the common causes take one click to fix.
 - Islet's own logs are in `logs/` inside the data folder.
 - Still stuck? [Open an issue](https://github.com/saudademjj/islet-launcher/issues/new/choose) with the link you get from **Upload log for help** in the log panel.
+
+---
+
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.

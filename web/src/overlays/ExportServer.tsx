@@ -27,7 +27,6 @@ export function ExportServer({ id }: { id: string }) {
   const [memory, setMemory] = useState(String(s.instance?.memoryMb ?? s.memory));
   const [world, setWorld] = useState<string | null>(null);
   const [port, setPort] = useState("25565");
-  const [onlineMode, setOnlineMode] = useState(true);
   const [clientPack, setClientPack] = useState(true);
   const [address, setAddress] = useState("");
   if (!s.instance) return null;
@@ -60,8 +59,8 @@ export function ExportServer({ id }: { id: string }) {
               const [destination] = await s.chooseFiles("serverDir");
               if (!destination) return;
               const options = project
-                ? { acceptEula: eula, memoryMb: project.memoryMb, world: null, port: project.port, onlineMode: project.onlineMode, clientPack: offerPack && clientPack, address: address.trim() }
-                : { acceptEula: eula, memoryMb, world, port: Number(port), onlineMode, clientPack, address: address.trim() };
+                ? { acceptEula: eula, memoryMb: project.memoryMb, world: null, port: project.port, onlineMode: true, clientPack: offerPack && clientPack, address: address.trim() }
+                : { acceptEula: eula, memoryMb, world, port: Number(port), onlineMode: true, clientPack, address: address.trim() };
               void s.fileOperation(id, { kind: "exportServer", destination, options });
               back();
             }}
@@ -102,13 +101,6 @@ export function ExportServer({ id }: { id: string }) {
               <Field label={t("服务端内存（MB）", "Server memory (MB)")} hint={memoryOk ? t("写进启动脚本，之后也可以改", "Goes into the start scripts; you can change it later") : t("填 512 到 32768 之间的数", "Enter a number from 512 to 32768")}>
                 <Input mono inputMode="numeric" value={memory} style={{ width: 140 }} onChange={(e) => setMemory(e.target.value.replace(/\D/g, "").slice(0, 5))} />
               </Field>
-            </div>
-            <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("正版验证", "Online mode")}</span>
-                <span className="field-hint">{t("验证加入玩家的 Minecraft 账号（建议开启）", "Verify joining players with Minecraft authentication (recommended)")}</span>
-              </div>
-              <Switch label={t("正版验证", "Online mode")} checked={onlineMode} onChange={setOnlineMode} />
             </div>
           </>
         )}

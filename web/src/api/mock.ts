@@ -27,7 +27,7 @@ const HOUR = 3_600_000;
 const settings: Settings = {
   schemaVersion: 3,
   clientId: "",
-  downloadSource: "bmclapi",
+  downloadSource: "official",
   maxConcurrentDownloads: 32,
   memoryMb: 4096,
   memoryAuto: true,
@@ -56,7 +56,7 @@ const settings: Settings = {
 };
 
 let accounts: Account[] = [
-  account("ms:alex", "microsoft", "Alex_Builds", "ec561538-f3fd-461d-aff5-086b22154bce"),
+  account("ms:alex", "microsoft", "Alex_Builds", "a1e2b3c4-d5e6-47f8-9a0b-1c2d3e4f5a6b"),
 ];
 
 const projectDefaults = { motd: "", maxPlayers: 20, difficulty: 2, gamemode: 0, pvp: true, whitelist: false, onlineMode: true, port: 25565, memoryMb: 0, seed: "" };
@@ -166,7 +166,7 @@ const java: JavaInstallation[] = [
 ];
 
 function account(id: string, provider: Account["provider"], username: string, uuid: string): Account {
-  return { id, provider, username, uuid, xuid: null, ownership: provider === "microsoft" ? true : null, skinUrl: null, skinSlim: false, createdAt: now - 30 * 24 * HOUR };
+  return { id, provider, username, uuid, xuid: null, ownership: true, skinUrl: null, skinSlim: false, createdAt: now - 30 * 24 * HOUR };
 }
 
 function instance(id: string, name: string, versionId: string, loader: string, installed: boolean, last: number | null): Instance {
@@ -372,7 +372,7 @@ function p2pStatus() {
     const game = found ? p2pCheck("game", "good", "游戏世界", "房主的世界在线，可以加入。") : p2pCheck("game", "starting", "游戏世界", "连上房主后检查…");
     checks = [core, nodes, nat, ip, host, game];
     if (weak && found) checks[1] = p2pCheck("nodes", "fair", "共享节点", "只连上 1 个，延迟 240 ms");
-    if (found) players = [{ name: "Steve", ip: "10.126.126.1", host: true, direct: !weak, latencyMs: weak ? 286 : 31, level: weak ? "poor" : "good", detail: host.detail.split("：")[0] }, alex];
+    if (found) players = [{ name: "Alex_Builds", ip: "10.126.126.1", host: true, direct: !weak, latencyMs: weak ? 286 : 31, level: weak ? "poor" : "good", detail: host.detail.split("：")[0] }, alex];
     level = host.level;
     summary = found ? (weak ? "连上了房主，但延迟高、丢包多" : "已连上房主，可以进入游戏") : host.detail;
   }
@@ -390,8 +390,8 @@ function p2pStatus() {
     world: p2pRoom.role === "guest" && !(e >= 3 && !/^(U\/)?ZZZZ/.test(p2pRoom.code)) ? null : world,
     members: p2pRoom.code.startsWith("U/") && (p2pRoom.role === "host" || e >= 3)
       ? [
-          { name: p2pRoom.role === "host" ? p2pRoom.name : "Steve", vendor: p2pRoom.role === "host" ? "Islet 0.5.0" : "HMCL 3.6.12", host: true, me: p2pRoom.role === "host" },
-          ...players.filter((p) => !p.host).map((p, i) => ({ name: p.name, vendor: i ? "PCL CE 2.10" : "Islet 0.5.0", host: false, me: false })),
+          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.0", host: true, me: p2pRoom.role === "host" },
+          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.0", host: false, me: false })),
         ]
       : [],
     notice: p2pRoom.role === "guest" && p2pRoom.code.startsWith("U/ZZZZ") && e >= 8 ? "连不上房主的房间服务。" : null,
@@ -658,7 +658,7 @@ const commands: Record<string, (args: any) => unknown> = {
   remote_status: () => ({
     state: { running: remoteRunning, ready: remoteRunning, backups: remoteBackups, scheduled: "cron" },
     address: String(remoteTarget?.address || remoteTarget?.host || ""),
-    ping: remoteRunning ? { latencyMs: 38, version: "1.21.1", protocol: 767, online: 2, max: 20, players: ["Steve", "Alex"], motd: [], favicon: null } : null,
+    ping: remoteRunning ? { latencyMs: 38, version: "1.21.1", protocol: 767, online: 2, max: 20, players: ["Alex_Builds", "Builder"], motd: [], favicon: null } : null,
   }),
   remote_action: ({ action }) => {
     if (action === "stop") remoteRunning = false;
@@ -676,8 +676,8 @@ const commands: Record<string, (args: any) => unknown> = {
       "[12:00:02] [Server thread/INFO]: Loading properties",
       "[12:00:19] [Server thread/INFO]: Preparing level \"world\"",
       "[12:00:31] [Server thread/INFO]: Done (28.412s)! For help, type \"help\"",
-      "[12:04:12] [Server thread/INFO]: Steve joined the game",
-      "[12:06:40] [Server thread/INFO]: Alex joined the game",
+      "[12:04:12] [Server thread/INFO]: Alex_Builds joined the game",
+      "[12:06:40] [Server thread/INFO]: Builder joined the game",
     ].join("\n"),
   remote_download_backup: () => new Promise((resolve) => setTimeout(resolve, 600)),
   list_screenshots: () => [...shots],
@@ -785,7 +785,7 @@ const commands: Record<string, (args: any) => unknown> = {
     if (p2pRoom) return fail("已经在房间里了，请先退出当前房间。");
     if (port !== 51234 && port !== 25565) return fail(`本机端口 ${port} 上没有游戏：先在游戏里“对局域网开放”，再填它显示的端口。`);
     await p2pPrepare();
-    p2pRoom = { role: "host", code: randomCode(), started: Date.now(), port, local: 0, name: name || "Steve" };
+    p2pRoom = { role: "host", code: randomCode(), started: Date.now(), port, local: 0, name: name || "Alex_Builds" };
   },
   p2p_join: async ({ code, name }) => {
     const scaffolding = String(code).startsWith("U/");
@@ -910,19 +910,18 @@ const commands: Record<string, (args: any) => unknown> = {
       emit({ type: "installError", data: { taskId, instanceId: "", error: { code: "cancelled", message: "已取消", detail: null } } });
     }
   },
-  launch_instance: ({ id, offline }) => {
+  launch_instance: ({ id }) => {
     later(900, () => {
-      // `localStorage.mockSignIn = "auth_offline"` (or "auth_expired") in the
-      // console tries the sign-in failures out.
+      // `localStorage.mockSignIn = "auth_expired"` in the console tries sign-in expiry out.
       const player = accounts.find((a) => a.id === (instances.find((i) => i.id === id)?.accountId ?? settings.activeAccountId));
-      const hasOwner = accounts.some((a) => a.provider === "microsoft" && a.ownership === true);
-      if (!hasOwner || (player?.provider === "microsoft" && player.ownership !== true)) {
-        emit({ type: "launchError", data: { instanceId: id, error: { code: "owner_required", message: "需要先登录一个拥有 Minecraft Java 版的微软账号。", detail: null } } });
+      const hasOwner = accounts.some((a) => a.ownership === true);
+      if (!hasOwner || !player || player.ownership !== true) {
+        emit({ type: "launchError", data: { instanceId: id, error: { code: "owner_required", message: t("需要先登录一个拥有 Minecraft Java 版的微软账号。", "Sign in with a Microsoft account that owns Minecraft: Java Edition first."), detail: null } } });
         return;
       }
-      const failure = offline ? null : localStorage.getItem("mockSignIn");
+      const failure = localStorage.getItem("mockSignIn");
       if (failure) {
-        const message = failure === "auth_expired" ? "登录已过期，请重新登录。" : "连不上登录服务器。可以先以离线身份玩单人游戏，存档和进度都在；联机服务器要等网络恢复。";
+        const message = t("登录已过期，请重新登录微软账号。", "Sign-in expired; sign in with your Microsoft account again.");
         emit({ type: "launchError", data: { instanceId: id, error: { code: failure, message, detail: null } } });
         return;
       }
@@ -974,13 +973,13 @@ const commands: Record<string, (args: any) => unknown> = {
 let logLine = 0;
 function demoLog(count: number): string[] {
   const samples = [
-    "[Render thread/INFO]: Setting user: Steve",
+    "[Render thread/INFO]: Setting user: Alex_Builds",
     "[Render thread/INFO]: Backend library: LWJGL version 3.3.3",
     "[Worker-Main-2/INFO]: Loaded 1290 recipes",
     "[Render thread/INFO]: Sodium renderer initialized",
     "[Server thread/INFO]: Preparing spawn area: 84%",
     "[Render thread/WARN]: Missing sound for event: minecraft:item.goat_horn.play",
-    "[Server thread/INFO]: Steve joined the game",
+    "[Server thread/INFO]: Alex_Builds joined the game",
   ];
   return Array.from({ length: count }, () => {
     logLine += 1;

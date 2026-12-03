@@ -152,7 +152,7 @@ pub fn service_port(hostname: &str) -> Option<u16> {
 pub struct Profile {
     pub name: String,
     pub machine_id: String,
-    /// The launcher they use, e.g. `Islet 0.4.0` or `HMCL 3.6`.
+    /// The launcher they use, e.g. `Islet 0.5.0`.
     pub vendor: String,
     /// `HOST` or `GUEST` in the player list; absent in a ping.
     #[serde(default, skip_serializing_if = "Option::is_none")]

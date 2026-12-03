@@ -228,7 +228,7 @@ export function RemoteServer({ id }: { id: string }) {
     run("settings", async () => {
       await call("remote_settings", { id, target: target() });
       await load();
-      s.toast(t("设置已保存；内存、端口和正版验证在重启服务器后生效", "Saved; memory, port and online mode apply after a restart"), "success");
+      s.toast(t("设置已保存；内存和端口在重启服务器后生效", "Saved; memory and port apply after a restart"), "success");
     });
   const download = (name: string) =>
     run("download", async () => {
@@ -600,13 +600,6 @@ function ServerSettings({ form, set }: { form: Form; set: (patch: Partial<Form>)
         <Field label={t("好友连接的地址（可不填）", "Address friends join (optional)")} hint={t("有域名就填域名；不填用 IP 和端口", "A domain if you have one; else the IP and port")}>
           <Input mono value={form.address} placeholder="mc.example.com" style={{ width: 220 }} onChange={(e) => set({ address: e.target.value.trim().slice(0, 255) })} />
         </Field>
-      </div>
-      <div className="setting-row">
-        <div className="col">
-          <span className="setting-name">{t("正版验证", "Online mode")}</span>
-          <span className="field-hint">{t("验证加入玩家的 Minecraft 账号（建议开启）", "Verify joining players with Minecraft authentication (recommended)")}</span>
-        </div>
-        <Switch label={t("正版验证", "Online mode")} checked={form.onlineMode} onChange={(onlineMode) => set({ onlineMode })} />
       </div>
       <div className="setting-row">
         <div className="col">
