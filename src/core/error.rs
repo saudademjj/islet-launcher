@@ -106,3 +106,69 @@ impl From<AppError> for ErrorPayload {
         value.to_payload()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io_error() -> AppError {
+        AppError::Io(std::io::Error::new(std::io::ErrorKind::NotFound, "missing file"))
+    }
+
+    fn json_error() -> AppError {
+        AppError::Json(serde_json::from_str::<serde_json::Value>("{").unwrap_err())
+    }
+
+    fn http_error() -> AppError {
+        // A malformed URL fails while the request is built, so no network is touched.
+        AppError::Http(reqwest::Client::new().get("http://[::1").build().unwrap_err())
+    }
+
+    #[test]
+    fn should_map_every_variant_to_its_code() {
+        assert_eq!(io_error().code(), "io");
+        assert_eq!(http_error().code(), "network");
+        assert_eq!(json_error().code(), "invalid_data");
+        assert_eq!(AppError::new("download", "failed").code(), "download");
+        assert_eq!(AppError::detail("launch", "failed", "why").code(), "launch");
+    }
+
+    #[test]
+    fn should_keep_the_detail_of_io_and_json_errors() {
+        assert_eq!(io_error().detail_text(), Some("missing file".to_string()));
+        assert!(json_error().detail_text().is_some());
+    }
+
+    #[test]
+    fn should_keep_a_detail_only_when_the_app_error_carries_one() {
+        let with_detail = AppError::detail("download", "failed", "the reason");
+        assert_eq!(with_detail.detail_text(), Some("the reason".to_string()));
+        assert_eq!(AppError::new("download", "failed").detail_text(), None);
+    }
+
+    #[test]
+    fn should_never_expose_an_http_detail() {
+        let error = http_error();
+        assert_eq!(error.detail_text(), None);
+        let payload = error.to_payload();
+        assert_eq!(payload.code, "network");
+        assert_eq!(payload.detail, None);
+    }
+
+    #[test]
+    fn should_serialize_the_payload_fields() {
+        let payload = AppError::detail("download", "failed", "the reason").to_payload();
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(json["code"], "download");
+        assert_eq!(json["message"], "failed");
+        assert_eq!(json["detail"], "the reason");
+    }
+
+    #[test]
+    fn should_serialize_an_app_error_with_an_absent_detail_as_null() {
+        let json = serde_json::to_value(http_error()).unwrap();
+        assert_eq!(json["code"], "network");
+        assert_eq!(json["detail"], serde_json::Value::Null);
+        assert!(json.get("detail").is_some());
+    }
+}
