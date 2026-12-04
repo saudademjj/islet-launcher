@@ -128,8 +128,6 @@ export const MOD_DESCRIPTIONS: Record<string, string> = {
   "forgematica": "适用于LiteLoader、Rift、Fabric等的现代化的原理图投影Mod。",
   "forgified-fabric-api": "在 NeoForge 上实现的 Fabric API",
   "framedblocks": "框架方块：能套用其他方块外观的各种形状",
-  "freecam": "一款高度可定制的自由视角模组。",
-  "gamma-utils": "伽马/亮度/夜视 模组，让你在黑暗中轻松看清",
   "geckolib": "实体、方块和物品 3D 动画的前置库",
   "geophilic": "温和地重做原版主世界生物群系",
   "goety": "用灵魂之力进行死灵术和黑暗仪式",

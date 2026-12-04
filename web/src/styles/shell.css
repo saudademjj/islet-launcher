@@ -641,41 +641,6 @@ button.status-seg:hover {
 .intro:not(.wait) .intro-block {
   animation: intro-drop 300ms cubic-bezier(0.55, 0, 1, 0.45) var(--d) both;
 }
-.intro-dust {
-  position: absolute;
-  bottom: 0;
-  width: var(--u);
-  height: var(--u);
-  background: var(--t-dirt-light);
-  opacity: 0;
-}
-.intro-block.grass .intro-dust {
-  background: var(--t-grass-light);
-}
-.intro-dust.left {
-  left: calc(var(--u) * -1);
-  --dx: -4;
-  --dy: -3;
-}
-.intro-dust.right {
-  right: calc(var(--u) * -1);
-  --dx: 4;
-  --dy: -3;
-}
-.intro-dust.high {
-  right: calc(var(--u) * -1);
-  --dx: 2;
-  --dy: -6;
-}
-.intro:not(.wait) .intro-dust {
-  animation: intro-dust 360ms steps(4, end) calc(var(--d) + 300ms) both;
-}
-.intro:not(.wait) .intro-tree {
-  animation: intro-grow 400ms steps(5, end) var(--d) both;
-}
-.intro:not(.wait) .intro-flower {
-  animation: intro-grow 160ms steps(2, end) var(--d) both;
-}
 .intro:not(.wait) .intro-sun {
   animation: intro-rise 560ms steps(7, end) var(--d) both;
 }
@@ -755,16 +720,6 @@ button.status-seg:hover {
   }
   to {
     transform: none;
-  }
-}
-@keyframes intro-dust {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: translate(calc(var(--dx) * var(--u)), calc(var(--dy) * var(--u)));
   }
 }
 @keyframes intro-grow {
