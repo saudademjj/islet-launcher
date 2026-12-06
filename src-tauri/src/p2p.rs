@@ -409,11 +409,17 @@ pub async fn p2p_defaults(app: tauri::AppHandle) -> Result<Defaults, ErrorPayloa
     Ok(Defaults { nodes: easytier::nodes(&[], &remote), download_size: easytier::download_size(&services.paths) })
 }
 
-/// The nodes for a room: the player's own, else the published or built-in
-/// ones; plus Terracotta's, which other launchers' rooms use.
+/// The nodes for a room: the player's own (or published via `p2p.json`).
 async fn room_nodes(app: &tauri::AppHandle, custom: &[String]) -> Vec<String> {
     let remote = app.state::<crate::LauncherState>().services().p2p_remote().await;
     easytier::room_nodes_with(easytier::nodes(custom, &remote), &remote)
+}
+
+fn no_nodes_error() -> ErrorPayload {
+    fail(pick(
+        "请先在下方「联机节点」中填写自建 EasyTier 节点地址（如 tcp://你的服务器:11010），房主与访客需至少填写一个相同节点。",
+        "Add at least one self-hosted EasyTier node below first (e.g. tcp://your-server:11010). Both host and guests need one node in common.",
+    ))
 }
 
 /// Games opened to LAN on this computer.
@@ -435,11 +441,14 @@ pub async fn p2p_host(app: tauri::AppHandle, state: State<'_, P2p>, port: u16, n
             "No game on port {port}. Open the world to LAN in the game first, then enter the port it shows."
         )));
     }
-    let binaries = binaries(&app, state, &cancel).await?;
     let nodes = tokio::select! {
         () = cancel.cancelled() => return Err(cancelled_error()),
         nodes = room_nodes(&app, &nodes) => nodes,
     };
+    if nodes.is_empty() {
+        return Err(no_nodes_error());
+    }
+    let binaries = binaries(&app, state, &cancel).await?;
     if cancel.is_cancelled() {
         return Err(cancelled_error());
     }
@@ -460,11 +469,14 @@ pub async fn p2p_join(app: tauri::AppHandle, state: State<'_, P2p>, code: String
     let scaffolding_room = scaffolding::Room::parse(&code).transpose().map_err(payload)?;
     let islet_room = if scaffolding_room.is_none() { Some(Room::parse(&code).map_err(payload)?) } else { None };
     let (_busy, cancel) = begin(state)?;
-    let binaries = binaries(&app, state, &cancel).await?;
     let nodes = tokio::select! {
         () = cancel.cancelled() => return Err(cancelled_error()),
         nodes = room_nodes(&app, &nodes) => nodes,
     };
+    if nodes.is_empty() {
+        return Err(no_nodes_error());
+    }
+    let binaries = binaries(&app, state, &cancel).await?;
     if cancel.is_cancelled() {
         return Err(cancelled_error());
     }

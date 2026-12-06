@@ -33,7 +33,8 @@ const isWindows = typeof navigator !== "undefined" && /Win/i.test(navigator.plat
 
 export function MultiplayerPage() {
   const s = useP2p(useShallow((s) => ({ status: s.status, busy: s.busy, error: s.error, defaults: s.defaults, stop: s.stop, clearError: s.clearError, loadDefaults: s.loadDefaults })));
-  const [advanced, setAdvanced] = useState(false);
+  const [customCount, setCustomCount] = useState<number | null>(() => loadNodes()?.length ?? null);
+  const [advanced, setAdvanced] = useState(() => (loadNodes()?.length ?? 0) === 0);
   useEffect(() => {
     void s.loadDefaults();
   }, [s.loadDefaults]);
@@ -41,6 +42,8 @@ export function MultiplayerPage() {
   const live = !!status?.active;
   const preparing = !live && (s.busy || !!status?.preparing);
   const level = status?.health?.level;
+  const defaults = s.defaults?.nodes ?? [];
+  const hasNodes = (customCount ?? 0) > 0 || defaults.length > 0;
 
   return (
     <>
@@ -65,8 +68,8 @@ export function MultiplayerPage() {
               </motion.div>
             )}
           </AnimatePresence>
-          {live && status ? <RoomView status={status} onNodes={() => setAdvanced(true)} /> : preparing ? <Preparing status={status} /> : <Start downloadSize={s.defaults?.downloadSize ?? null} />}
-          <Advanced open={advanced} onToggle={setAdvanced} defaults={s.defaults?.nodes ?? []} />
+          {live && status ? <RoomView status={status} onNodes={() => setAdvanced(true)} /> : preparing ? <Preparing status={status} /> : <Start downloadSize={s.defaults?.downloadSize ?? null} hasNodes={hasNodes} onNodes={() => setAdvanced(true)} />}
+          <Advanced open={advanced} onToggle={setAdvanced} defaults={defaults} customCount={customCount} onCustomCount={setCustomCount} />
         </motion.div>
       </div>
     </>
@@ -134,7 +137,7 @@ function uptime(seconds: number) {
 
 // ----- not in a room ----------------------------------------------------------
 
-function Start({ downloadSize }: { downloadSize: number | null }) {
+function Start({ downloadSize, hasNodes, onNodes }: { downloadSize: number | null; hasNodes: boolean; onNodes: () => void }) {
   const account = useActiveAccount();
   const name = account?.username ?? "";
   return (
@@ -145,13 +148,30 @@ function Start({ downloadSize }: { downloadSize: number | null }) {
           <h2 className="room-title">{t("和好友一起玩", "Play with friends")}</h2>
           <p className="room-text">
             {t(
-              "输入房间码即可加入，自动选择最快线路",
-              "Join with a room code; automatically picks the fastest route",
+              "填写自建 EasyTier 节点后用房间码 P2P 直连，或通过 SSH 隧道转发",
+              "Add your own EasyTier node for P2P rooms, or forward through your server over SSH",
             )}
           </p>
           <Bridge level="none" left={<PlayerFace account={account} size={32} />} right={<span className="bridge-ghost">?</span>} />
         </div>
       </RoomHero>
+      {!hasNodes && (
+        <motion.div variants={item} style={{ marginBottom: 16 }}>
+          <Notice
+            title={t("先配置自建联机节点", "Configure a self-hosted node first")}
+            actions={
+              <Button size="sm" variant="ghost" onClick={onNodes}>
+                {t("去配置", "Configure")}
+              </Button>
+            }
+          >
+            {t(
+              "草岛不内置公共中转服务器。请在下方填写你自建或信任的 EasyTier 节点地址（双方需至少有一个相同节点），或使用自有服务器 SSH 隧道。",
+              "Islet does not bundle third-party public relay servers. Enter your own EasyTier node below (both sides need one in common), or use an SSH tunnel.",
+            )}
+          </Notice>
+        </motion.div>
+      )}
       <motion.div className="room-start" variants={item}>
         <HostCard name={name} />
         <JoinCard name={name} />
@@ -490,9 +510,20 @@ function RoomView({ status, onNodes }: { status: P2pStatus; onNodes: () => void 
 
 // ----- advanced ---------------------------------------------------------------
 
-function Advanced({ open, onToggle, defaults }: { open: boolean; onToggle: (open: boolean) => void; defaults: string[] }) {
+function Advanced({
+  open,
+  onToggle,
+  defaults,
+  customCount,
+  onCustomCount,
+}: {
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  defaults: string[];
+  customCount: number | null;
+  onCustomCount: (count: number | null) => void;
+}) {
   const [text, setText] = useState(() => (loadNodes() ?? []).join("\n"));
-  const [customCount, setCustomCount] = useState<number | null>(() => loadNodes()?.length ?? null);
   const [saved, setSaved] = useState(false);
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const invalid = lines.filter((l) => !validNode(l));
@@ -500,13 +531,19 @@ function Advanced({ open, onToggle, defaults }: { open: boolean; onToggle: (open
   return (
     <motion.details className="room-advanced" variants={item} open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
-        {t("高级：联机节点与自建隧道", "Advanced: relay nodes & SSH tunnel")}
-        <span className="faint">{customCount !== null ? t(`自定义 ${customCount} 个`, `${customCount} custom`) : t(`内置 ${defaults.length} 个`, `${defaults.length} built in`)}</span>
+        {t("联机节点与自建隧道", "Relay nodes & SSH tunnel")}
+        <span className="faint">
+          {customCount !== null
+            ? t(`已配置 ${customCount} 个`, `${customCount} configured`)
+            : defaults.length > 0
+              ? t(`默认 ${defaults.length} 个`, `${defaults.length} default`)
+              : t("未配置", "Not configured")}
+        </span>
       </summary>
       <p className="room-card-text">
         {t(
-          "留空使用内置节点；自定义时每行一个地址（如 tcp://example.com:11010），双方需至少有一个相同节点。",
-          "Leave empty for built-in nodes. Enter one address per line (e.g. tcp://example.com:11010); both sides need one in common.",
+          "每行填写一个自建或信任的 EasyTier 节点地址（如 tcp://your-server:11010），房主与访客需至少有一个相同节点。",
+          "Enter one self-hosted or trusted EasyTier node per line (e.g. tcp://your-server:11010). Host and guests need at least one node in common.",
         )}
       </p>
       <textarea
@@ -514,7 +551,7 @@ function Advanced({ open, onToggle, defaults }: { open: boolean; onToggle: (open
         rows={5}
         value={text}
         spellCheck={false}
-        placeholder={defaults.join("\n")}
+        placeholder={defaults.length > 0 ? defaults.join("\n") : "tcp://your-server.example.com:11010"}
         onChange={(e) => {
           setText(e.target.value);
           setSaved(false);
@@ -530,18 +567,18 @@ function Advanced({ open, onToggle, defaults }: { open: boolean; onToggle: (open
           onClick={() => {
             setText("");
             saveNodes(null);
-            setCustomCount(null);
+            onCustomCount(null);
             setSaved(true);
           }}
         >
-          {t("恢复默认", "Restore defaults")}
+          {defaults.length > 0 ? t("恢复默认", "Restore defaults") : t("清空", "Clear")}
         </Button>
         <Button
           size="sm"
           onClick={() => {
             const valid = lines.filter(validNode);
             saveNodes(valid);
-            setCustomCount(valid.length > 0 ? valid.length : null);
+            onCustomCount(valid.length > 0 ? valid.length : null);
             setSaved(true);
           }}
         >

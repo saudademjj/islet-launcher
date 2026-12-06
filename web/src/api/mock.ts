@@ -772,7 +772,7 @@ const commands: Record<string, (args: any) => unknown> = {
     mockTunnel = null;
   },
   p2p_defaults: () => ({
-    nodes: ["tcp://225284.xyz:11010", "tcp://easytier.weiai.org.cn:11010", "tcp://183.230.36.171:11010", "udp://et.basd1.de:11010", "wss://et.chinokou.cn", "txt://net.qicwken.top"],
+    nodes: [],
     downloadSize: p2pInstalled ? null : P2P_SIZE,
   }),
   // A world is open to LAN only while a game runs.

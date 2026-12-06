@@ -44,18 +44,12 @@ const MIRRORS: &[&str] = &[
 /// Below this a source is dropped for the next fastest one.
 const MIN_SPEED: u64 = 128 * 1024;
 
-/// Community-run shared nodes (the official public node is gone). They only
-/// introduce peers and relay when a direct connection can't be made; room
-/// traffic stays encrypted with the room secret. Both sides must share at
-/// least one node to find each other.
-pub const DEFAULT_NODES: &[&str] = &[
-    "tcp://225284.xyz:11010",
-    "tcp://easytier.weiai.org.cn:11010",
-    "tcp://183.230.36.171:11010",
-    "udp://et.basd1.de:11010",
-    "wss://et.chinokou.cn",
-    "txt://net.qicwken.top",
-];
+/// Built-in shared nodes. Intentionally empty: Islet does not bundle
+/// third-party community public relays. Players configure their own EasyTier
+/// node(s) (or publish private nodes via `p2p.json`); both sides must share at
+/// least one node to find each other, and room traffic stays encrypted with
+/// the room secret.
+pub const DEFAULT_NODES: &[&str] = &[];
 
 /// An updated node list and extra download sources, published in the
 /// project's repository so both can change without a new release.
@@ -556,15 +550,16 @@ mod tests {
 
     #[test]
     fn node_addresses_are_checked() {
-        for good in DEFAULT_NODES {
+        for good in ["tcp://relay.example.com:11010", "udp://10.0.0.1:11010", "wss://et.example.com", "txt://net.example.com"] {
             assert!(valid_node(good), "{good}");
         }
-        for bad in ["", "tcp://", "225284.xyz:11010", "-p tcp://x", "ftp://x", "tcp://a b", "tcp://x;rm"] {
+        for bad in ["", "tcp://", "relay.example.com:11010", "-p tcp://x", "ftp://x", "tcp://a b", "tcp://x;rm"] {
             assert!(!valid_node(bad), "{bad}");
         }
         let none = Remote::default();
+        assert!(DEFAULT_NODES.is_empty());
         assert_eq!(nodes(&[" udp://my.node:1 ".into(), "junk".into()], &none), vec!["udp://my.node:1".to_string()]);
-        assert_eq!(nodes(&["junk".into()], &none).len(), DEFAULT_NODES.len());
+        assert!(nodes(&["junk".into()], &none).is_empty());
         let published = Remote {
             nodes: vec!["tcp://new.node:1".into(), "junk".into()],
             scaffolding_nodes: vec!["tcp://interop.node:2".into(), "bad".into()],
@@ -576,8 +571,8 @@ mod tests {
         assert_eq!(room_nodes_with(vec!["tcp://new.node:1".into()], &published), vec!["tcp://new.node:1".to_string(), "tcp://interop.node:2".to_string()]);
         assert_eq!(published.sources, vec!["https://cdn.example/et/{name}".to_string()]);
         assert_eq!(Remote::source(&published.sources[0], "easytier-x.zip", "https://github.com/x"), "https://cdn.example/et/easytier-x.zip");
-        let room = room_nodes(vec!["tcp://public.easytier.top:11010".into()]);
-        assert_eq!(room.len(), crate::core::p2p::scaffolding::NODES.len());
+        let room = room_nodes(vec!["tcp://my.relay:11010".into()]);
+        assert_eq!(room, vec!["tcp://my.relay:11010".to_string()]);
         assert!(room.iter().all(|n| valid_node(n)));
     }
 

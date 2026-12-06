@@ -25,14 +25,10 @@ const CODE_CHARS: usize = 16;
 pub const HOST_IP: &str = "10.144.144.1";
 /// A host's EasyTier hostname is this followed by its service port.
 pub const HOSTNAME_PREFIX: &str = "scaffolding-mc-server-";
-/// Terracotta's shared nodes; a room needs one node both sides use, so
-/// rooms always include these.
-pub const NODES: &[&str] = &[
-    "tcp://public.easytier.top:11010",
-    "tcp://public2.easytier.cn:54321",
-    "https://etnode.zkitefly.eu.org/node1",
-    "https://etnode.zkitefly.eu.org/node2",
-];
+/// Built-in interoperability nodes. Intentionally empty so Islet does not
+/// hardcode third-party community public relays; players can enter their own
+/// EasyTier node(s) or supply them through `p2p.json`.
+pub const NODES: &[&str] = &[];
 
 /// The protocols this side speaks, all of the standard set.
 const PROTOCOLS: &[&str] = &["c:ping", "c:protocols", "c:server_port", "c:player_ping", "c:player_profiles_list"];
