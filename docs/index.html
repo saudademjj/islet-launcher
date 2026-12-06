@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>草岛 Islet · 小而快的 Minecraft Java 版启动器</title>
+  <meta name="description" content="小而快的独立第三方 Minecraft Java 版启动器。Rust 内核，5 MB 安装包；每个世界都是一座小岛，发个房间码就能联机。">
+  <meta property="og:title" content="Islet (草岛) · Minecraft: Java Edition Launcher">
+  <meta property="og:description" content="A tiny, fast third-party launcher for Minecraft: Java Edition built with Rust &amp; Tauri. Every world is its own little island; friends are one room code away.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://saudade.me/islet-launcher/">
+  <meta property="og:image" content="https://saudade.me/islet-launcher/images/en/home-light.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" id="themeColorMeta" content="#17321f">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preload" href="assets/fusion-pixel-12.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (function () {
+      var el = document.documentElement;
+      try {
+        var saved = localStorage.getItem("islet-site-theme");
+        var dark = saved ? saved === "dark" : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        el.setAttribute("data-theme", dark ? "dark" : "light");
+      } catch (e) {}
+    })();
+  </script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Islet (草岛)",
+    "applicationCategory": "GameApplication",
+    "operatingSystem": "Windows, macOS, Linux",
+    "softwareVersion": "0.5.1",
+    "description": "A tiny, fast, independent third-party launcher for Minecraft: Java Edition built with Rust and Tauri.",
+    "url": "https://saudade.me/islet-launcher/",
+    "downloadUrl": "https://github.com/saudademjj/islet-launcher/releases/latest",
+    "license": "https://github.com/saudademjj/islet-launcher/blob/main/LICENSE",
+    "author": {
+      "@type": "Person",
+      "name": "saudademjj",
+      "url": "https://github.com/saudademjj"
+    }
+  }
+  </script>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top" aria-label="Islet">
+        <img class="brand-mark pixel" src="assets/favicon.svg" width="28" height="28" alt="">
+        <span data-i18n="brandName">草岛</span>
+        <span class="brand-tag pixel-label" data-version-tag>v0.5.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features" data-i18n="navFeatures">核心特性</a>
+        <a href="#screenshots" data-i18n="navScreenshots">界面预览</a>
+        <a href="#download" data-i18n="navDownload">下载</a>
+      </nav>
+
+      <div class="nav-controls">
+        <button id="langToggle" class="btn btn-frame" type="button" aria-label="Switch to English">EN</button>
+        <button id="themeToggle" class="btn btn-frame icon-only" type="button" aria-label="切换到深色主题">
+          <svg id="themeIconSun" width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" hidden>
+            <path fill="currentColor" d="M7 1h2v2H7zM7 13h2v2H7zM1 7h2v2H1zM13 7h2v2h-2zM3 3h2v2H3zM11 3h2v2h-2zM3 11h2v2H3zM11 11h2v2h-2zM5 5h6v6H5z"/>
+          </svg>
+          <svg id="themeIconMoon" width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+            <path fill="currentColor" d="M6 2h4v1H8v2H7v4h1v2h2v1h2v1H6v-1H4v-2H3V6h1V4h2z"/>
+          </svg>
+        </button>
+        <a class="btn btn-frame nav-gh" href="https://github.com/saudademjj/islet-launcher" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>
+          </svg>
+          <span class="nav-gh-text">GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section id="hero" class="hero">
+      <div class="hero-backdrop" aria-hidden="true">
+        <div id="heroSky" class="hero-sky-layer"></div>
+        <div class="hero-celestial-wrap">
+          <div id="heroCelestial" class="hero-celestial"></div>
+        </div>
+        <div id="heroLandscape" class="hero-landscape"></div>
+      </div>
+
+      <div class="wrap hero-content">
+        <div class="hero-header">
+          <div class="hero-eyebrow">
+            <span class="sq-dot" aria-hidden="true"></span>
+            <span class="pixel-label" data-version-tag>v0.5.1</span>
+            <span class="sq-dot-inline" aria-hidden="true"></span>
+            <span data-i18n="heroEyebrowMid">Windows · macOS · Linux</span>
+            <span class="sq-dot-inline" aria-hidden="true"></span>
+            <span data-i18n="heroEyebrowRight">5 MB 安装包</span>
+          </div>
+
+          <h1 class="hero-title" data-i18n="heroTitle">每个世界都是一座小岛</h1>
+          <p class="hero-lead" data-i18n="heroLead">小而快的独立第三方 Minecraft Java 版启动器。Rust 内核搭配系统原生 WebView，想和朋友一起玩，发个房间码就行。</p>
+
+          <div class="hero-actions">
+            <a id="heroDownloadBtn" class="btn btn-xl btn-primary" href="#download">
+              <svg width="16" height="16" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+                <path fill="currentColor" d="M7 2h2v6H7zM5 6h2v2H5zM9 6h2v2H9zM6 8h4v2H6zM7 10h2v1H7zM2 12h12v2H2z"/>
+              </svg>
+              <span id="heroDownloadText">下载最新版本</span>
+              <span id="heroDownloadSize" class="hero-dl-meta mono" hidden></span>
+            </a>
+
+            <a class="btn btn-xl btn-hero" href="#download" data-i18n="heroAllPlatforms">全部平台</a>
+
+            <a class="hero-gh-link" href="https://github.com/saudademjj/islet-launcher" target="_blank" rel="noopener noreferrer">
+              <span data-i18n="heroGithub">GitHub 源码</span>
+              <span aria-hidden="true">→</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-bar">
+          <div class="biome-picker" role="group" aria-label="Biome">
+            <span class="biome-caption pixel-label" data-i18n="biomeCaption">群系</span>
+            <button class="biome-btn" type="button" data-biome="plains" aria-pressed="true">
+              <span class="biome-swatch" style="background:#7fb238" aria-hidden="true"></span>
+              <span class="biome-name">平原</span>
+            </button>
+            <button class="biome-btn" type="button" data-biome="cherry" aria-pressed="false">
+              <span class="biome-swatch" style="background:#eba4c3" aria-hidden="true"></span>
+              <span class="biome-name">樱花林</span>
+            </button>
+            <button class="biome-btn" type="button" data-biome="taiga" aria-pressed="false">
+              <span class="biome-swatch" style="background:#6c9a4a" aria-hidden="true"></span>
+              <span class="biome-name">针叶林</span>
+            </button>
+            <button class="biome-btn" type="button" data-biome="mushroom" aria-pressed="false">
+              <span class="biome-swatch" style="background:#b93c35" aria-hidden="true"></span>
+              <span class="biome-name">蘑菇岛</span>
+            </button>
+          </div>
+          <span class="hero-subnote" data-i18n="heroSubnote">GPL-3.0 开源 · 零遥测</span>
+        </div>
+
+        <div class="hero-shot-wrap">
+          <div id="heroShotFrame" class="hero-shot-frame" role="button" tabindex="0" aria-label="Inspect full screenshot">
+            <img id="heroHomeImg" src="images/zh/home-light.png" width="2560" height="1600" fetchpriority="high" alt="草岛首页：当前世界的像素风景和大号开始游戏按钮">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">
+              <span class="sq-dot" aria-hidden="true"></span>
+              <span class="pixel-label" data-i18n="featuresEyebrow">核心特性</span>
+            </div>
+            <h2 class="section-title" data-i18n="featuresHeading">轻快上手，把精力留给游戏</h2>
+          </div>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card" data-feature-idx="0">
+            <img class="feature-icon" src="images/icons/drop.svg" width="40" height="40" alt="">
+            <h3 class="feature-title">小巧</h3>
+            <p class="feature-desc">Rust 内核，界面用系统自带的 WebView。Windows 安装包只有 5 MB，打开即呈现完整画面。</p>
+          </article>
+
+          <article class="feature-card" data-feature-idx="1">
+            <img class="feature-icon" src="images/icons/signal.svg" width="40" height="40" alt="">
+            <h3 class="feature-title">一码联机</h3>
+            <p class="feature-desc">在游戏里对局域网开放，把房间码发给好友就能一起玩。点对点加密，无需公网 IP 或端口转发，支持标准 Scaffolding (U/) 房间码。</p>
+          </article>
+
+          <article class="feature-card" data-feature-idx="2">
+            <img class="feature-icon" src="images/icons/mod.svg" width="40" height="40" alt="">
+            <h3 class="feature-title">模组随手装</h3>
+            <p class="feature-desc">Modrinth 与 CurseForge 一起搜，中文名也认得。前置依赖自动带上，全部更新只要点一下。</p>
+          </article>
+
+          <article class="feature-card" data-feature-idx="3">
+            <img class="feature-icon" src="images/icons/aid.svg" width="40" height="40" alt="">
+            <h3 class="feature-title">崩溃看得懂</h3>
+            <p class="feature-desc">读完崩溃日志，用大白话告诉你哪里出了问题；常见的毛病点一下就能修好。</p>
+          </article>
+
+          <article class="feature-card" data-feature-idx="4">
+            <img class="feature-icon" src="images/icons/play.svg" width="40" height="40" alt="">
+            <h3 class="feature-title">点开始就能玩</h3>
+            <p class="feature-desc">游戏与对应 Java 首次启动自动下载。默认走 Mojang 官方源，也可在设置中切换 BMCLAPI 镜像，断点续传且逐文件校验。</p>
+          </article>
+
+          <article class="feature-card" data-feature-idx="5">
+            <img class="feature-icon" src="images/icons/block.svg" width="40" height="40" alt="">
+            <h3 class="feature-title">一个世界，一座岛</h3>
+            <p class="feature-desc">版本、加载器、模组与存档各管各的，互不打扰；每个世界都有一片属于自己的像素风景。</p>
+          </article>
+        </div>
+
+        <div class="also-strip">
+          <div id="alsoList" class="also-list"></div>
+          <a class="also-link" href="https://github.com/saudademjj/islet-launcher/blob/main/PERFORMANCE.md" target="_blank" rel="noopener noreferrer" data-i18n="perfLink">查看性能实测 →</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="screenshots" class="section section-alt">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">
+              <span class="sq-dot" aria-hidden="true"></span>
+              <span class="pixel-label" data-i18n="shotsEyebrow">界面预览</span>
+            </div>
+            <h2 class="section-title" data-i18n="shotsHeading">每个页面都为常用场景而做</h2>
+          </div>
+        </div>
+
+        <div class="gallery-tabs" role="tablist" aria-label="Screenshots">
+          <button class="gallery-tab" type="button" role="tab" data-shot-tab="worlds" aria-selected="true">世界</button>
+          <button class="gallery-tab" type="button" role="tab" data-shot-tab="multiplayer" aria-selected="false" tabindex="-1">联机</button>
+          <button class="gallery-tab" type="button" role="tab" data-shot-tab="mods" aria-selected="false" tabindex="-1">模组</button>
+          <button class="gallery-tab" type="button" role="tab" data-shot-tab="crash" aria-selected="false" tabindex="-1">崩溃诊断</button>
+        </div>
+
+        <div class="gallery-stage">
+          <button id="galleryZoomBtn" class="gallery-image-btn" type="button" aria-label="Enlarge screenshot">
+            <img id="galleryImg" src="images/zh/worlds.png" width="2560" height="1600" loading="lazy" alt="世界页：每个世界一张卡片，各有各的生物群系">
+          </button>
+          <div class="gallery-caption-bar">
+            <div class="gallery-caption-text">
+              <strong id="galleryCaptionTitle">世界</strong>
+              <span id="galleryCaptionDesc">每个世界一张卡片，各自有独立的版本、加载器、存档与像素生物群系。</span>
+            </div>
+            <span class="gallery-zoom-hint" data-i18n="zoomHint">点击查看大图</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="download" class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <div class="section-eyebrow">
+              <span class="sq-dot" aria-hidden="true"></span>
+              <span class="pixel-label" data-i18n="dlEyebrow">下载</span>
+            </div>
+            <div class="dl-title-row">
+              <h2 class="section-title" data-i18n="dlHeading">获取草岛</h2>
+              <span class="version-pill pixel-label" data-version-tag>v0.5.1</span>
+            </div>
+          </div>
+          <a class="section-side-link" href="https://github.com/saudademjj/islet-launcher/releases" target="_blank" rel="noopener noreferrer" data-i18n="dlAllReleases">所有历史版本与更新日志 →</a>
+        </div>
+
+        <div class="dl-table-card">
+          <div class="dl-row" data-os-row="win-x64">
+            <div class="dl-os">
+              <div class="dl-os-name">
+                <span data-os-name>Windows 10 / 11</span>
+                <span class="dl-badge pixel-label" data-detected-badge hidden>当前系统</span>
+              </div>
+              <div class="dl-os-sub" data-os-sub>64 位 · x64</div>
+            </div>
+            <div class="dl-packages">
+              <a class="btn btn-sm" data-row-primary data-pkg="win-x64-setup" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-x64-setup.exe">
+                <span data-i18n="pkgLabels.setup">安装版 (.exe)</span>
+                <span class="pkg-size">5.7 MB</span>
+              </a>
+              <a class="btn btn-sm" data-pkg="win-x64-portable" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-x64-portable.exe">
+                <span data-i18n="pkgLabels.portable">免安装版 (.exe)</span>
+                <span class="pkg-size">17.6 MB</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-os-row="win-arm64">
+            <div class="dl-os">
+              <div class="dl-os-name">
+                <span data-os-name>Windows 11</span>
+                <span class="dl-badge pixel-label" data-detected-badge hidden>当前系统</span>
+              </div>
+              <div class="dl-os-sub" data-os-sub>ARM64 (骁龙等)</div>
+            </div>
+            <div class="dl-packages">
+              <a class="btn btn-sm" data-row-primary data-pkg="win-arm64-setup" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-arm64-setup.exe">
+                <span data-i18n="pkgLabels.setup">安装版 (.exe)</span>
+                <span class="pkg-size">5.0 MB</span>
+              </a>
+              <a class="btn btn-sm" data-pkg="win-arm64-portable" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-arm64-portable.exe">
+                <span data-i18n="pkgLabels.portable">免安装版 (.exe)</span>
+                <span class="pkg-size">15.5 MB</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-os-row="mac-arm64">
+            <div class="dl-os">
+              <div class="dl-os-name">
+                <span data-os-name>macOS 12+</span>
+                <span class="dl-badge pixel-label" data-detected-badge hidden>当前系统</span>
+              </div>
+              <div class="dl-os-sub" data-os-sub>Apple 芯片 (M1 / M2 / M3 / M4)</div>
+            </div>
+            <div class="dl-packages">
+              <a class="btn btn-sm" data-row-primary data-pkg="mac-arm64-dmg" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-arm64.dmg">
+                <span data-i18n="pkgLabels.dmgArm">下载 .dmg (arm64)</span>
+                <span class="pkg-size">7.6 MB</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-os-row="mac-x64">
+            <div class="dl-os">
+              <div class="dl-os-name">
+                <span data-os-name>macOS 12+</span>
+                <span class="dl-badge pixel-label" data-detected-badge hidden>当前系统</span>
+              </div>
+              <div class="dl-os-sub" data-os-sub>Intel 芯片 (x86_64)</div>
+            </div>
+            <div class="dl-packages">
+              <a class="btn btn-sm" data-row-primary data-pkg="mac-x64-dmg" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-x86_64.dmg">
+                <span data-i18n="pkgLabels.dmgX64">下载 .dmg (x86_64)</span>
+                <span class="pkg-size">8.7 MB</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-os-row="linux-x64">
+            <div class="dl-os">
+              <div class="dl-os-name">
+                <span data-os-name>Linux x64</span>
+                <span class="dl-badge dl-badge-exp pixel-label" data-exp-badge>实验性</span>
+                <span class="dl-badge pixel-label" data-detected-badge hidden>当前系统</span>
+              </div>
+              <div class="dl-os-sub" data-os-sub>需要 WebKitGTK 4.1</div>
+            </div>
+            <div class="dl-packages">
+              <a class="btn btn-sm" data-row-primary data-pkg="linux-x64-appimage" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-x86_64.AppImage">
+                <span data-i18n="pkgLabels.appimage">AppImage</span>
+                <span class="pkg-size">84.9 MB</span>
+              </a>
+              <a class="btn btn-sm" data-pkg="linux-x64-deb" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-amd64.deb">
+                <span data-i18n="pkgLabels.deb">.deb 安装包</span>
+                <span class="pkg-size">10.8 MB</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="dl-row" data-os-row="linux-arm64">
+            <div class="dl-os">
+              <div class="dl-os-name">
+                <span data-os-name>Linux ARM64</span>
+                <span class="dl-badge dl-badge-exp pixel-label" data-exp-badge>实验性</span>
+                <span class="dl-badge pixel-label" data-detected-badge hidden>当前系统</span>
+              </div>
+              <div class="dl-os-sub" data-os-sub>需要 WebKitGTK 4.1</div>
+            </div>
+            <div class="dl-packages">
+              <a class="btn btn-sm" data-row-primary data-pkg="linux-arm64-appimage" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-aarch64.AppImage">
+                <span data-i18n="pkgLabels.appimage">AppImage</span>
+                <span class="pkg-size">82.5 MB</span>
+              </a>
+              <a class="btn btn-sm" data-pkg="linux-arm64-deb" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/Islet-0.5.1-arm64.deb">
+                <span data-i18n="pkgLabels.deb">.deb 安装包</span>
+                <span class="pkg-size">10.2 MB</span>
+              </a>
+            </div>
+          </div>
+        </div>
+
+        <div class="notice-bar">
+          <svg class="notice-sign pixel" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">
+            <path class="sign-edge" d="M1 0h10v1H1zM0 1h1v7H0zM11 1h1v7h-1zM1 8h10v1H1z"/>
+            <path class="sign-light" d="M1 1h10v1H1zM1 5h3v1H1zM8 5h3v1H8z"/>
+            <path class="sign-face" d="M1 2h10v2H1zM4 4h4v2H4zM1 6h10v1H1z"/>
+            <path class="sign-shade" d="M1 4h3v1H1zM8 4h3v1H8zM1 7h10v1H1z"/>
+            <path class="sign-post" d="M5 9h1v3H5z"/>
+            <path class="sign-post-shade" d="M6 9h1v3H6z"/>
+            <path class="sign-mark" d="M5 2h2v3H5zM5 6h2v1H5z"/>
+          </svg>
+          <ul class="notice-list">
+            <li>
+              <span data-i18n="noticeAuthBefore">草岛仅通过官方 Microsoft OAuth 2.0 与 Xbox Live 登录并校验 Minecraft Java 版正版所有权，不支持离线账号；发行版内置微软登录正等待 Mojang 审核 Azure App ID，详见</span>
+              <a href="https://github.com/saudademjj/islet-launcher/blob/main/docs/azure-setup.md" data-i18n="noticeAuthLink" data-i18n-href="noticeAuthHref" target="_blank" rel="noopener noreferrer">微软登录配置</a><span data-i18n="noticeAuthEnd">。</span>
+            </li>
+            <li>
+              <span data-i18n="noticeSignBefore">安装包暂未代码签名，Windows 与 macOS 首次打开时请按</span>
+              <a href="https://github.com/saudademjj/islet-launcher/blob/main/docs/INSTALL.md" data-i18n="noticeSignLink" data-i18n-href="noticeSignHref" target="_blank" rel="noopener noreferrer">安装说明</a><span data-i18n="noticeSignMid">放行，也可核对 </span><a id="checksumsLink" class="mono" href="https://github.com/saudademjj/islet-launcher/releases/download/v0.5.1/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a><span data-i18n="noticeSignEnd"> 校验文件完整性。</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap">
+      <div class="footer-top">
+        <div class="footer-brand">
+          <img class="brand-mark pixel" src="assets/favicon.svg" width="24" height="24" alt="">
+          <span data-i18n="brandName">草岛</span>
+          <span>·</span>
+          <span data-i18n="footerLicense">GPL-3.0 开源软件</span>
+        </div>
+
+        <div class="footer-links">
+          <a href="https://github.com/saudademjj/islet-launcher" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/saudademjj/islet-launcher/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/saudademjj/islet-launcher/blob/main/docs/INSTALL.md" data-i18n="footerInstall" data-i18n-href="footerInstallHref" target="_blank" rel="noopener noreferrer">安装说明</a>
+          <a href="https://github.com/saudademjj/islet-launcher/blob/main/PERFORMANCE.md" data-i18n="footerPerf" target="_blank" rel="noopener noreferrer">性能测试</a>
+          <a href="https://github.com/saudademjj/islet-launcher/issues" data-i18n="footerIssues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+          <a href="https://github.com/saudademjj/islet-launcher/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom" data-i18n="footerDisclaimer">
+        非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联。NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbTitle" hidden>
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <span id="lbTitle" class="lightbox-title"></span>
+        <div class="lightbox-actions">
+          <button id="lbPrev" class="btn btn-frame" type="button" data-i18n="lbPrev">上一张</button>
+          <button id="lbNext" class="btn btn-frame" type="button" data-i18n="lbNext">下一张</button>
+          <button id="lbClose" class="btn btn-frame" type="button" data-i18n="lbClose">关闭</button>
+        </div>
+      </div>
+      <div class="lightbox-frame">
+        <img id="lbImg" src="" alt="">
+      </div>
+    </div>
+  </div>
+
+  <script src="site.js" defer></script>
+</body>
+</html>

@@ -11,7 +11,7 @@
 [![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-7fb238?style=flat-square&labelColor=17321f)](#下载)
 [![License](https://img.shields.io/github/license/saudademjj/islet-launcher?style=flat-square&color=7fb238&labelColor=17321f)](LICENSE)
 
-**[下载](https://github.com/saudademjj/islet-launcher/releases/latest)** · [安装说明](docs/INSTALL.md) · [微软登录配置](docs/azure-setup.md) · [问题反馈](https://github.com/saudademjj/islet-launcher/issues) · [English](README.md)
+**[官网](https://saudade.me/islet-launcher/?lang=zh)** · **[下载](https://github.com/saudademjj/islet-launcher/releases/latest)** · [安装说明](docs/INSTALL.md) · [微软登录配置](docs/azure-setup.md) · [问题反馈](https://github.com/saudademjj/islet-launcher/issues) · [English](README.md)
 
 <sub>非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联。</sub>
 

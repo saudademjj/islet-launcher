@@ -11,7 +11,7 @@ Every world is its own little island. Friends are one room code away.
 [![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-7fb238?style=flat-square&labelColor=17321f)](#download)
 [![License](https://img.shields.io/github/license/saudademjj/islet-launcher?style=flat-square&color=7fb238&labelColor=17321f)](LICENSE)
 
-**[Download](https://github.com/saudademjj/islet-launcher/releases/latest)** · [Install guide](docs/INSTALL.en.md) · [Microsoft sign-in](docs/azure-setup.en.md) · [Issues](https://github.com/saudademjj/islet-launcher/issues) · [简体中文](README.zh-CN.md)
+**[Website](https://saudade.me/islet-launcher/?lang=en)** · **[Download](https://github.com/saudademjj/islet-launcher/releases/latest)** · [Install guide](docs/INSTALL.en.md) · [Microsoft sign-in](docs/azure-setup.en.md) · [Issues](https://github.com/saudademjj/islet-launcher/issues) · [简体中文](README.zh-CN.md)
 
 <sub>NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</sub>
 
