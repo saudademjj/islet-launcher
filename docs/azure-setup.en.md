@@ -4,10 +4,10 @@
 
 Islet is an independent, third-party launcher for Minecraft: Java Edition. It authenticates exclusively through official Microsoft OAuth 2.0 (external-browser PKCE loopback or device code flow) and Xbox Live, and verifies Minecraft: Java Edition ownership via Mojang's official APIs before every launch. Offline accounts and third-party authentication services are not supported.
 
-Official releases embed Islet's own Azure Application (client) ID. If you build Islet from source, supply your own Mojang-approved Azure App Registration via the `MC_LAUNCHER_CLIENT_ID` build-time environment variable or in **Settings → Microsoft sign-in**. Never reuse another launcher's Client ID.
+Official releases embed Islet's Mojang-approved Azure Application (client) ID, so Microsoft sign-in works out of the box without any extra setup. If you build Islet from source and want your own identity, supply your own Mojang-approved Azure App Registration via the `MC_LAUNCHER_CLIENT_ID` build-time environment variable or in **Settings → Microsoft sign-in**. Never reuse another launcher's Client ID.
 
 > [!IMPORTANT]
-> Newly registered Azure apps cannot access the Minecraft authentication API (`login_with_xbox`) until approved by Mojang through [aka.ms/mce-reviewappid](https://aka.ms/mce-reviewappid).
+> Only needed for custom source builds: newly registered Azure apps cannot access the Minecraft authentication API (`login_with_xbox`) until approved by Mojang through [aka.ms/mce-reviewappid](https://aka.ms/mce-reviewappid).
 
 ## Registering Your Own Azure App (for Self-Hosted Builds)
 

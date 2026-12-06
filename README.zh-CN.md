@@ -35,8 +35,8 @@
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
-<b>点对点联机</b><br>
-将世界对局域网开放并分享 Scaffolding（`U/`）房间码。其他玩家通过点对点加密连接加入，无需公网 IP 或端口转发。
+<b>自建节点联机与开服</b><br>
+支持填写自建 EasyTier 节点进行加密 Scaffolding（`U/`）点对点联机，也支持自有服务器 SSH 隧道转发与一键导出/部署独立服务端。
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
@@ -102,7 +102,7 @@
 请前往[最新版本](https://github.com/saudademjj/islet-launcher/releases/latest)页面下载安装包。安装包暂未添加代码签名。首次打开时，Windows 与 macOS 会显示安全提示，请按[安装说明](docs/INSTALL.md)操作。
 
 > [!NOTE]
-> 草岛仅通过官方 Microsoft OAuth 2.0（外部浏览器 PKCE 或设备代码）与 Xbox Live 登录，并在每次启动游戏前通过 Mojang 官方接口校验 Minecraft Java 版正版所有权；不支持离线账号与第三方替代认证。发行版内置微软登录将在 Mojang 通过草岛的 AppID 审核后自动启用（详见 [docs/azure-setup.md](docs/azure-setup.md)）。
+> 草岛仅通过官方 Microsoft OAuth 2.0（外部浏览器 PKCE 或设备代码）与 Xbox Live 登录，并在每次启动游戏前通过 Mojang 官方接口校验 Minecraft Java 版正版所有权；不支持离线账号与第三方替代认证。正式发行版已内置通过 Mojang 审核的 Azure App ID，下载后可直接使用微软正版登录；从源码自行构建时，详见 [docs/azure-setup.md](docs/azure-setup.md)。
 
 ## 更多功能
 

@@ -113,8 +113,8 @@
           desc: "草岛使用 Rust 内核和系统自带的 WebView。Windows 安装包大小为 5 MB，程序启动后直接显示主界面。",
         },
         {
-          title: "点对点联机",
-          desc: "将世界对局域网开放并分享 Scaffolding (U/) 房间码。其他玩家通过点对点加密连接加入，无需公网 IP 或端口转发。",
+          title: "自建节点联机与开服",
+          desc: "支持填写自建 EasyTier 节点进行加密 Scaffolding (U/) 点对点联机，也支持自有服务器 SSH 隧道转发与一键导出/部署独立服务端。",
         },
         {
           title: "模组管理",
@@ -190,7 +190,7 @@
         appimage: "AppImage",
         deb: ".deb 安装包",
       },
-      noticeAuthBefore: "草岛仅通过官方 Microsoft OAuth 2.0 与 Xbox Live 登录并校验 Minecraft Java 版正版所有权，不支持离线账号；发行版内置微软登录正等待 Mojang 审核 Azure App ID，详见",
+      noticeAuthBefore: "草岛仅通过官方 Microsoft OAuth 2.0 与 Xbox Live 登录并校验 Minecraft Java 版正版所有权，不支持离线账号；正式发行版已内置通过 Mojang 审核的 Azure App ID 可直接登录，源码构建详见",
       noticeAuthLink: "微软登录配置",
       noticeAuthEnd: "。",
       noticeAuthHref: `https://github.com/${REPO}/blob/main/docs/azure-setup.md`,
@@ -252,8 +252,8 @@
           desc: "Islet uses a Rust core and the system WebView. The Windows installer is 5 MB, and the launcher opens directly to the main window.",
         },
         {
-          title: "Peer-to-peer multiplayer",
-          desc: "Open your world to LAN and share the Scaffolding (U/) room code. Other players join through an encrypted peer-to-peer link without port forwarding.",
+          title: "Self-hosted multiplayer & servers",
+          desc: "Configure your own EasyTier node for encrypted Scaffolding (U/) peer-to-peer rooms, forward over SSH, or export and deploy a dedicated online-mode=true server to your own host.",
         },
         {
           title: "Mod management",
@@ -329,7 +329,7 @@
         appimage: "AppImage",
         deb: ".deb package",
       },
-      noticeAuthBefore: "Islet signs in exclusively through official Microsoft OAuth 2.0 and verifies Minecraft: Java Edition ownership via Mojang APIs (no offline accounts). Built-in Microsoft sign-in activates once Mojang approves Islet's Azure App ID; see ",
+      noticeAuthBefore: "Islet signs in exclusively through official Microsoft OAuth 2.0 and verifies Minecraft: Java Edition ownership via Mojang APIs (no offline accounts). Official releases include a Mojang-approved Azure App ID out of the box; for source builds, see ",
       noticeAuthLink: "Microsoft sign-in setup",
       noticeAuthEnd: ".",
       noticeAuthHref: `https://github.com/${REPO}/blob/main/docs/azure-setup.en.md`,

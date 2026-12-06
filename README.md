@@ -35,8 +35,8 @@ Islet uses a Rust core and the system WebView. The Windows installer is 5&nbsp;M
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
-<b>Peer-to-peer multiplayer</b><br>
-Open your world to LAN and share the Scaffolding (`U/`) room code. Other players join through an encrypted peer-to-peer link without port forwarding.
+<b>Self-hosted multiplayer &amp; servers</b><br>
+Configure your own EasyTier node for encrypted Scaffolding (`U/`) P2P rooms, forward over SSH, or export and deploy a dedicated `online-mode=true` server to your own host.
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
@@ -102,7 +102,7 @@ Each world uses a separate directory for its game version, loader, mods, and sav
 Download the packages from the **[latest release](https://github.com/saudademjj/islet-launcher/releases/latest)**. The packages do not have code signatures yet. Before the first launch, Windows and macOS show a security prompt. Follow the [install guide](docs/INSTALL.en.md) to open the application.
 
 > [!NOTE]
-> Islet authenticates exclusively through official Microsoft OAuth 2.0 (external-browser PKCE or device code) and Xbox Live sign-in, and verifies Minecraft: Java Edition ownership via Mojang's official APIs before every launch. Offline accounts and third-party authentication servers are not supported. Built-in Microsoft sign-in activates once Mojang approves Islet's Azure App ID (see [docs/azure-setup.en.md](docs/azure-setup.en.md)).
+> Islet authenticates exclusively through official Microsoft OAuth 2.0 (external-browser PKCE or device code) and Xbox Live sign-in, and verifies Minecraft: Java Edition ownership via Mojang's official APIs before every launch. Offline accounts and third-party authentication servers are not supported. Official releases include a Mojang-approved Azure App ID for Microsoft sign-in out of the box; for source builds, see [docs/azure-setup.en.md](docs/azure-setup.en.md).
 
 ## Additional features
 

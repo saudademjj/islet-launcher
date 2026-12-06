@@ -5,7 +5,7 @@
 草岛（Islet）是一款独立的第三方 Minecraft Java 版启动器，仅通过官方 Microsoft OAuth 2.0 公开客户端流程与 Xbox Live 登录，并在每次启动前通过 Mojang 官方接口校验 Minecraft Java 版正版所有权；不支持离线账号与第三方替代认证。正式发布的安装包会内置本项目的 Client ID；自己从源码构建时，用 `MC_LAUNCHER_CLIENT_ID` 环境变量内置你自己的已过审应用 ID，或在「设置 → 微软登录」里填写。切勿复用其他启动器的 Client ID。
 
 > [!IMPORTANT]
-> 新注册的 Azure 应用**默认不能登录 Minecraft**：微软账号授权和 Xbox Live 认证都能成功，但最后一步换取 Minecraft 令牌会被拒绝。必须先按下面的「Mojang AppID 审核」申请，通过后才能使用。本项目的申请正在进行中，在此之前发布版的微软登录不可用。
+> 草岛正式发行版已内置通过 Mojang 审核的 Azure App ID，普通用户下载安装包后可直接登录微软账号，无需进行以下配置。仅当你从源码自行构建并需要独立 App ID 时，才需要按以下步骤注册并提交「Mojang AppID 审核」（新注册的 Azure 应用在通过审核前，换取 Minecraft 令牌一步会被拒绝）。
 
 ## 步骤
 
