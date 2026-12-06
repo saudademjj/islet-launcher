@@ -4,8 +4,8 @@
 
 # Islet
 
-**A tiny, fast, independent third-party launcher for Minecraft: Java Edition.**<br>
-Every world is its own little island. Friends are one room code away.
+**A small, fast, independent third-party launcher for Minecraft: Java Edition.**<br>
+Islet uses a Rust core and your system WebView to keep each world isolated.
 
 [![Release](https://img.shields.io/github/v/release/saudademjj/islet-launcher?style=flat-square&label=release&color=7fb238&labelColor=17321f)](https://github.com/saudademjj/islet-launcher/releases/latest)
 [![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-7fb238?style=flat-square&labelColor=17321f)](#download)
@@ -30,35 +30,35 @@ Every world is its own little island. Friends are one room code away.
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/icons/drop.svg" width="40" alt=""><br>
-<b>Tiny</b><br>
-A Rust core on the WebView your system already has. The Windows installer is 5&nbsp;MB.
+<b>Compact size</b><br>
+Islet uses a Rust core and the system WebView. The Windows installer is 5&nbsp;MB, and the launcher opens directly to the main window.
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
-<b>Play together</b><br>
-Open your world to LAN and share a room code. Friends join over an encrypted peer-to-peer link with no port forwarding, using standard Scaffolding (`U/`) room codes.
+<b>Peer-to-peer multiplayer</b><br>
+Open your world to LAN and share the Scaffolding (`U/`) room code. Other players join through an encrypted peer-to-peer link without port forwarding.
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
-<b>Mods without the hunt</b><br>
-Search Modrinth and CurseForge. Dependencies come along, and updating everything takes one click.
+<b>Mod management</b><br>
+Search Modrinth and CurseForge from one interface. Islet installs required dependencies automatically and updates all installed mods in one step.
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/images/icons/aid.svg" width="40" alt=""><br>
-<b>Crashes, explained</b><br>
-Islet reads the crash log, tells you what went wrong in plain words, and fixes the common causes in one click.
+<b>Crash diagnosis</b><br>
+Islet reads the game crash log and identifies the probable cause. For common errors, Islet shows a button to correct the error.
 </td>
 <td valign="top">
 <img src="docs/images/icons/play.svg" width="40" alt=""><br>
-<b>Just press Play</b><br>
-The game and the right Java download on first launch from Mojang's official servers (optional BMCLAPI mirror in Settings): fast, resumable, every file verified.
+<b>Automatic download</b><br>
+On first launch, Islet downloads the game files and the required Java version from Mojang. Settings include an optional BMCLAPI mirror, resume support, and hash checks.
 </td>
 <td valign="top">
 <img src="docs/images/icons/block.svg" width="40" alt=""><br>
-<b>One world, one island</b><br>
-Each world keeps its own version, loader, mods and saves, and gets a pixel landscape of its own.
+<b>World isolation</b><br>
+Each world uses a separate directory for its game version, loader, mods, and save files. Each world also shows an independent pixel landscape.
 </td>
 </tr>
 </table>
@@ -69,21 +69,21 @@ Each world keeps its own version, loader, mods and saves, and gets a pixel lands
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/en/worlds.png" alt="Worlds page: a card for each world, each with its own biome">
-<p align="center"><b>Worlds</b> · every world on its own card</p>
+<p align="center"><b>Worlds</b><br>This page shows each world on a separate card. Each world keeps its own game version, loader, save files, and pixel biome.</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/en/multiplayer.png" alt="Multiplayer page: a room code, connected players and network health">
-<p align="center"><b>Multiplayer</b> · share a code, see who's in</p>
+<p align="center"><b>Multiplayer</b><br>This page shows the active room code, connected players, and network status.</p>
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/images/en/mods.png" alt="Mod browser showing Modrinth results for the world's version and loader">
-<p align="center"><b>Mods</b> · only what fits your version and loader</p>
+<p align="center"><b>Mods</b><br>This page filters mod results by the active world's Minecraft version and loader.</p>
 </td>
 <td valign="top">
 <img src="docs/images/en/crash.png" alt="Crash dialog listing two likely causes, each with a fix button">
-<p align="center"><b>Crash help</b> · what went wrong, and how to fix it</p>
+<p align="center"><b>Crash diagnosis</b><br>This dialog reads the crash log, lists probable causes, and shows buttons to correct common errors.</p>
 </td>
 </tr>
 </table>
@@ -99,30 +99,30 @@ Each world keeps its own version, loader, mods and saves, and gets a pixel lands
 | **Linux** x64 · experimental | `Islet-<version>-x86_64.AppImage` · `Islet-<version>-amd64.deb` |
 | **Linux** ARM64 · experimental | `Islet-<version>-aarch64.AppImage` · `Islet-<version>-arm64.deb` |
 
-Get them from the **[latest release](https://github.com/saudademjj/islet-launcher/releases/latest)**. The packages aren't code-signed yet, so Windows and macOS will check with you before the first launch; the [install guide](docs/INSTALL.en.md) shows what to click.
+Download the packages from the **[latest release](https://github.com/saudademjj/islet-launcher/releases/latest)**. The packages do not have code signatures yet. Before the first launch, Windows and macOS show a security prompt. Follow the [install guide](docs/INSTALL.en.md) to open the application.
 
 > [!NOTE]
 > Islet authenticates exclusively through official Microsoft OAuth 2.0 (external-browser PKCE or device code) and Xbox Live sign-in, and verifies Minecraft: Java Edition ownership via Mojang's official APIs before every launch. Offline accounts and third-party authentication servers are not supported. Built-in Microsoft sign-in activates once Mojang approves Islet's Azure App ID (see [docs/azure-setup.en.md](docs/azure-setup.en.md)).
 
-## Everything else
+## Additional features
 
-- **Loaders**: Fabric, Quilt, Forge, NeoForge, OptiFine, Legacy Fabric, LiteLoader, Cleanroom
-- **Modpacks and servers**: browse Modrinth and CurseForge, import `.mrpack` and `.zip`; export a world as a modpack, or as a server ready to run (`online-mode=true`, client-only mods left out, your save and inventory brought along)
-- **From singleplayer to your own server**: deploy a world to a Linux cloud server over SSH in one step (Java installed for you), then start, stop, back up, use the console and sync mods from the launcher; friends get a pack with the address filled in, and missing mods are fetched before they join
-- **Server page**: start a server project from scratch (vanilla, Fabric, Quilt, Forge, NeoForge, or Paper and Purpur for plugins), add mods or plugins from Modrinth, set the MOTD, difficulty and whitelist, then export a folder with `sh islet.sh setup` or deploy over SSH; memory, JVM flags and view distance fit the machine it runs on
-- **Packs and shaders**: reorder resource packs; Islet tells you when a shader needs Iris or Oculus
-- **Saves and maps**: automatic backups after you play, plus manual backup, restore, import and export; maps from CurseForge; jump straight into a save on 1.20+
-- **Mod configs**: edit the files in `config/` inside the launcher, with the previous version kept on every save
-- **Servers**: the game's own list, with live ping and one-click join
-- **Accounts**: official Microsoft OAuth 2.0 (PKCE and device code) with Xbox Live and Minecraft: Java Edition ownership verification, plus official skin and owned-cape management
-- **Moving in**: bring worlds over from the official launcher, HMCL, PCL, Prism and MultiMC
-- **Shortcuts**: ⌘K / Ctrl+K command palette, drag-and-drop installs, desktop shortcuts, Discord status
-- **Private**: no telemetry, and sign-in tokens stay in your system keychain
-- English and Simplified Chinese, light and dark
+- **Loaders**: Fabric, Quilt, Forge, NeoForge, OptiFine, Legacy Fabric, LiteLoader, and Cleanroom.
+- **Modpacks and server export**: Browse Modrinth and CurseForge, and import `.mrpack` and `.zip` files. Export a world as a modpack or as a ready-to-run server (`online-mode=true`, client-only mods removed, save data and inventory included).
+- **Cloud server deployment**: Deploy a world to a Linux server over SSH in one step, with automatic Java installation. Start, stop, back up, view the console, and sync mods from Islet. Export a client pack with the server address pre-filled so players download missing mods before they join.
+- **Server creation**: Create a server project from scratch with Vanilla, Fabric, Quilt, Forge, NeoForge, Paper, or Purpur. Add mods or plugins from Modrinth, configure MOTD, difficulty, and whitelist, then export a folder (`sh islet.sh setup`) or deploy over SSH. Islet sets memory, JVM flags, and view distance to match the host machine.
+- **Resource packs and shaders**: Reorder resource packs inside the launcher. Islet notifies you when a shader requires Iris or Oculus.
+- **Saves and maps**: Islet creates automatic backups after each session and supports manual backup, restore, import, and export. Download maps from CurseForge, and launch directly into a save on Minecraft 1.20 or newer.
+- **Mod configuration**: Edit files in `config/` inside Islet. Islet keeps the previous version on every save.
+- **Server list**: Access the Minecraft server list with live latency checks and one-click join.
+- **Accounts**: Sign in with official Microsoft OAuth 2.0 (PKCE or device code), Xbox Live, and Minecraft: Java Edition ownership verification. Manage official skins and owned capes.
+- **World import**: Import worlds from the official Minecraft Launcher, HMCL, PCL, Prism Launcher, and MultiMC.
+- **Shortcuts and integrations**: Use the ⌘K / Ctrl+K command palette, drag-and-drop file installation, desktop shortcuts, and Discord Rich Presence.
+- **Privacy**: Islet collects no telemetry and stores sign-in tokens only in your system keychain.
+- **Localization and themes**: Supports English and Simplified Chinese, in light and dark themes.
 
-CurseForge search works out of the box when built with a CurseForge key (or proxy), or with a free API key in Settings → Download.
+CurseForge search works automatically when built with a CurseForge API key or proxy. You can also enter a free API key in Settings → Download.
 
-## Build it yourself
+## Build from source
 
 You need Rust (stable), Node.js 20+ and the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
 

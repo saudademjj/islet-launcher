@@ -5,7 +5,7 @@
 # 草岛 Islet
 
 **小而快的独立第三方 Minecraft Java 版启动器。**<br>
-每个世界都是一座小岛；想和朋友一起玩，发个房间码就行。
+草岛采用 Rust 内核与系统原生 WebView，独立管理每个世界。
 
 [![Release](https://img.shields.io/github/v/release/saudademjj/islet-launcher?style=flat-square&label=release&color=7fb238&labelColor=17321f)](https://github.com/saudademjj/islet-launcher/releases/latest)
 [![Platforms](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-7fb238?style=flat-square&labelColor=17321f)](#下载)
@@ -30,35 +30,35 @@
 <tr>
 <td width="33%" valign="top">
 <img src="docs/images/icons/drop.svg" width="40" alt=""><br>
-<b>小巧</b><br>
-Rust 内核，界面用系统自带的 WebView。Windows 安装包只有 5&nbsp;MB。
+<b>体积小巧</b><br>
+草岛使用 Rust 内核和系统自带的 WebView。Windows 安装包大小为 5&nbsp;MB，程序启动后直接显示主界面。
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
-<b>一码联机</b><br>
-在游戏里「对局域网开放」，把房间码发给好友就能一起玩。点对点加密，不用公网 IP，也不用端口转发，支持标准 Scaffolding（`U/`）房间码。
+<b>点对点联机</b><br>
+将世界对局域网开放并分享 Scaffolding（`U/`）房间码。其他玩家通过点对点加密连接加入，无需公网 IP 或端口转发。
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
-<b>模组随手装</b><br>
-Modrinth、CurseForge 一起搜，中文名也认得。前置自动带上，全部更新只要点一下。
+<b>模组管理</b><br>
+在同一界面搜索 Modrinth 与 CurseForge，支持中文名称检索。草岛自动安装所需的前置依赖，并支持一键更新全部模组。
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/images/icons/aid.svg" width="40" alt=""><br>
-<b>崩溃看得懂</b><br>
-读完崩溃日志，用大白话告诉你哪里出了问题；常见的毛病点一下就能修好。
+<b>崩溃诊断</b><br>
+草岛读取游戏崩溃日志并识别最可能的原因。对于常见错误，草岛提供按钮直接执行修复。
 </td>
 <td valign="top">
 <img src="docs/images/icons/play.svg" width="40" alt=""><br>
-<b>点开始就能玩</b><br>
-游戏和对应的 Java 首次启动自动下载。默认走 Mojang 官方源，也可在设置中切换 BMCLAPI 镜像（失败自动回退官方源）。
+<b>自动下载</b><br>
+首次启动时，草岛从 Mojang 官方服务器下载游戏文件和对应版本的 Java。设置中支持 BMCLAPI 镜像、断点续传与哈希校验。
 </td>
 <td valign="top">
 <img src="docs/images/icons/block.svg" width="40" alt=""><br>
-<b>一个世界，一座岛</b><br>
-版本、加载器、模组、存档各管各的，互不打扰；每个世界还有一片自己的像素风景。
+<b>世界隔离</b><br>
+每个世界使用独立目录存放游戏版本、加载器、模组和存档。每个世界还会显示独立的像素风景。
 </td>
 </tr>
 </table>
@@ -69,21 +69,21 @@ Modrinth、CurseForge 一起搜，中文名也认得。前置自动带上，全�
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/zh/worlds.png" alt="世界页：每个世界一张卡片，各有各的生物群系">
-<p align="center"><b>世界</b> · 每个世界一张卡片</p>
+<p align="center"><b>世界</b><br>此页面用独立卡片显示每个世界。每个世界单独保存游戏版本、加载器、存档与像素生物群系。</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/zh/multiplayer.png" alt="联机页：房间码、已连接的玩家和网络体检">
-<p align="center"><b>联机</b> · 发个房间码，谁进来了一目了然</p>
+<p align="center"><b>联机</b><br>此页面显示当前房间码、已连接玩家和网络状态。</p>
 </td>
 </tr>
 <tr>
 <td valign="top">
 <img src="docs/images/zh/mods.png" alt="模组下载页：按世界的版本和加载器筛选的 Modrinth 结果">
-<p align="center"><b>模组</b> · 只列出适配当前版本和加载器的</p>
+<p align="center"><b>模组</b><br>此页面按当前世界的 Minecraft 版本和加载器自动筛选兼容模组。</p>
 </td>
 <td valign="top">
 <img src="docs/images/zh/crash.png" alt="崩溃弹窗：列出两条可能原因，各带修复按钮">
-<p align="center"><b>崩溃诊断</b> · 出了什么问题，该怎么修</p>
+<p align="center"><b>崩溃诊断</b><br>此弹窗读取崩溃日志，列出可能原因，并为常见错误提供直接修复按钮。</p>
 </td>
 </tr>
 </table>
@@ -99,30 +99,30 @@ Modrinth、CurseForge 一起搜，中文名也认得。前置自动带上，全�
 | **Linux** x64 · 实验性 | `Islet-<版本>-x86_64.AppImage` · `Islet-<版本>-amd64.deb` |
 | **Linux** ARM64 · 实验性 | `Islet-<版本>-aarch64.AppImage` · `Islet-<版本>-arm64.deb` |
 
-到[最新版本](https://github.com/saudademjj/islet-launcher/releases/latest)下载。安装包暂时没有代码签名，Windows 和 macOS 首次打开时会弹出安全提示，照着[安装说明](docs/INSTALL.md)操作即可。
+请前往[最新版本](https://github.com/saudademjj/islet-launcher/releases/latest)页面下载安装包。安装包暂未添加代码签名。首次打开时，Windows 与 macOS 会显示安全提示，请按[安装说明](docs/INSTALL.md)操作。
 
 > [!NOTE]
 > 草岛仅通过官方 Microsoft OAuth 2.0（外部浏览器 PKCE 或设备代码）与 Xbox Live 登录，并在每次启动游戏前通过 Mojang 官方接口校验 Minecraft Java 版正版所有权；不支持离线账号与第三方替代认证。发行版内置微软登录将在 Mojang 通过草岛的 AppID 审核后自动启用（详见 [docs/azure-setup.md](docs/azure-setup.md)）。
 
-## 还有这些
+## 更多功能
 
-- **加载器**：Fabric、Quilt、Forge、NeoForge、OptiFine、Legacy Fabric、LiteLoader、Cleanroom
-- **整合包与开服**：浏览 Modrinth 和 CurseForge，导入 `.mrpack` / `.zip`；把自己的世界导出成整合包，或一键生成能直接运行的服务端（自动去掉只在客户端运行的模组，单人存档和背包一起带进去）
-- **从单机到开服一条龙**：通过 SSH 一键部署到自己的 Linux 云服务器（自动装 Java），在启动器里开关、备份、看控制台、同步模组；朋友拿到的整合包已填好服务器地址，进服前缺的模组自动补齐
-- **开服页面**：从零建一台服务器（原版、Fabric、Quilt、Forge、NeoForge，或者跑插件的 Paper、Purpur），从 Modrinth 添加模组或插件，设好介绍、难度、白名单，然后导出成文件夹（上传后 `sh islet.sh setup` 即开服）或通过 SSH 一键部署；内存、JVM 参数和视距按那台机器的配置自动调整
-- **资源包与光影**：调整资源包顺序；光影缺 Iris / Oculus 时会提醒
-- **存档与地图**：玩完自动备份，也能手动备份、恢复、导入导出；从 CurseForge 下载地图；1.20 以上可以直接进入某个存档
-- **模组配置**：在启动器里直接改 `config/` 里的配置文件，每次保存前自动留一份旧版
-- **服务器**：和游戏里同一份列表，实时显示延迟，一键进服
-- **账号**：官方微软 OAuth 2.0（PKCE 与设备代码登录）+ Xbox Live 与 Minecraft Java 版正版所有权校验，支持官方皮肤上传与正版披风切换
-- **搬家**：把官方启动器、HMCL、PCL、Prism、MultiMC 里的游戏直接导进来
-- **顺手**：⌘K / Ctrl+K 命令面板、拖入文件安装、桌面快捷方式、Discord 状态
-- **隐私**：没有任何遥测，登录令牌只存在系统钥匙串里
-- 简体中文 / English，浅色 / 深色
+- **加载器**：支持 Fabric、Quilt、Forge、NeoForge、OptiFine、Legacy Fabric、LiteLoader 和 Cleanroom。
+- **整合包与服务端导出**：浏览 Modrinth 与 CurseForge，支持导入 `.mrpack` 和 `.zip` 文件。可将世界导出为整合包，或导出为可直接运行的服务端（启用 `online-mode=true`，自动移除仅客户端模组，保留单人存档与背包数据）。
+- **云服务器部署**：通过 SSH 一键将世界部署到 Linux 云服务器并自动安装 Java。可在草岛内启停、备份、查看控制台和同步模组。导出的好友整合包预填服务器地址，进服前自动补齐缺失模组。
+- **服务端创建**：从零创建服务端项目，支持原版、Fabric、Quilt、Forge、NeoForge，以及插件端 Paper 和 Purpur。支持从 Modrinth 添加模组或插件并配置介绍、难度与白名单，随后可导出部署目录（执行 `sh islet.sh setup` 启动）或通过 SSH 一键部署。草岛按目标主机配置自动设置内存、JVM 参数和视距。
+- **资源包与光影**：支持在启动器内调整资源包顺序。光影缺少 Iris 或 Oculus 时，草岛会提示依赖需求。
+- **存档与地图**：每次游玩结束后自动备份存档，并支持手动备份、恢复、导入和导出。支持从 CurseForge 下载地图，Minecraft 1.20 及以上版本可直接启动进入指定存档。
+- **模组配置**：可在草岛内直接编辑 `config/` 目录中的配置文件。每次保存时，草岛自动保留上一版本备份。
+- **服务器列表**：同步游戏内服务器列表，显示实时延迟并支持一键加入。
+- **账号**：使用官方 Microsoft OAuth 2.0（PKCE 与设备代码）登录，完成 Xbox Live 及 Minecraft Java 版正版所有权校验，支持官方皮肤上传与正版披风切换。
+- **世界导入**：支持从官方启动器、HMCL、PCL、Prism Launcher 和 MultiMC 导入世界。
+- **快捷操作与集成**：支持 ⌘K / Ctrl+K 命令面板、拖入文件安装、桌面快捷方式和 Discord 状态显示。
+- **隐私**：不收集任何遥测数据，登录令牌仅保存在系统钥匙串中。
+- **语言与主题**：支持简体中文与 English，提供浅色和深色主题。
 
-若发行版未内置 CurseForge 密钥，可在「设置 → 下载」填入免费的 API Key 开启 CurseForge 搜索。
+若发行版未内置 CurseForge 密钥，可在「设置 → 下载」填入免费的 API Key 以启用 CurseForge 搜索。
 
-## 自己构建
+## 从源码构建
 
 需要 Rust stable、Node.js 20+，以及 [Tauri 的系统依赖](https://tauri.app/start/prerequisites/)。
 
