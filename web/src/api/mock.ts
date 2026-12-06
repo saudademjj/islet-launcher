@@ -194,7 +194,7 @@ function snapshot(): Snapshot {
     accounts: [...accounts],
     instances: [...instances],
     // ?platform=windows previews the title bar the Windows build draws.
-    appInfo: { version: "0.5.1", dataDir: "~/Library/Application Support/com.saudade.mclauncher", platform: new URLSearchParams(location.search).get("platform") ?? "macos", arch: "aarch64", curseforgeConfigured: false },
+    appInfo: { version: "0.5.2", dataDir: "~/Library/Application Support/com.saudade.mclauncher", platform: new URLSearchParams(location.search).get("platform") ?? "macos", arch: "aarch64", curseforgeConfigured: false },
   };
 }
 
@@ -390,8 +390,8 @@ function p2pStatus() {
     world: p2pRoom.role === "guest" && !(e >= 3 && !/^(U\/)?ZZZZ/.test(p2pRoom.code)) ? null : world,
     members: p2pRoom.code.startsWith("U/") && (p2pRoom.role === "host" || e >= 3)
       ? [
-          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.1", host: true, me: p2pRoom.role === "host" },
-          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.1", host: false, me: false })),
+          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.2", host: true, me: p2pRoom.role === "host" },
+          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.2", host: false, me: false })),
         ]
       : [],
     notice: p2pRoom.role === "guest" && p2pRoom.code.startsWith("U/ZZZZ") && e >= 8 ? "连不上房主的房间服务。" : null,
