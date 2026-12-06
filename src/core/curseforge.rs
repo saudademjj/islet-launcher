@@ -67,6 +67,13 @@ struct Pagination {
     total_count: u64,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CfLinks {
+    #[serde(default)]
+    website_url: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CfMod {
@@ -78,6 +85,10 @@ struct CfMod {
     summary: String,
     #[serde(default)]
     download_count: f64,
+    #[serde(default)]
+    allow_mod_distribution: Option<bool>,
+    #[serde(default)]
+    links: CfLinks,
     #[serde(default)]
     logo: Option<Logo>,
     #[serde(default)]
@@ -161,19 +172,15 @@ impl CfFile {
             .map(|hash| hash.value.to_ascii_lowercase())
     }
 
-    /// The download address. Projects that turned off third-party downloads
-    /// have none in the API; their files still live at the CDN path.
+    /// Official download address returned by the CurseForge API.
+    /// Empty when the author disabled third-party distribution (`downloadUrl: null`).
     pub fn urls(&self) -> Vec<String> {
-        let encoded: String = url::form_urlencoded::byte_serialize(self.file_name.as_bytes()).collect::<String>().replace('+', "%20");
-        let path = format!("files/{}/{}/{encoded}", self.id / 1000, self.id % 1000);
-        let mut urls = Vec::new();
-        if let Some(url) = self.download_url.as_ref().filter(|url| url.starts_with("https://")) {
-            urls.push(url.clone());
-        }
-        urls.push(format!("https://edge.forgecdn.net/{path}"));
-        urls.push(format!("https://mediafilez.forgecdn.net/{path}"));
-        urls.dedup();
-        urls
+        self.download_url
+            .as_ref()
+            .filter(|url| url.starts_with("https://"))
+            .cloned()
+            .into_iter()
+            .collect()
     }
 
     fn fits(&self, instance: &Instance, kind: ContentKind) -> bool {
@@ -483,6 +490,7 @@ pub async fn inspect(client: &reqwest::Client, key: &str, paths: &AppPaths, inst
                 let pool: Vec<&FileIndex> = if releases.is_empty() { fitting.clone() } else { releases.into_iter().copied().collect() };
                 pool.into_iter().max_by_key(|index| index.file_id)
             });
+            let allowed = info.and_then(|info| info.allow_mod_distribution) != Some(false);
             ModInsight {
                 file: name,
                 project_id: format!("{PREFIX}{mod_id}"),
@@ -491,7 +499,7 @@ pub async fn inspect(client: &reqwest::Client, key: &str, paths: &AppPaths, inst
                 icon_url: info.and_then(|info| info.logo.as_ref()?.thumbnail_url.clone()).filter(|url| url.starts_with("https://media.forgecdn.net/")),
                 version_id: format!("{PREFIX}{mod_id}:{}", file.id),
                 version_number: if file.display_name.is_empty() { file.file_name.clone() } else { file.display_name.clone() },
-                update: newest.filter(|index| index.file_id > file.id).map(|index| ModUpdate {
+                update: newest.filter(|index| allowed && index.file_id > file.id).map(|index| ModUpdate {
                     version_id: format!("{PREFIX}{mod_id}:{}", index.file_id),
                     version_number: index.filename.trim_end_matches(".jar").to_string(),
                 }),
@@ -568,6 +576,35 @@ pub async fn modpack_versions(client: &reqwest::Client, key: &str, project: &str
     Ok(files.iter().map(CfFile::version).collect())
 }
 
+fn file_page_url(mod_id: u64, file_id: u64, website_url: Option<&str>) -> String {
+    match website_url.map(str::trim).filter(|url| url.starts_with("https://")) {
+        Some(base) => format!("{}/files/{file_id}", base.trim_end_matches('/')),
+        None => format!("https://www.curseforge.com/projects/{mod_id}/files/{file_id}"),
+    }
+}
+
+fn distribution_error(restricted: &[(String, String)]) -> AppError {
+    let detail = restricted
+        .iter()
+        .map(|(name, url)| format!("{name}: {url}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let message = if restricted.len() == 1 {
+        crate::tr!(
+            "{} 不允许第三方下载。请从 CurseForge 网页手动下载。",
+            "{} does not allow third-party downloads. Download it manually from CurseForge.",
+            restricted[0].0
+        )
+    } else {
+        crate::tr!(
+            "{} 个文件不允许第三方下载。请从 CurseForge 网页手动下载。",
+            "{} files do not allow third-party downloads. Download them manually from CurseForge.",
+            restricted.len()
+        )
+    };
+    AppError::detail("curseforge_distribution", message, detail)
+}
+
 /// A modpack file's address, name and SHA-1.
 pub async fn modpack_file(client: &reqwest::Client, key: &str, version: &str) -> AppResult<(Vec<String>, String, Option<String>)> {
     let Some((_, Some(file))) = parse_id(version) else {
@@ -581,7 +618,16 @@ pub async fn modpack_file(client: &reqwest::Client, key: &str, version: &str) ->
     if !file.file_name.to_ascii_lowercase().ends_with(".zip") {
         return Err(AppError::new("curseforge", crate::core::i18n::pick("这个文件不是整合包。", "This file isn't a modpack.")));
     }
-    Ok((file.urls(), file.file_name.clone(), file.sha1()))
+    let urls = file.urls();
+    if urls.is_empty() {
+        let website = mods_by_id(client, key, &[file.mod_id])
+            .await
+            .ok()
+            .and_then(|mut mods| mods.pop())
+            .and_then(|m| m.links.website_url);
+        return Err(distribution_error(&[(file.file_name.clone(), file_page_url(file.mod_id, file.id, website.as_deref()))]));
+    }
+    Ok((urls, file.file_name.clone(), file.sha1()))
 }
 
 /// Files of a project that fit the world, newest first.
@@ -696,12 +742,17 @@ pub async fn install(
     let result = async {
         let mut tasks = Vec::new();
         let mut names = Vec::new();
+        let mut restricted_files = Vec::new();
         for file in &chosen {
             safe_file_name(&file.file_name, kind)?;
             if folder.join(&file.file_name).exists() || folder.join(format!("{}.disabled", file.file_name)).exists() {
                 continue;
             }
             let mut urls = file.urls();
+            if urls.is_empty() {
+                restricted_files.push(file);
+                continue;
+            }
             let first = urls.remove(0);
             tasks.push(DownloadTask::new(
                 format!("CurseForge {}", file.file_name),
@@ -712,6 +763,25 @@ pub async fn install(
                 (file.file_length > 0).then_some(file.file_length),
             ));
             names.push(file.file_name.clone());
+        }
+        if !restricted_files.is_empty() {
+            let mut restricted_ids: Vec<u64> = restricted_files.iter().map(|file| file.mod_id).collect();
+            restricted_ids.sort_unstable();
+            restricted_ids.dedup();
+            let websites: HashMap<u64, String> = mods_by_id(client, key, &restricted_ids)
+                .await
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|m| m.links.website_url.map(|url| (m.id, url)))
+                .collect();
+            let restricted: Vec<(String, String)> = restricted_files
+                .into_iter()
+                .map(|file| {
+                    let url = file_page_url(file.mod_id, file.id, websites.get(&file.mod_id).map(String::as_str));
+                    (file.file_name.clone(), url)
+                })
+                .collect();
+            return Err(distribution_error(&restricted));
         }
         if tasks.is_empty() {
             return Ok(crate::core::i18n::pick("都已经装好了。", "Already installed.").to_string());
@@ -851,28 +921,41 @@ pub async fn resolve_pack(client: &reqwest::Client, key: &str, manifest: &PackMa
     let mut mod_ids: Vec<u64> = files.iter().map(|f| f.mod_id).collect();
     mod_ids.sort_unstable();
     mod_ids.dedup();
-    let classes: std::collections::HashMap<u64, u32> = mods_by_id(client, key, &mod_ids)
+    let mods: HashMap<u64, CfMod> = mods_by_id(client, key, &mod_ids)
         .await?
         .into_iter()
-        .map(|m| (m.id, m.class_id.unwrap_or(6)))
+        .map(|m| (m.id, m))
         .collect();
     let mut resolved = Vec::new();
+    let mut restricted = Vec::new();
     for entry in wanted {
         let file = files
             .iter()
             .find(|f| f.id == entry.file_id)
             .ok_or_else(|| AppError::new("curseforge", crate::tr!("整合包里的文件 {} 在 CurseForge 上找不到了。", "The modpack file {} is gone from CurseForge.", entry.file_id)))?;
-        let kind = kind_of_class(classes.get(&file.mod_id).copied().unwrap_or(6)).unwrap_or(ContentKind::Mod);
+        let mod_info = mods.get(&file.mod_id);
+        let kind = kind_of_class(mod_info.and_then(|m| m.class_id).unwrap_or(6)).unwrap_or(ContentKind::Mod);
         safe_file_name(&file.file_name, kind).or_else(|_| safe_file_name(&file.file_name, ContentKind::ResourcePack))?;
+        let urls = file.urls();
+        if mod_info.and_then(|m| m.allow_mod_distribution) == Some(false) || urls.is_empty() {
+            restricted.push((
+                file.file_name.clone(),
+                file_page_url(file.mod_id, file.id, mod_info.and_then(|m| m.links.website_url.as_deref())),
+            ));
+            continue;
+        }
         let sha1 = file
             .sha1()
             .ok_or_else(|| AppError::new("curseforge", crate::tr!("{} 没有校验值，无法安全下载。", "{} has no hash, so it can't be downloaded safely.", file.file_name)))?;
         resolved.push(ResolvedFile {
             path: format!("{}/{}", kind.folder(), file.file_name),
             sha1,
-            urls: file.urls(),
+            urls,
             size: file.file_length,
         });
+    }
+    if !restricted.is_empty() {
+        return Err(distribution_error(&restricted));
     }
     Ok(resolved)
 }
@@ -917,7 +1000,7 @@ mod tests {
     }
 
     #[test]
-    fn ids_manifests_and_cdn_urls() {
+    fn ids_manifests_and_official_download_urls() {
         assert_eq!(parse_id("cf:238222"), Some((238222, None)));
         assert_eq!(parse_id("cf:238222:4712866"), Some((238222, Some(4712866))));
         assert_eq!(parse_id("cf:x"), None);
@@ -931,21 +1014,37 @@ mod tests {
         assert_eq!(manifest.loader(), Some(("forge".into(), "47.2.0".into())));
         assert_eq!(manifest.overrides, "overrides");
 
-        let file: CfFile = serde_json::from_str(
+        // When downloadUrl is null (third-party distribution disabled), never synthesize CDN URLs.
+        let restricted: CfFile = serde_json::from_str(
             r#"{"id":4712866,"modId":238222,"fileName":"jei 1.20.1.jar","downloadUrl":null,
                 "hashes":[{"value":"ABCDEF0123456789ABCDEF0123456789ABCDEF01","algo":1}],
                 "gameVersions":["1.20.1","Forge","Client"],"dependencies":[{"modId":1,"relationType":3}]}"#,
         )
         .unwrap();
-        assert_eq!(file.urls()[0], "https://edge.forgecdn.net/files/4712/866/jei%201.20.1.jar");
-        assert_eq!(file.sha1().as_deref(), Some("abcdef0123456789abcdef0123456789abcdef01"));
-        let version = file.version();
+        assert!(restricted.urls().is_empty());
+        assert_eq!(restricted.sha1().as_deref(), Some("abcdef0123456789abcdef0123456789abcdef01"));
+        let err = distribution_error(&[(
+            restricted.file_name.clone(),
+            file_page_url(restricted.mod_id, restricted.id, Some("https://www.curseforge.com/minecraft/mc-mods/jei")),
+        )]);
+        assert_eq!(err.code(), "curseforge_distribution");
+        assert!(err.detail_text().as_deref().unwrap_or("").contains("https://www.curseforge.com/minecraft/mc-mods/jei/files/4712866"));
+
+        let official: CfFile = serde_json::from_str(
+            r#"{"id":4712866,"modId":238222,"fileName":"jei 1.20.1.jar",
+                "downloadUrl":"https://edge.forgecdn.net/files/4712/866/jei%201.20.1.jar",
+                "hashes":[{"value":"ABCDEF0123456789ABCDEF0123456789ABCDEF01","algo":1}],
+                "gameVersions":["1.20.1","Forge","Client"],"dependencies":[{"modId":1,"relationType":3}]}"#,
+        )
+        .unwrap();
+        assert_eq!(official.urls(), vec!["https://edge.forgecdn.net/files/4712/866/jei%201.20.1.jar"]);
+        let version = official.version();
         assert_eq!(version.id, "cf:238222:4712866");
         assert_eq!(version.loaders, vec!["forge".to_string()]);
         assert_eq!(version.dependencies[0].project_id.as_deref(), Some("cf:1"));
         let forge = Instance { version_id: "1.20.1".into(), loader: "forge".into(), ..Instance::default() };
         let fabric = Instance { version_id: "1.20.1".into(), loader: "fabric".into(), ..Instance::default() };
-        assert!(file.fits(&forge, ContentKind::Mod));
-        assert!(!file.fits(&fabric, ContentKind::Mod));
+        assert!(official.fits(&forge, ContentKind::Mod));
+        assert!(!official.fits(&fabric, ContentKind::Mod));
     }
 }
