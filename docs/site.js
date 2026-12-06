@@ -72,7 +72,7 @@
   const COPY = {
     zh: {
       pageTitle: "草岛 Islet · 小而快的 Minecraft Java 版启动器",
-      pageDesc: "小而快的独立第三方 Minecraft Java 版启动器。Rust 内核，5 MB 安装包；每个世界都是一座小岛，发个房间码就能联机。",
+      pageDesc: "小而快的独立第三方 Minecraft Java 版启动器。采用 Rust 内核与系统原生 WebView，每个世界独立运行。",
       brandName: "草岛",
       navFeatures: "核心特性",
       navScreenshots: "界面预览",
@@ -84,7 +84,7 @@
       heroEyebrowMid: "Windows · macOS · Linux",
       heroEyebrowRight: "5 MB 安装包",
       heroTitle: "每个世界都是一座小岛",
-      heroLead: "小而快的独立第三方 Minecraft Java 版启动器。Rust 内核搭配系统原生 WebView，想和朋友一起玩，发个房间码就行。",
+      heroLead: "小而快的独立第三方 Minecraft Java 版启动器。采用 Rust 内核与系统原生 WebView，每个世界独立管理。",
       heroAllPlatforms: "全部平台",
       heroGithub: "GitHub 源码",
       heroSubnote: "GPL-3.0 开源 · 零遥测",
@@ -109,28 +109,28 @@
       featuresHeading: "轻快上手，把精力留给游戏",
       features: [
         {
-          title: "小巧",
-          desc: "Rust 内核，界面用系统自带的 WebView。Windows 安装包只有 5 MB，打开即呈现完整画面。",
+          title: "体积小巧",
+          desc: "草岛使用 Rust 内核和系统自带的 WebView。Windows 安装包大小为 5 MB，启动后直接显示主界面。",
         },
         {
-          title: "一码联机",
-          desc: "在游戏里对局域网开放，把房间码发给好友就能一起玩。点对点加密，无需公网 IP 或端口转发，支持标准 Scaffolding (U/) 房间码。",
+          title: "点对点联机",
+          desc: "将世界对局域网开放并分享 Scaffolding (U/) 房间码。其他玩家通过点对点加密连接加入，无需公网 IP 或端口转发。",
         },
         {
-          title: "模组随手装",
-          desc: "Modrinth 与 CurseForge 一起搜，中文名也认得。前置依赖自动带上，全部更新只要点一下。",
+          title: "模组管理",
+          desc: "在同一界面搜索 Modrinth 与 CurseForge，支持中文名称检索。草岛自动安装所需的前置依赖，并支持一键更新全部模组。",
         },
         {
-          title: "崩溃看得懂",
-          desc: "读完崩溃日志，用大白话告诉你哪里出了问题；常见的毛病点一下就能修好。",
+          title: "崩溃诊断",
+          desc: "草岛读取游戏崩溃日志并识别最可能的原因。对于常见错误，草岛提供按钮直接执行修复。",
         },
         {
-          title: "点开始就能玩",
-          desc: "游戏与对应 Java 首次启动自动下载。默认走 Mojang 官方源，也可在设置中切换 BMCLAPI 镜像，断点续传且逐文件校验。",
+          title: "自动下载",
+          desc: "首次启动时，草岛从 Mojang 官方服务器下载游戏文件和对应版本的 Java。设置中支持 BMCLAPI 镜像、断点续传与哈希校验。",
         },
         {
-          title: "一个世界，一座岛",
-          desc: "版本、加载器、模组与存档各管各的，互不打扰；每个世界都有一片属于自己的像素风景。",
+          title: "世界隔离",
+          desc: "每个世界使用独立目录存放游戏版本、加载器、模组和存档。每个世界还会显示独立的像素风景。",
         },
       ],
       alsoItems: [
@@ -147,25 +147,25 @@
         worlds: {
           tab: "世界",
           title: "世界",
-          caption: "每个世界一张卡片，各自有独立的版本、加载器、存档与像素生物群系。",
+          caption: "此页面用独立卡片显示每个世界。每张卡片单独保存该世界的游戏版本、加载器、存档与像素生物群系。",
           alt: "世界页：每个世界一张卡片，各有各的生物群系",
         },
         multiplayer: {
           tab: "联机",
           title: "联机",
-          caption: "发个房间码，谁进来了、直连延迟和网络健康状态一目了然。",
+          caption: "此页面显示当前房间码、已连接玩家和网络状态。你可以查看连接延迟与点对点链路状态。",
           alt: "联机页：房间码、已连接的玩家和网络体检",
         },
         mods: {
           tab: "模组",
           title: "模组",
-          caption: "按当前世界的版本和加载器自动筛选，只列出装上就能跑的结果。",
+          caption: "此页面按当前世界的 Minecraft 版本和加载器自动筛选模组。列表仅显示与该世界兼容的模组。",
           alt: "模组下载页：按世界的版本和加载器筛选的 Modrinth 结果",
         },
         crash: {
           tab: "崩溃诊断",
           title: "崩溃诊断",
-          caption: "直接点出最可能的原因，常见冲突和缺依赖旁边直接给出一键修复按钮。",
+          caption: "此弹窗读取崩溃日志并列出可能的原因。对于常见问题，每条诊断结果都附带直接执行修复的按钮。",
           alt: "崩溃弹窗：列出两条可能原因，各带修复按钮",
         },
       },
@@ -211,7 +211,7 @@
     },
     en: {
       pageTitle: "Islet · A tiny, fast launcher for Minecraft: Java Edition",
-      pageDesc: "A tiny, fast, independent third-party launcher for Minecraft: Java Edition built with Rust & Tauri. Every world is its own little island; friends are one room code away.",
+      pageDesc: "A small, fast, independent third-party launcher for Minecraft: Java Edition built with Rust and Tauri. Each world runs in isolation.",
       brandName: "Islet",
       navFeatures: "Features",
       navScreenshots: "Screenshots",
@@ -223,7 +223,7 @@
       heroEyebrowMid: "Windows · macOS · Linux",
       heroEyebrowRight: "5 MB installer",
       heroTitle: "Every world is its own little island.",
-      heroLead: "A tiny, fast, independent third-party launcher for Minecraft: Java Edition. Built with Rust and your system WebView; friends are one room code away.",
+      heroLead: "A small, fast, independent third-party launcher for Minecraft: Java Edition. It uses a Rust core and your system WebView to keep each world isolated.",
       heroAllPlatforms: "All platforms",
       heroGithub: "View on GitHub",
       heroSubnote: "GPL-3.0 open source · No telemetry",
@@ -248,28 +248,28 @@
       featuresHeading: "Out of your way, into your world",
       features: [
         {
-          title: "Tiny",
-          desc: "A Rust core on the WebView your system already has. The Windows installer is 5 MB, opening straight into a ready window.",
+          title: "Compact size",
+          desc: "Islet uses a Rust core and the system WebView. The Windows installer is 5 MB and opens directly to the main window.",
         },
         {
-          title: "Play together",
-          desc: "Open your world to LAN and share a room code. Friends join over an encrypted peer-to-peer link with no port forwarding, using standard Scaffolding (U/) codes.",
+          title: "Peer-to-peer multiplayer",
+          desc: "Open your world to LAN and share the Scaffolding (U/) room code. Other players join through an encrypted peer-to-peer link without port forwarding.",
         },
         {
-          title: "Mods without the hunt",
-          desc: "Search Modrinth and CurseForge side by side. Dependencies come along automatically, and updating everything takes one click.",
+          title: "Mod management",
+          desc: "Search Modrinth and CurseForge from one interface. Islet installs required dependencies automatically and updates all installed mods in one step.",
         },
         {
-          title: "Crashes, explained",
-          desc: "Islet reads the crash log, tells you what went wrong in plain words, and fixes the common causes in one click.",
+          title: "Crash diagnosis",
+          desc: "Islet reads the game crash log and identifies the probable cause. For common errors, Islet shows a button to apply the fix.",
         },
         {
-          title: "Just press Play",
-          desc: "The game and the right Java download on first launch from Mojang's official servers (optional BMCLAPI mirror in Settings): fast, resumable, and hash-verified.",
+          title: "Automatic download",
+          desc: "On first launch, Islet downloads the game files and the required Java version from Mojang. Settings include an optional BMCLAPI mirror, resume support, and hash checks.",
         },
         {
-          title: "One world, one island",
-          desc: "Each world keeps its own version, loader, mods, and saves in isolation, paired with a pixel landscape of its own.",
+          title: "World isolation",
+          desc: "Each world uses a separate directory for its game version, loader, mods, and save files. Each world also displays an independent pixel landscape.",
         },
       ],
       alsoItems: [
@@ -286,25 +286,25 @@
         worlds: {
           tab: "Worlds",
           title: "Worlds",
-          caption: "Every world on its own card, with isolated mods, saves, and its own biome.",
+          caption: "This page shows each world on a separate card. Each card keeps its own game version, loader, save files, and pixel biome.",
           alt: "Worlds page showing a card for each world with its own pixel biome",
         },
         multiplayer: {
           tab: "Multiplayer",
           title: "Multiplayer",
-          caption: "Share a room code, see who is connected, and check direct P2P health at a glance.",
+          caption: "This page shows the active room code, connected players, and network status. You can check connection latency and peer-to-peer link health here.",
           alt: "Multiplayer page showing a room code, connected players, and network health",
         },
         mods: {
           tab: "Mods",
           title: "Mods",
-          caption: "Filtered to match your world's Minecraft version and loader automatically.",
+          caption: "This page filters mod results by the active world's Minecraft version and loader. The list shows only compatible mods for that world.",
           alt: "Mod browser showing Modrinth results for the world's version and loader",
         },
         crash: {
           tab: "Crash help",
           title: "Crash help",
-          caption: "Plain-English diagnosis listing likely causes with one-click fix buttons.",
+          caption: "This dialog reads the crash log and lists the probable causes. For common issues, each entry includes a direct button to apply the fix.",
           alt: "Crash dialog listing likely causes, each with a fix button",
         },
       },

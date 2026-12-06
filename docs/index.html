@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>草岛 Islet · 小而快的 Minecraft Java 版启动器</title>
-  <meta name="description" content="小而快的独立第三方 Minecraft Java 版启动器。Rust 内核，5 MB 安装包；每个世界都是一座小岛，发个房间码就能联机。">
+  <meta name="description" content="小而快的独立第三方 Minecraft Java 版启动器。采用 Rust 内核与系统原生 WebView，每个世界独立运行。">
   <meta property="og:title" content="Islet (草岛) · Minecraft: Java Edition Launcher">
-  <meta property="og:description" content="A tiny, fast third-party launcher for Minecraft: Java Edition built with Rust &amp; Tauri. Every world is its own little island; friends are one room code away.">
+  <meta property="og:description" content="A small, fast, independent third-party launcher for Minecraft: Java Edition built with Rust &amp; Tauri. Each world runs in isolation.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://saudade.me/islet-launcher/">
   <meta property="og:image" content="https://saudade.me/islet-launcher/images/en/home-light.png">
@@ -102,7 +102,7 @@
           </div>
 
           <h1 class="hero-title" data-i18n="heroTitle">每个世界都是一座小岛</h1>
-          <p class="hero-lead" data-i18n="heroLead">小而快的独立第三方 Minecraft Java 版启动器。Rust 内核搭配系统原生 WebView，想和朋友一起玩，发个房间码就行。</p>
+          <p class="hero-lead" data-i18n="heroLead">小而快的独立第三方 Minecraft Java 版启动器。采用 Rust 内核与系统原生 WebView，每个世界独立管理。</p>
 
           <div class="hero-actions">
             <a id="heroDownloadBtn" class="btn btn-xl btn-primary" href="#download">
@@ -168,38 +168,38 @@
         <div class="features-grid">
           <article class="feature-card" data-feature-idx="0">
             <img class="feature-icon" src="images/icons/drop.svg" width="40" height="40" alt="">
-            <h3 class="feature-title">小巧</h3>
-            <p class="feature-desc">Rust 内核，界面用系统自带的 WebView。Windows 安装包只有 5 MB，打开即呈现完整画面。</p>
+            <h3 class="feature-title">体积小巧</h3>
+            <p class="feature-desc">草岛使用 Rust 内核和系统自带的 WebView。Windows 安装包大小为 5 MB，启动后直接显示主界面。</p>
           </article>
 
           <article class="feature-card" data-feature-idx="1">
             <img class="feature-icon" src="images/icons/signal.svg" width="40" height="40" alt="">
-            <h3 class="feature-title">一码联机</h3>
-            <p class="feature-desc">在游戏里对局域网开放，把房间码发给好友就能一起玩。点对点加密，无需公网 IP 或端口转发，支持标准 Scaffolding (U/) 房间码。</p>
+            <h3 class="feature-title">点对点联机</h3>
+            <p class="feature-desc">将世界对局域网开放并分享 Scaffolding (U/) 房间码。其他玩家通过点对点加密连接加入，无需公网 IP 或端口转发。</p>
           </article>
 
           <article class="feature-card" data-feature-idx="2">
             <img class="feature-icon" src="images/icons/mod.svg" width="40" height="40" alt="">
-            <h3 class="feature-title">模组随手装</h3>
-            <p class="feature-desc">Modrinth 与 CurseForge 一起搜，中文名也认得。前置依赖自动带上，全部更新只要点一下。</p>
+            <h3 class="feature-title">模组管理</h3>
+            <p class="feature-desc">在同一界面搜索 Modrinth 与 CurseForge，支持中文名称检索。草岛自动安装所需的前置依赖，并支持一键更新全部模组。</p>
           </article>
 
           <article class="feature-card" data-feature-idx="3">
             <img class="feature-icon" src="images/icons/aid.svg" width="40" height="40" alt="">
-            <h3 class="feature-title">崩溃看得懂</h3>
-            <p class="feature-desc">读完崩溃日志，用大白话告诉你哪里出了问题；常见的毛病点一下就能修好。</p>
+            <h3 class="feature-title">崩溃诊断</h3>
+            <p class="feature-desc">草岛读取游戏崩溃日志并识别最可能的原因。对于常见错误，草岛提供按钮直接执行修复。</p>
           </article>
 
           <article class="feature-card" data-feature-idx="4">
             <img class="feature-icon" src="images/icons/play.svg" width="40" height="40" alt="">
-            <h3 class="feature-title">点开始就能玩</h3>
-            <p class="feature-desc">游戏与对应 Java 首次启动自动下载。默认走 Mojang 官方源，也可在设置中切换 BMCLAPI 镜像，断点续传且逐文件校验。</p>
+            <h3 class="feature-title">自动下载</h3>
+            <p class="feature-desc">首次启动时，草岛从 Mojang 官方服务器下载游戏文件和对应版本的 Java。设置中支持 BMCLAPI 镜像、断点续传与哈希校验。</p>
           </article>
 
           <article class="feature-card" data-feature-idx="5">
             <img class="feature-icon" src="images/icons/block.svg" width="40" height="40" alt="">
-            <h3 class="feature-title">一个世界，一座岛</h3>
-            <p class="feature-desc">版本、加载器、模组与存档各管各的，互不打扰；每个世界都有一片属于自己的像素风景。</p>
+            <h3 class="feature-title">世界隔离</h3>
+            <p class="feature-desc">每个世界使用独立目录存放游戏版本、加载器、模组和存档。每个世界还会显示独立的像素风景。</p>
           </article>
         </div>
 
@@ -236,7 +236,7 @@
           <div class="gallery-caption-bar">
             <div class="gallery-caption-text">
               <strong id="galleryCaptionTitle">世界</strong>
-              <span id="galleryCaptionDesc">每个世界一张卡片，各自有独立的版本、加载器、存档与像素生物群系。</span>
+              <span id="galleryCaptionDesc">此页面用独立卡片显示每个世界。每张卡片单独保存该世界的游戏版本、加载器、存档与像素生物群系。</span>
             </div>
             <span class="gallery-zoom-hint" data-i18n="zoomHint">点击查看大图</span>
           </div>
