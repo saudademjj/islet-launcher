@@ -60,13 +60,13 @@ export function ImportDialog() {
   };
 
   return (
-    <Modal title={t("导入", "Import")} subtitle={t("导入整合包或其他启动器的游戏，不会改动原文件", "Import a modpack or games from other launchers without touching original files")} onClose={s.closeModal}>
+    <Modal title={t("导入", "Import")} onClose={s.closeModal}>
       <div className="import-dialog">
         <section className="import-section">
           <div className="section-label">{t("整合包", "Modpack")}</div>
           <div className="row">
-            <span className="muted" style={{ flex: 1 }}>
-              {t("支持 Modrinth (.mrpack) 和 CurseForge (.zip) 整合包。", "Supports Modrinth (.mrpack) and CurseForge (.zip) modpacks.")}
+            <span className="muted mono" style={{ flex: 1 }}>
+              .mrpack / .zip
             </span>
             <Button
               icon="archive"
@@ -79,13 +79,13 @@ export function ImportDialog() {
                 }
               }}
             >
-              {t("选择整合包", "Choose modpack")}
+              {t("选择整合包", "Select modpack")}
             </Button>
           </div>
         </section>
 
         <section className="import-section">
-          <div className="section-label">{t("其他启动器的游戏", "Games from other launchers")}</div>
+          <div className="section-label">{t("其他启动器的游戏", "Other launchers")}</div>
           <div className="row" style={{ flexWrap: "wrap" }}>
             {known.map(([label, path]) => (
               <button key={path} type="button" className="filter-chip" aria-pressed={folder === path} title={path} onClick={() => void scan(path)}>
@@ -100,10 +100,9 @@ export function ImportDialog() {
                 if (path) void scan(path);
               }}
             >
-              {t("选择文件夹…", "Choose folder…")}
+              {t("选择文件夹…", "Select folder…")}
             </Button>
           </div>
-          <span className="field-hint">{t("支持 .minecraft、HMCL、PCL 或 Prism 游戏目录。", "Supports .minecraft, HMCL, PCL, or Prism game folders.")}</span>
           {folder && (
             <div className="mono faint truncate" style={{ fontSize: "var(--text-xs)" }} title={folder}>
               {folder}
@@ -111,12 +110,10 @@ export function ImportDialog() {
           )}
           {scanning ? (
             <div className="saves-empty muted">
-              <span className="spinner" />{t(" 正在查找游戏…", " Looking for games…")}
+              <span className="spinner" />{t(" 正在扫描…", " Scanning…")}
             </div>
           ) : found == null ? null : found.length === 0 ? (
-            <Empty icon="search" title={t("这里没有找到游戏版本", "No game versions found here")}>
-              {t("试试选择 .minecraft 目录，或其中的 versions 版本文件夹。", "Try selecting the .minecraft folder or a version inside versions/.")}
-            </Empty>
+            <Empty icon="search" title={t("未找到游戏版本", "No game versions found")} />
           ) : (
             <div className="list">
               {found.map((game) => {
@@ -157,9 +154,6 @@ export function ImportDialog() {
                 );
               })}
             </div>
-          )}
-          {found && found.some((g) => g.kind === "official") && (
-            <span className="field-hint">{t("官方启动器多版本共用存档，导入多个时会各自复制一份。", "Official launcher versions share saves; each import gets its own copy.")}</span>
           )}
         </section>
       </div>

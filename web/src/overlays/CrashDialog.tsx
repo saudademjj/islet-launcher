@@ -159,8 +159,8 @@ export function CrashDialog({
       }
     >
       {analysis.diagnoses.length === 0 ? (
-        <Notice tone="warn" title={t("没能识别原因", "Couldn't tell the cause")}>
-          {t("这次启动的日志里没有匹配到已知的崩溃特征。", "Nothing in this launch's log matches a known crash.")}
+        <Notice tone="warn" title={t("未识别到已知崩溃原因", "No known crash cause found")}>
+          {null}
         </Notice>
       ) : (
         <div className="crash-list">
@@ -206,10 +206,9 @@ export function CrashDialog({
           )}
           {repairing != null && s.install ? (
             <div className="row muted crash-progress">
-              <span className="spinner" />{t(" 正在校验并修复游戏文件，请稍候…", " Verifying and repairing game files…")}
+              <span className="spinner" />{t(" 正在校验并修复…", " Verifying and repairing…")}
             </div>
           ) : null}
-          <p className="crash-report-note">{t("诊断只使用本次启动的日志", "Uses only this launch's log")}</p>
         </div>
       )}
     </Modal>

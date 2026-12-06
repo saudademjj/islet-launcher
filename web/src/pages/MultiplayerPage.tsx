@@ -29,8 +29,6 @@ function useIntent(card: "host" | "join", ref: React.RefObject<HTMLInputElement 
   }, [intent, card, ref]);
 }
 
-const isWindows = typeof navigator !== "undefined" && /Win/i.test(navigator.platform || navigator.userAgent);
-
 export function MultiplayerPage() {
   const s = useP2p(useShallow((s) => ({ status: s.status, busy: s.busy, error: s.error, defaults: s.defaults, stop: s.stop, clearError: s.clearError, loadDefaults: s.loadDefaults })));
   const [customCount, setCustomCount] = useState<number | null>(() => loadNodes()?.length ?? null);
@@ -49,7 +47,7 @@ export function MultiplayerPage() {
     <>
       <Toolbar
         title={t("联机", "Multiplayer")}
-        meta={live && level ? `${status?.role === "host" ? t("房主", "Host") : t("访客", "Guest")} · ${LEVELS[level].label}` : t("用房间码和好友联机", "Play with friends using a room code")}
+        meta={live && level ? `${status?.role === "host" ? t("房主", "Host") : t("访客", "Guest")} · ${LEVELS[level].label}` : undefined}
       >
         {(live || preparing) && (
           <Button variant="danger-ghost" icon="close" onClick={() => void s.stop()}>
@@ -62,7 +60,7 @@ export function MultiplayerPage() {
           <AnimatePresence initial={false}>
             {s.error && (
               <motion.div key="error" variants={item} initial="initial" animate="animate" exit={{ opacity: 0 }} style={{ marginBottom: 16 }}>
-                <Notice tone="danger" title={t("没能进入房间", "Couldn't open the room")} actions={<Button size="sm" variant="ghost" icon="close" aria-label={t("关闭", "Dismiss")} onClick={s.clearError} />}>
+                <Notice tone="danger" title={t("无法进入房间", "Cannot open room")} actions={<Button size="sm" variant="ghost" icon="close" aria-label={t("关闭", "Dismiss")} onClick={s.clearError} />}>
                   {s.error}
                 </Notice>
               </motion.div>
@@ -145,29 +143,23 @@ function Start({ downloadSize, hasNodes, onNodes }: { downloadSize: number | nul
       <RoomHero seed="p2p-start">
         <div className="room-hero-body">
           <span className="room-eyebrow">{t("好友联机", "MULTIPLAYER")}</span>
-          <h2 className="room-title">{t("和好友一起玩", "Play with friends")}</h2>
-          <p className="room-text">
-            {t(
-              "填写自建 EasyTier 节点后用房间码 P2P 直连，或通过 SSH 隧道转发",
-              "Add your own EasyTier node for P2P rooms, or forward through your server over SSH",
-            )}
-          </p>
+          <h2 className="room-title">{t("点对点联机", "P2P Multiplayer")}</h2>
           <Bridge level="none" left={<PlayerFace account={account} size={32} />} right={<span className="bridge-ghost">?</span>} />
         </div>
       </RoomHero>
       {!hasNodes && (
         <motion.div variants={item} style={{ marginBottom: 16 }}>
           <Notice
-            title={t("先配置自建联机节点", "Configure a self-hosted node first")}
+            title={t("未配置联机节点", "No relay node configured")}
             actions={
               <Button size="sm" variant="ghost" onClick={onNodes}>
-                {t("去配置", "Configure")}
+                {t("配置节点", "Configure")}
               </Button>
             }
           >
             {t(
-              "草岛不内置公共中转服务器。请在下方填写你自建或信任的 EasyTier 节点地址（双方需至少有一个相同节点），或使用自有服务器 SSH 隧道。",
-              "Islet does not bundle third-party public relay servers. Enter your own EasyTier node below (both sides need one in common), or use an SSH tunnel.",
+              "请在下方填写自建 EasyTier 节点地址，或使用 SSH 隧道。",
+              "Enter a self-hosted EasyTier node below, or use an SSH tunnel.",
             )}
           </Notice>
         </motion.div>
@@ -176,19 +168,13 @@ function Start({ downloadSize, hasNodes, onNodes }: { downloadSize: number | nul
         <HostCard name={name} />
         <JoinCard name={name} />
       </motion.div>
-      <motion.div className="col gap-12" variants={item} style={{ marginTop: 16 }}>
-        {downloadSize != null && (
-          <Notice icon="download" title={t(`首次联机需下载约 ${formatBytes(downloadSize)} 联机组件`, `First room downloads a ${formatBytes(downloadSize)} networking component`)}>
-            {t("仅需下载一次，下载完成后即可开房或加入房间。", "Downloaded once; then you can host or join rooms right away.")}
+      {downloadSize != null && (
+        <motion.div className="col gap-12" variants={item} style={{ marginTop: 16 }}>
+          <Notice icon="download" title={t(`首次联机需下载 ${formatBytes(downloadSize)} EasyTier 组件`, `First session downloads ${formatBytes(downloadSize)} EasyTier component`)}>
+            {null}
           </Notice>
-        )}
-        {isWindows && (
-          <p className="room-hint">
-            <Icon name="shield" />
-            {t("若弹出 Windows 防火墙提示请选择「允许」，连接更流畅。", "If Windows asks about the firewall, choose Allow for lower latency.")}
-          </p>
-        )}
-      </motion.div>
+        </motion.div>
+      )}
     </>
   );
 }
@@ -263,7 +249,7 @@ function HostCard({ name }: { name: string }) {
   const valid = /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) < 65536;
   return (
     <section className="card room-card">
-      <CardHeader icon="home" title={t("开房间", "Host a room")} text={t("在游戏里按 Esc →「对局域网开放」", "In the game: Esc → Open to LAN")} />
+      <CardHeader icon="home" title={t("开房间", "Host room")} />
       <div className="room-card-body">
         <div className="lan-list">
           {scanning && !games ? (
@@ -279,11 +265,11 @@ function HostCard({ name }: { name: string }) {
           ) : worldState === "running" || worldState === "starting" ? (
             <div className="lan-empty waiting">
               <span className="spinner" />
-              {t("游戏开着：按 Esc →「对局域网开放」，这里会自动出现", "The game is open: press Esc → Open to LAN and it shows up here")}
+              {t("等待局域网世界", "Waiting for LAN world")}
             </div>
           ) : (
             <div className="lan-empty start">
-              <span>{t("还没开始游戏", "The game isn't running")}</span>
+              <span>{t("游戏未运行", "Game not running")}</span>
               {world && worldState !== "installing" && worldState !== "queued" && (
                 <Button size="sm" variant="go" icon="play" onClick={() => useStore.getState().primaryAction(world.id)}>
                   {worldState === "notInstalled" ? t(`安装并开始 ${world.name}`, `Install and play ${world.name}`) : t(`开始 ${world.name}`, `Play ${world.name}`)}
@@ -298,15 +284,11 @@ function HostCard({ name }: { name: string }) {
             {t("重新检测", "Scan again")}
           </Button>
         </div>
-        {scanError ? (
+        {scanError && (
           <span className="field-hint bad" role="alert">
             {scanError}
           </span>
-        ) : empty ? (
-          <span className="room-card-text">
-            {t("未自动发现时，可直接输入游戏里显示的端口号。", "If not found automatically, enter the port shown in game chat.")}
-          </span>
-        ) : null}
+        )}
       </div>
       <div className="room-card-foot">
         <Button variant="primary" icon="play" busy={busy} disabled={!valid} onClick={() => void host(Number(port), name)}>
@@ -327,7 +309,7 @@ function JoinCard({ name }: { name: string }) {
   const go = () => ready && !busy && void join(code, name);
   return (
     <section className="card room-card">
-      <CardHeader icon="link" title={t("加入房间", "Join a room")} text={t("支持标准 Scaffolding（U/）房间码", "Works with standard Scaffolding (U/) room codes")} />
+      <CardHeader icon="link" title={t("加入房间", "Join room")} />
       <div className="room-card-body">
         <Input
           ref={codeRef}
@@ -343,7 +325,7 @@ function JoinCard({ name }: { name: string }) {
         />
       </div>
       <div className="room-card-foot">
-        <span className="room-card-text">{t("加入后在游戏「多人游戏」列表直接进入", "Appears in the game's Multiplayer list")}</span>
+        <div className="spacer" />
         <Button variant="primary" icon="link" busy={busy} disabled={!ready} onClick={go}>
           {t("加入", "Join")}
         </Button>
@@ -491,7 +473,7 @@ function RoomView({ status, onNodes }: { status: P2pStatus; onNodes: () => void 
                 <span className="check-mark" aria-hidden />
               </li>
             ))}
-            {others.length === 0 && <li className="players-empty">{host ? t("还没有人加入", "No one has joined yet") : t("正在寻找房主…", "Looking for the host…")}</li>}
+            {others.length === 0 && <li className="players-empty">{host ? t("等待玩家加入", "Waiting for players") : t("正在连接房主…", "Connecting to host…")}</li>}
           </ul>
           {status.world && (
             <div className="room-world">
@@ -540,12 +522,6 @@ function Advanced({
               : t("未配置", "Not configured")}
         </span>
       </summary>
-      <p className="room-card-text">
-        {t(
-          "每行填写一个自建或信任的 EasyTier 节点地址（如 tcp://your-server:11010），房主与访客需至少有一个相同节点。",
-          "Enter one self-hosted or trusted EasyTier node per line (e.g. tcp://your-server:11010). Host and guests need at least one node in common.",
-        )}
-      </p>
       <textarea
         className="input mono room-nodes"
         rows={5}
@@ -558,8 +534,8 @@ function Advanced({
         }}
       />
       <div className="row gap-8">
-        {invalid.length > 0 && <span className="field-hint bad">{t(`有 ${invalid.length} 行格式不对，会被忽略`, `${invalid.length} line(s) aren't valid and will be ignored`)}</span>}
-        {saved && <span className="field-hint ok">{t("已保存，下次开房间或加入时生效", "Saved; used from the next room")}</span>}
+        {invalid.length > 0 && <span className="field-hint bad">{t(`${invalid.length} 行格式无效`, `${invalid.length} invalid line(s)`)}</span>}
+        {saved && <span className="field-hint ok">{t("已保存", "Saved")}</span>}
         <div className="spacer" />
         <Button
           size="sm"
@@ -588,12 +564,7 @@ function Advanced({
       {/* The older way, for players with a server of their own. */}
       {activeId && (
         <div className="room-advanced-alt">
-          <div className="col gap-2 fill">
-            <span className="room-advanced-title">{t("用自己的服务器转发", "Forward through your own server")}</span>
-            <span className="room-card-text">
-              {t("有公网服务器时，可通过 SSH 隧道让好友直接连接服务器地址。", "With your own public server, forward the world over SSH so friends can connect directly.")}
-            </span>
-          </div>
+          <span className="room-advanced-title fill">{t("SSH 隧道转发", "SSH tunnel")}</span>
           <Button size="sm" onClick={() => useStore.getState().openModal({ kind: "tunnel", id: activeId })}>
             {t("SSH 隧道", "SSH tunnel")}
           </Button>

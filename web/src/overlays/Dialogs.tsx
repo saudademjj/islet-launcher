@@ -21,7 +21,6 @@ export function RecycleBin() {
   return (
     <Modal
       title={t("回收站", "Recycle bin")}
-      subtitle={t("只有清空才会真正删除", "Only emptying deletes for good")}
       onClose={s.closeModal}
       footer={
         <>
@@ -39,16 +38,14 @@ export function RecycleBin() {
               void s.fileOperation(null, { kind: "purgeRecycle" });
             }}
           >
-            {confirm === "all" ? t("确认清空，无法撤销", "Confirm: this can't be undone") : t("清空回收站", "Empty recycle bin")}
+            {confirm === "all" ? t("确认清空", "Confirm empty") : t("清空回收站", "Empty recycle bin")}
           </Button>
           <Button onClick={s.closeModal}>{t("完成", "Done")}</Button>
         </>
       }
     >
       {s.recycled.length === 0 ? (
-        <Empty icon="trash" title={t("回收站里没有世界", "No worlds in the recycle bin")}>
-          {t("删除的模组、资源包、存档和截图也会在清空时一起移除。", "Removed mods, packs, saves, and screenshots are also cleared when emptied.")}
-        </Empty>
+        <Empty icon="trash" title={t("回收站为空", "Recycle bin is empty")} />
       ) : (
         <div className="list">
           {s.recycled.map((instance) => (
@@ -90,7 +87,7 @@ export function DeleteInstance({ instance }: { instance: Instance }) {
   const confirmDelete = async () => {
     if (busy) return;
     setBusy(true);
-    const ok = await s.mutate("delete_instance", { id: instance.id }, t("已移入回收站，可随时恢复", "Moved to the recycle bin; restore it any time"));
+    const ok = await s.mutate("delete_instance", { id: instance.id }, t("已移入回收站", "Moved to recycle bin"));
     setBusy(false);
     if (ok) s.closeModal();
   };
@@ -132,8 +129,7 @@ export function DeleteInstance({ instance }: { instance: Instance }) {
       }
     >
       <ul className="facts-list">
-        <li>{t("存档、模组和设置会移入回收站，不会立即删除", "Saves, mods, and settings move to the recycle bin without being deleted")}</li>
-        <li>{t("随时可以在「世界」页的回收站里恢复", "Restore it any time from the recycle bin on the Worlds page")}</li>
+        <li>{t("将移入回收站，可随时恢复。", "Moves to the recycle bin. You can restore it at any time.")}</li>
       </ul>
     </Modal>
   );
@@ -193,13 +189,11 @@ export function StopGame({ id }: { id: string }) {
     >
       {s.stopping ? (
         <ul className="facts-list">
-          <li>{t("游戏正在保存并退出，大存档可能需要稍等片刻", "The game is saving and exiting; large saves may take a moment")}</li>
-          <li>{t("强制结束会立即关闭游戏，未保存的进度可能丢失", "Force quitting closes immediately and may lose unsaved progress")}</li>
+          <li>{t("强制结束可能丢失未保存的进度。", "Force quit can lose unsaved progress.")}</li>
         </ul>
       ) : (
         <ul className="facts-list">
-          <li>{t("建议先在游戏内「保存并退出」再关闭窗口", "Best to use Save and Quit in-game first")}</li>
-          <li>{t("点击停止会先正常保存退出，30 秒无响应后强制结束", "Stopping lets the game save first, forcing close after 30 seconds")}</li>
+          <li>{t("停止会先正常保存并退出。", "Stop saves and exits normally first.")}</li>
         </ul>
       )}
     </Modal>
@@ -216,7 +210,7 @@ export function QuitConfirm() {
   const waitAndQuit = async () => {
     setWaiting(true);
     try { await call("quit_when_idle"); closeModal(); }
-    catch { useStore.getState().toast(t("暂时无法安排退出，请重试", "Couldn't schedule quitting; try again"), "error"); }
+    catch { useStore.getState().toast(t("无法安排退出", "Cannot schedule quit"), "error"); }
     finally { setWaiting(false); }
   };
   return (
@@ -248,13 +242,11 @@ export function QuitConfirm() {
     >
       {playing ? (
         <ul className="facts-list">
-          <li>{t("游戏仍在运行中，建议等待游戏退出后再关闭启动器", "A game is still running; wait for it to finish before quitting")}</li>
-          <li>{t("可选择「任务完成后退出」自动关闭，或在托盘菜单停止游戏", "Choose \"Quit when work finishes\" or stop the game from the tray")}</li>
+          <li>{t("游戏仍在运行。", "A game is still running.")}</li>
         </ul>
       ) : (
         <ul className="facts-list">
-          <li>{t("仍有下载、文件操作或联机连接在进行", "Downloads, file operations, or multiplayer rooms are still active")}</li>
-          <li>{t("选择「立即退出」会中断当前任务并断开联机", "\"Quit now\" will cancel active tasks and disconnect multiplayer")}</li>
+          <li>{t("立即退出将中断进行中的任务。", "Quit now cancels active tasks.")}</li>
         </ul>
       )}
     </Modal>
@@ -298,8 +290,7 @@ export function DeleteAccount({ account }: { account: Account }) {
       }
     >
       <ul className="facts-list">
-        <li>{t("会清除本机登录状态，之后需重新登录", "Clears local sign-in state; you'll need to sign in again")}</li>
-        <li>{t("存档保存在各个世界里，不受影响", "Saves live in the worlds and are not affected")}</li>
+        <li>{t("将移除本机登录状态，不影响存档。", "Removes local sign-in state. Saves are not affected.")}</li>
       </ul>
     </Modal>
   );
@@ -317,9 +308,7 @@ export function LoginOverlay() {
       onClose={s.cancel}
       footer={
         <>
-          <span className="faint" style={{ fontSize: "var(--text-xs)", marginRight: "auto", maxWidth: 330 }}>
-            {t("密码仅在微软官方页面输入，启动器不会保存密码。", "Your password is only entered on Microsoft's page and never stored.")}
-          </span>
+          <div className="spacer" />
           <Button variant="ghost" onClick={s.cancel}>
             {t("取消登录", "Cancel sign-in")}
           </Button>
@@ -328,12 +317,12 @@ export function LoginOverlay() {
     >
       {!auth ? (
         <div className="row muted" style={{ padding: "8px 0 4px" }}>
-          <span className="spinner" />{t(" 正在向微软请求登录信息…", " Asking Microsoft to start sign-in…")}
+          <span className="spinner" />{t(" 正在请求登录…", " Starting sign-in…")}
         </div>
       ) : (
         <div className="col gap-16">
           <p className="muted" style={{ margin: 0 }}>
-            {device ? t("在微软登录页输入下面的代码。", "Enter the code below on Microsoft's sign-in page.") : t("已在默认浏览器中打开微软登录页。", "Microsoft's sign-in page opened in your default browser.")}
+            {device ? t("在微软登录页输入以下代码。", "Enter the code below on the Microsoft sign-in page.") : t("请在浏览器中完成登录。", "Complete sign-in in your browser.")}
           </p>
           {device && auth.userCode && (
             <motion.div className="device-code" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
@@ -353,17 +342,14 @@ export function LoginOverlay() {
             <div className="spacer" />
             {device && auth.expiresIn ? (
               <span className="faint" style={{ fontSize: "var(--text-xs)" }}>
-                {t("代码约 ", "The code is valid for about ")}{Math.round(auth.expiresIn / 60)}{t(" 分钟内有效", " minutes")}
+                {Math.round(auth.expiresIn / 60)}{t(" 分钟有效", " min valid")}
               </span>
             ) : null}
           </div>
           <div className="row gap-12">
             <Status tone="warn" pulse>
-              {t("等待中", "Waiting")}
+              {t("等待登录", "Waiting")}
             </Status>
-            <span className="muted" style={{ fontSize: "var(--text-xs)" }}>
-              {t("在浏览器中完成登录后，这里会自动继续", "This continues by itself once you finish in the browser")}
-            </span>
           </div>
         </div>
       )}
@@ -430,11 +416,9 @@ export function LogsPanel() {
           meta={
             s.live ? (
               <Status tone="accent" pulse>
-                {t("游戏运行中，输出实时更新", "The game is running; output updates live")}
+                {t("运行中", "Running")}
               </Status>
-            ) : (
-              t("最近一次运行的输出", "Output of the last run")
-            )
+            ) : undefined
           }
           onClose={s.close}
         />

@@ -109,7 +109,6 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
               {t("改名", "Rename")}
             </Button>
           </form>
-          <span className="field-hint">{t("修改游戏内显示的存档名", "Changes the save name shown in game")}</span>
 
           <div className="save-actions">
             <Button size="sm" icon="archive" disabled={busy} onClick={() => run({ kind: "backupSave", folder })}>
@@ -172,7 +171,7 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
                 <span className="spinner" />{t(" 正在读取…", " Loading…")}
               </div>
             ) : packs.length === 0 ? (
-              <div className="saves-empty muted">{t("暂无数据包，添加后下次进入存档生效。", "No datapacks yet; added packs apply on next load.")}</div>
+              <div className="saves-empty muted">{t("暂无数据包", "No datapacks")}</div>
             ) : (
               <div className="list">
                 {packs.map((pack) => (
@@ -207,7 +206,7 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
               {backups && backups.length > 0 && <span className="mono faint">{backups.length}{t(" 个", "")}</span>}
             </div>
             {backups == null ? null : backups.length === 0 ? (
-              <div className="saves-empty muted">{t("暂无备份，可在设置中开启退出自动备份", "No backups yet; enable auto-backup in Settings")}</div>
+              <div className="saves-empty muted">{t("暂无备份", "No backups")}</div>
             ) : (
               <div className="list">
                 {backups.map((backup) => (
@@ -217,7 +216,7 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
                       <span style={{ fontWeight: 600 }}>{new Date(backup.createdMs).toLocaleString(isEnglish ? "en-US" : "zh-CN", { hour12: false })}</span>
                       <span className="faint" style={{ fontSize: "var(--text-xs)" }}>
                         <span className="mono">{formatBytes(backup.bytes)}</span>
-                        {backup.auto ? t(" · 玩完自动备份", " · after playing") : t(" · 手动备份", " · by hand")}
+                        {backup.auto ? t(" · 自动", " · Auto") : t(" · 手动", " · Manual")}
                       </span>
                     </div>
                     <Button
@@ -238,7 +237,6 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
                 ))}
               </div>
             )}
-            <span className="field-hint">{t("恢复前会自动把当前存档移入回收站。", "Current save moves to the recycle bin before restoring.")}</span>
           </section>
         </div>
       )}

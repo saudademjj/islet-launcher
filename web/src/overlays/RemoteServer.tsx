@@ -228,7 +228,7 @@ export function RemoteServer({ id }: { id: string }) {
     run("settings", async () => {
       await call("remote_settings", { id, target: target() });
       await load();
-      s.toast(t("设置已保存；内存和端口在重启服务器后生效", "Saved; memory and port apply after a restart"), "success");
+      s.toast(t("设置已保存", "Settings saved"), "success");
     });
   const download = (name: string) =>
     run("download", async () => {
@@ -262,7 +262,6 @@ export function RemoteServer({ id }: { id: string }) {
         {s.progress.total > 0 ? ` · ${formatBytes(s.progress.done)} / ${formatBytes(s.progress.total)}` : s.progress.done > 0 ? ` · ${s.progress.done}s` : "…"}
       </span>
       <ProgressBar ratio={s.progress.total > 0 ? s.progress.done / s.progress.total : null} />
-      <span className="field-hint">{t("可以关掉这个窗口，完成后会提醒你。", "You can close this window; you'll be told when it's done.")}</span>
     </div>
   );
 
@@ -303,18 +302,7 @@ export function RemoteServer({ id }: { id: string }) {
             progress
           ) : (
             <>
-              <span className="field-hint">
-                {instance.server
-                  ? t(
-                      "需 Linux 云服务器（建议 2 核 4G 起），直连上传服务端并自动配置 Java 与内存。",
-                      "Requires a Linux server (2+ cores, 4+ GB RAM). Uploads directly and configures Java and memory.",
-                    )
-                  : t(
-                      "需 Linux 云服务器（建议 2 核 4G 起），直连上传服务端、模组与存档并自动配置 Java。",
-                      "Requires a Linux server (2+ cores, 4+ GB RAM). Uploads server, mods, and save directly.",
-                    )}
-              </span>
-              {!supported && <span className="field-hint bad">{t("仅支持原版、Fabric、Quilt、Forge、NeoForge、Paper 和 Purpur。", "Supported for Vanilla, Fabric, Quilt, Forge, NeoForge, Paper, and Purpur.")}</span>}
+              {!supported && <span className="field-hint bad">{t("不支持当前加载器", "Unsupported loader")}</span>}
               {errorNotice}
               <div className="row gap-12 wrap items-start">
                 <Field label={t("服务器 IP 或域名", "Server IP or domain")}>
@@ -338,7 +326,7 @@ export function RemoteServer({ id }: { id: string }) {
                 />
               </Field>
               {form.auth === "password" ? (
-                <Field label={t("密码", "Password")} hint={info.hasSecret ? t("已安全保存，留空使用已存密码", "Saved securely; leave blank to reuse") : t("安全保存于系统钥匙串，不写入配置文件", "Stored in the system keychain, never in config files")}>
+                <Field label={t("密码", "Password")}>
                   <Input type="password" autoComplete="off" value={form.secret} placeholder={info.hasSecret ? "••••••••" : ""} style={{ width: 260 }} onChange={(e) => set({ secret: e.target.value })} />
                 </Field>
               ) : (
@@ -354,16 +342,16 @@ export function RemoteServer({ id }: { id: string }) {
                           if (path) (set({ keyPath: path }), setProbe(null));
                         }}
                       >
-                        {t("选择…", "Choose…")}
+                        {t("选择…", "Select…")}
                       </Button>
                     </div>
                   </Field>
-                  <Field label={t("私钥密码（没有就留空）", "Key passphrase (if any)")}>
+                  <Field label={t("私钥密码", "Key passphrase")}>
                     <Input type="password" autoComplete="off" value={form.secret} style={{ width: 200 }} onChange={(e) => set({ secret: e.target.value })} />
                   </Field>
                 </div>
               )}
-              <Field label={t("服务器文件夹", "Server folder")} hint={t("相对于登录用户的主目录；不存在会自动创建", "Relative to the user's home; created if missing")}>
+              <Field label={t("服务器文件夹", "Server folder")}>
                 <Input mono value={form.dir} style={{ width: 260 }} onChange={(e) => (set({ dir: e.target.value.trim().slice(0, 200) }), setProbe(null))} />
               </Field>
 
@@ -371,32 +359,28 @@ export function RemoteServer({ id }: { id: string }) {
                 <>
                   <Notice icon="check" title={t(`已连接：${probe.os} ${probe.arch}`, `Connected: ${probe.os} ${probe.arch}`)}>
                     {[
-                      probe.java ? t(`Java ${probe.java[1]}`, `Java ${probe.java[1]}`) : t("没有 Java（会自动装上）", "No Java (it'll be installed)"),
+                      probe.java ? `Java ${probe.java[1]}` : t("无 Java", "No Java"),
                       probe.freeMb != null ? t(`剩余 ${formatBytes(probe.freeMb * 1024 * 1024)}`, `${formatBytes(probe.freeMb * 1024 * 1024)} free`) : null,
-                      probe.deployed ? t("这个文件夹里已有服务器：会更新模组并保留世界", "A server is already in this folder: mods are updated and the world kept") : null,
-                      probe.root ? null : t("普通用户，将使用定时任务自启", "Standard user; autostart uses scheduled tasks"),
+                      probe.deployed ? t("已有部署", "Existing deployment") : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </Notice>
                   {first && !instance.server && (
-                    <Field label={t("服务器的世界", "The server's world")} hint={world ? t("复制该存档上传，保留你的背包和位置", "Uploads a copy of this save, keeping your inventory and spot") : undefined}>
+                    <Field label={t("服务器存档", "Server world")}>
                       <WorldChoice instance={instance} value={world} onChange={setWorld} />
                     </Field>
                   )}
                   <ServerSettings form={form} set={set} />
                   {first && (
                     <div className="setting-row">
-                      <div className="col">
-                        <span className="setting-name">{t("我同意 Minecraft 最终用户许可协议（EULA）", "I agree to the Minecraft EULA")}</span>
-                        <span className="field-hint">
-                          {t("服务器要先同意才能运行。", "The server only runs once it's agreed to.")}{" "}
-                          <button type="button" className="link" onClick={() => void s.openUrl(EULA)}>
-                            {t("阅读 EULA", "Read the EULA")}
-                          </button>
-                        </span>
+                      <div className="row gap-8">
+                        <span className="setting-name">{t("同意 Minecraft EULA", "Agree to Minecraft EULA")}</span>
+                        <button type="button" className="link" onClick={() => void s.openUrl(EULA)}>
+                          {t("查看协议", "View EULA")}
+                        </button>
                       </div>
-                      <Switch label={t("同意 EULA", "Agree to the EULA")} checked={eula} onChange={setEula} />
+                      <Switch label={t("同意 EULA", "Agree to EULA")} checked={eula} onChange={setEula} />
                     </div>
                   )}
                 </>
@@ -549,10 +533,7 @@ export function RemoteServer({ id }: { id: string }) {
               </Button>
             </div>
             <span className="field-hint">
-              {t(
-                `上次上传：${formatRelative(info.target?.deployedAt ?? null)}；仅移除本机连接信息，不影响服务器文件。`,
-                `Last upload: ${formatRelative(info.target?.deployedAt ?? null)}. Only removes local connection info; server files remain untouched.`,
-              )}
+              {t(`上次部署：${formatRelative(info.target?.deployedAt ?? null)}`, `Last deploy: ${formatRelative(info.target?.deployedAt ?? null)}`)}
             </span>
           </div>
         )}
@@ -570,7 +551,7 @@ export function MemoryField({ value, onChange }: { value: string; onChange: (val
     <Field
       label={t("内存", "Memory")}
       tone={ok ? undefined : "bad"}
-      hint={auto ? t("启动时按服务器内存自动分配，并同步调整视距", "Sized automatically to host RAM on start, tuning view distance too") : ok ? t("单位 MB，建议比机器总内存少 1G 以上", "In MB; leave at least 1 GB for the OS") : t("512 到 32768 MB", "512 to 32768 MB")}
+      hint={!ok ? t("请输入 512–32768 MB", "Enter 512 to 32768 MB") : undefined}
     >
       <div className="row gap-8">
         <Segmented
@@ -593,26 +574,20 @@ function ServerSettings({ form, set }: { form: Form; set: (patch: Partial<Form>)
   return (
     <>
       <div className="row gap-12 wrap items-start">
-        <Field label={t("游戏端口", "Game port")} tone={portOk(form.gamePort) ? undefined : "bad"} hint={t("需在防火墙放行", "Open in firewall")}>
+        <Field label={t("游戏端口", "Game port")} tone={portOk(form.gamePort) ? undefined : "bad"}>
           <Input mono inputMode="numeric" value={form.gamePort} style={{ width: 100 }} invalid={!portOk(form.gamePort)} onChange={(e) => set({ gamePort: digits(e.target.value, 5) })} />
         </Field>
         <MemoryField value={form.memory} onChange={(memory) => set({ memory })} />
-        <Field label={t("好友连接的地址（可不填）", "Address friends join (optional)")} hint={t("有域名就填域名；不填用 IP 和端口", "A domain if you have one; else the IP and port")}>
+        <Field label={t("服务器地址", "Server address")}>
           <Input mono value={form.address} placeholder="mc.example.com" style={{ width: 220 }} onChange={(e) => set({ address: e.target.value.trim().slice(0, 255) })} />
         </Field>
       </div>
       <div className="setting-row">
-        <div className="col">
-          <span className="setting-name">{t("开机自动启动", "Start when the host boots")}</span>
-          <span className="field-hint">{t("服务器重启后自动拉起 Minecraft", "Automatically restarts Minecraft after host reboot")}</span>
-        </div>
+        <span className="setting-name">{t("开机自动启动", "Start at boot")}</span>
         <Switch label={t("开机自动启动", "Start at boot")} checked={form.autostart} onChange={(autostart) => set({ autostart })} />
       </div>
       <div className="setting-row">
-        <div className="col">
-          <span className="setting-name">{t("每天自动备份", "Back up every day")}</span>
-          <span className="field-hint">{t("凌晨 5:17 打包一份世界，不停服", "Packs the world at 5:17 each morning without stopping the server")}</span>
-        </div>
+        <span className="setting-name">{t("每天自动备份", "Daily backup")}</span>
         <div className="row gap-8">
           {form.dailyBackup && (
             <>
@@ -620,7 +595,7 @@ function ServerSettings({ form, set }: { form: Form; set: (patch: Partial<Form>)
               <Input mono inputMode="numeric" aria-label={t("保留份数", "Backups to keep")} value={form.keep} style={{ width: 56 }} invalid={!keepOk} onChange={(e) => set({ keep: digits(e.target.value, 3) })} />
             </>
           )}
-          <Switch label={t("每天自动备份", "Back up every day")} checked={form.dailyBackup} onChange={(dailyBackup) => set({ dailyBackup })} />
+          <Switch label={t("每天自动备份", "Daily backup")} checked={form.dailyBackup} onChange={(dailyBackup) => set({ dailyBackup })} />
         </div>
       </div>
     </>

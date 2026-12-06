@@ -124,7 +124,7 @@ export function TunnelDialog({ id }: { id: string }) {
           </div>
         </div>
         <div className="row" style={{ alignItems: "flex-start" }}>
-          <Field label={t("游戏局域网端口", "LAN game port")} hint={t("「对局域网开放」后游戏显示", "Shown after Open to LAN")} tone={local && !port(local) ? "bad" : undefined}>
+          <Field label={t("游戏局域网端口", "LAN game port")} tone={local && !port(local) ? "bad" : undefined}>
             <Input value={local} inputMode="numeric" onChange={(e) => setLocal(e.target.value)} disabled={running} />
           </Field>
           <Field label={t("公网端口", "Public port")} tone={remote && !port(remote) ? "bad" : undefined}>
@@ -134,15 +134,10 @@ export function TunnelDialog({ id }: { id: string }) {
             <Input value={ssh} inputMode="numeric" onChange={(e) => setSsh(e.target.value)} disabled={running} />
           </Field>
         </div>
-        {running ? (
+        {running && (
           <Notice icon="check" title={t("隧道已运行", "Tunnel running")}>
-            {t("让好友在多人游戏里添加服务器：", "Ask your friend to add this server in Multiplayer: ")}
             <span className="mono selectable">{status!.address}</span>
           </Notice>
-        ) : (
-          <span className="faint" style={{ fontSize: "var(--text-xs)" }}>
-            {t("需提前配好本机 SSH 密钥，并在服务端放行公网端口。关闭窗口隧道继续运行，退出启动器时自动停止。", "Requires a local SSH key and an open public port on the host. Keeps running when closed and stops when the launcher quits.")}
-          </span>
         )}
         {error && (
           <Notice tone="danger" title={t("隧道出错", "Tunnel error")}>

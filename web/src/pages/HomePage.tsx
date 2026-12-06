@@ -72,12 +72,12 @@ const DAMAGED = new Set(["download_hash", "fabric_hash", "metadata_hash", "java_
 function ErrorBanner({ error, instance }: { error: LastError; instance: Instance | null }) {
   const s = usePick((s) => ({ copy: s.copy, installInstance: s.installInstance, openLogs: s.openLogs, launchFix: s.launchFix, openSettings: s.openSettings }));
   const title = !instance
-    ? t("上次操作没有完成", "The last action didn't finish")
+    ? t("操作未完成", "Action did not complete")
     : error.what === "install"
-      ? t(`${instance.name} 下载没有完成`, `${instance.name} didn't finish installing`)
+      ? t(`${instance.name} 安装未完成`, `${instance.name} installation failed`)
       : error.what === "crash"
-        ? t(`${instance.name} 异常退出了`, `${instance.name} quit unexpectedly`)
-        : t(`${instance.name} 没能启动`, `${instance.name} didn't start`);
+        ? t(`${instance.name} 异常退出`, `${instance.name} exited unexpectedly`)
+        : t(`${instance.name} 启动失败`, `${instance.name} failed to start`);
   // Sign-in trouble is fixed by signing in, not by repairing files.
   const fix = instance && error.what === "launch" ? s.launchFix(instance.id, error.code) : null;
   // A download that couldn't reach its source is not a damaged file; each
@@ -131,9 +131,9 @@ function ErrorBanner({ error, instance }: { error: LastError; instance: Instance
         }
       >
         {cause === "network"
-          ? t("无法连接下载源或速度过慢，重试会继续下载。", "Can't reach the download source or it's too slow. Retry resumes progress.")
+          ? t("无法连接下载源。请重试或更换下载源。", "Cannot reach download source. Retry or change source.")
           : cause === "damaged"
-            ? t("部分文件损坏，重新获取会替换受损文件。", "Some files were corrupted. Fetching again will replace them.")
+            ? t("文件校验失败。请重新获取。", "File verification failed. Fetch files again.")
             : <span className="selectable">{error.message}</span>}
       </Notice>
     </motion.div>
@@ -358,7 +358,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
                 <div className="install">
                   <div className="row gap-12">
                     <span className="install-percent">100</span>
-                    <span className="install-stage install-done">{t("安装完成，可以开始游戏了", "Installed. Ready to play")}</span>
+                    <span className="install-stage install-done">{t("安装完成", "Installation complete")}</span>
                   </div>
                   <BlockProgress ratio={1} grow />
                 </div>
@@ -589,7 +589,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
           <span className="fact-unit">{t("个", "")}</span>
         </div>
         <span className="fact-sub truncate">
-          {!worlds ? t("正在读取…", "Loading…") : worlds.worlds[0] ? t(`最近的存档：${worlds.worlds[0].name || worlds.worlds[0].folder}`, `Latest: ${worlds.worlds[0].name || worlds.worlds[0].folder}`) : t("还没有存档", "No saves yet")}
+          {!worlds ? t("正在读取…", "Loading…") : worlds.worlds[0] ? t(`最近：${worlds.worlds[0].name || worlds.worlds[0].folder}`, `Latest: ${worlds.worlds[0].name || worlds.worlds[0].folder}`) : t("暂无存档", "No saves")}
         </span>
         <Icon name="chevronRight" className="fact-go" />
       </button>
@@ -613,7 +613,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
         <button type="button" className="fact" onClick={() => s.openManage(instance.id)}>
           <span className="fact-label">Java</span>
           <span className="fact-number fact-word">{javaName}</span>
-          <span className="fact-sub truncate">{javaCustom ? javaCustom : t("按版本自动匹配与下载", "Auto-matched & downloaded")}</span>
+          <span className="fact-sub truncate">{javaCustom ? javaCustom : t("自动匹配", "Automatic")}</span>
           <Icon name="chevronRight" className="fact-go" />
         </button>
       )}
@@ -657,7 +657,7 @@ function ModsFact({ instance, stats, insights }: { instance: Instance; stats: Wo
             : updates > 0
               ? t(`${updates} 个可更新`, `${updates} can be updated`)
               : stats.mods === 0
-                ? t("还没有模组", "No mods yet")
+                ? t("暂无模组", "No mods")
                 : off > 0
                   ? t(`${off} 个已禁用`, `${off} disabled`)
                   : t("全部已启用", "All enabled")}
@@ -766,7 +766,6 @@ function NewWorlds() {
           </span>
           <span className="col fill gap-4">
             <span className="start-title">{t("新建世界", "New world")}</span>
-            <span className="start-text">{t("原版、Fabric、Quilt、Forge、NeoForge", "Vanilla, Fabric, Quilt, Forge, NeoForge")}</span>
           </span>
           <Kbd>{MOD_KEY}N</Kbd>
         </button>
@@ -776,7 +775,6 @@ function NewWorlds() {
           </span>
           <span className="col fill gap-4">
             <span className="start-title">{t("导入", "Import")}</span>
-            <span className="start-text">{t("导入整合包或其他启动器的游戏", "Modpacks or games from other launchers")}</span>
           </span>
           <Icon name="chevronRight" className="faint" />
         </button>
@@ -808,23 +806,20 @@ function Welcome({ hasInstances }: { hasInstances: boolean }) {
   const steps = [
     {
       title: t("登录微软账号", "Sign in with Microsoft"),
-      text: t("需验证已拥有 Minecraft Java 版的微软账号", "Requires a Microsoft account that owns Minecraft: Java Edition"),
       done: account?.ownership === true,
       action: <FirstSignIn onMore={() => s.setPage("accounts")} />,
     },
     {
-      title: t("创建世界", "Create a world"),
-      text: null,
+      title: t("创建世界", "Create world"),
       done: hasInstances,
       action: (
         <Button size="sm" variant="primary" icon="plus" onClick={s.openCreate}>
-          {t("选择版本", "Choose version")}
+          {t("选择版本", "Select version")}
         </Button>
       ),
     },
     {
       title: t("开始游戏", "Play"),
-      text: t("首次启动自动下载游戏与 Java", "Downloads game files and Java automatically"),
       done: false,
       action: null,
     },
@@ -841,8 +836,7 @@ function Welcome({ hasInstances }: { hasInstances: boolean }) {
         <div className="row gap-16">
           <BrandMark size={52} />
           <div className="col gap-6">
-            <h1 className="stage-title">{t("三步开始游戏", "Three steps to play")}</h1>
-            <span className="stage-meta">{t("每个世界的版本、存档和模组互相独立", "Each world keeps its own version, saves, and mods")}</span>
+            <h1 className="stage-title">{t("开始使用", "Get started")}</h1>
           </div>
         </div>
         <motion.div className="steps" variants={stagger} initial="initial" animate="animate">
@@ -850,7 +844,6 @@ function Welcome({ hasInstances }: { hasInstances: boolean }) {
             <motion.div key={step.title} className={`step${step.done ? " done" : ""}`} variants={item}>
               <div className="step-index mono">{step.done ? <Icon name="check" /> : i + 1}</div>
               <div className="step-title">{step.title}</div>
-              {step.text && <div className="step-text">{step.text}</div>}
               {!step.done && step.action}
             </motion.div>
           ))}

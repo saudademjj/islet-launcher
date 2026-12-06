@@ -99,7 +99,7 @@ export function ConfigDialog({ id, initial }: { id: string; initial?: string }) 
     try {
       await call("write_config", { id, path: targetPath, text: targetText });
       if (mounted.current && pathRef.current === targetPath) setSaved(targetText);
-      s.toast(t("已保存（已自动备份原文件）", "Saved (previous file backed up)"), "success");
+      s.toast(t("已保存", "Saved"), "success");
     } catch (e) {
       s.toast(toError(e).message, "error");
     } finally {
@@ -136,7 +136,7 @@ export function ConfigDialog({ id, initial }: { id: string; initial?: string }) 
           <div className="config-list" role="listbox" aria-label={t("配置文件", "Config files")}>
             {files == null ? null : shown.length === 0 ? (
               <div className="faint" style={{ fontSize: "var(--text-sm)", padding: 8 }}>
-                {files.length === 0 ? t("暂无配置文件，启动一次游戏后生成。", "No config files yet; generated on first launch.") : t("没有匹配的文件。", "No matching files.")}
+                {files.length === 0 ? t("暂无配置文件", "No config files") : t("无匹配文件", "No matching files")}
               </div>
             ) : (
               shown.map((f) => (
@@ -153,7 +153,7 @@ export function ConfigDialog({ id, initial }: { id: string; initial?: string }) 
         <div className="config-editor">
           {pending != null && (
             <div className="row config-pending">
-              <span style={{ flex: 1 }}>{t("这个文件改了还没保存。", "This file has unsaved changes.")}</span>
+              <span style={{ flex: 1 }}>{t("有未保存的更改", "Unsaved changes")}</span>
               <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
                 {t("继续编辑", "Keep editing")}
               </Button>
@@ -162,9 +162,9 @@ export function ConfigDialog({ id, initial }: { id: string; initial?: string }) 
               </Button>
             </div>
           )}
-          {s.running && <div className="faint" style={{ fontSize: "var(--text-xs)" }}>{t("游戏运行中修改配置可能被覆盖，建议改完重启游戏。", "Edits while playing may be overwritten; restart the game after saving.")}</div>}
+          {s.running && <div className="faint" style={{ fontSize: "var(--text-xs)" }}>{t("游戏运行中，保存后需重启生效。", "Game is running. Restart to apply changes.")}</div>}
           {path == null ? (
-            <div className="faint config-empty">{t("从左边选一个文件。", "Pick a file on the left.")}</div>
+            <div className="faint config-empty">{t("请选择配置文件", "Select a config file")}</div>
           ) : error ? (
             <div className="faint config-empty">{error}</div>
           ) : text == null ? (

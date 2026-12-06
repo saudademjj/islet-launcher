@@ -92,7 +92,7 @@ export function InstancesPage() {
           {s.instances.length === 0 ? (
             <Empty
               art={<BrandMark size={56} />}
-              title={t("还没有世界", "No worlds yet")}
+              title={t("暂无世界", "No worlds")}
               actions={
                 <>
                   <ImportPackButton />
@@ -101,9 +101,7 @@ export function InstancesPage() {
                   </Button>
                 </>
               }
-            >
-              {t("每个世界都有独立的版本、存档和模组。", "Each world keeps its own version, saves, and mods.")}
-            </Empty>
+            />
           ) : (
             <>
               {(s.instances.length > 1 || starred > 0 || groups.length > 0) && (
@@ -197,7 +195,7 @@ export function InstancesPage() {
                   </motion.button>
                 )}
               </motion.div>
-              {shown.length === 0 && <div className="faint" style={{ padding: "24px 4px" }}>{t("没有符合条件的世界", "No worlds match")}</div>}
+              {shown.length === 0 && <div className="faint" style={{ padding: "24px 4px" }}>{t("无匹配世界", "No matching worlds")}</div>}
               <PlayStats instances={s.instances} />
             </>
           )}

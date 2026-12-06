@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { call, toError } from "../api/backend";
 import type { GameOptions, Instance } from "../api/types";
-import { Button, Notice, Segmented, Slider, Switch } from "../components/ui";
+import { Button, Segmented, Slider, Switch } from "../components/ui";
 import { useFormGuard } from "../lib/formGuard";
 import { usePick } from "../store";
 import { t } from "../lib/i18n";
@@ -104,7 +104,7 @@ export function OptionsTab({ instance, busy }: { instance: Instance; busy: boole
       const next = await call<GameOptions>("write_game_options", { id: instance.id, options: form });
       setSaved(next);
       setForm(toForm(next, s.autoChinese));
-      s.toast(t("游戏选项已保存，下次启动生效", "Game options saved; they apply from the next launch"), "success");
+      s.toast(t("游戏选项已保存", "Game options saved"), "success");
       return true;
     } catch (error) {
       s.toast(toError(error).message, "error");
@@ -131,17 +131,12 @@ export function OptionsTab({ instance, busy }: { instance: Instance; busy: boole
   return (
     <>
       <div className="manage-scroll">
-        {!saved.exists && (
-          <Notice icon="info" title={t("这个世界还没有启动过", "This world hasn't been started yet")}>
-            {t("保存后首次启动即应用这些设置", "Save to apply these settings on first launch")}{s.autoChinese ? t("，未保存时默认简体中文", "; defaults to Simplified Chinese if unsaved") : ""}{t("。", ".")}
-          </Notice>
-        )}
         <div className="opt-group">
           <div className="opt-group-title">{t("语言与界面", "Language & interface")}</div>
           <Row label={t("游戏语言", "Game language")}>
             <Segmented value={form.lang} options={languages} disabled={busy} onChange={(lang) => set({ lang })} />
           </Row>
-          <Row label={t("界面缩放", "GUI scale")} hint={t("自动：按窗口大小选择", "Auto: picked by window size")}>
+          <Row label={t("界面缩放", "GUI scale")}>
             <Segmented
               value={String(form.guiScale)}
               disabled={busy}
@@ -159,22 +154,22 @@ export function OptionsTab({ instance, busy }: { instance: Instance; busy: boole
 
         <div className="opt-group">
           <div className="opt-group-title">{t("画面", "Video")}</div>
-          <Row label={t("渲染距离", "Render distance")} hint={t("越远越吃性能，低配建议 8 以内", "Higher values use more resources; 8 or less for modest PCs")} value={t(`${form.renderDistance} 区块`, `${form.renderDistance} chunks`)}>
+          <Row label={t("渲染距离", "Render distance")} value={t(`${form.renderDistance} 区块`, `${form.renderDistance} chunks`)}>
             <div className="row gap-16" style={{ width: "100%" }}>
               <Slider label={t("渲染距离", "Render distance")} min={2} max={32} value={form.renderDistance} disabled={busy} onChange={(renderDistance) => set({ renderDistance })} />
               <ChunkView distance={form.renderDistance} />
             </div>
           </Row>
-          <Row label={t("视场角", "Field of view")} hint={t("70 是默认值", "70 is the default")} value={`${form.fov}° · ${fovName(form.fov)}`}>
+          <Row label={t("视场角", "Field of view")} value={`${form.fov}° · ${fovName(form.fov)}`}>
             <Slider label={t("视场角", "Field of view")} min={30} max={110} value={form.fov} disabled={busy} onChange={(fov) => set({ fov })} />
           </Row>
           <Row label={t("最大帧率", "Max frame rate")} value={form.maxFps >= 260 ? t("无限制", "Unlimited") : t(`${form.maxFps} 帧`, `${form.maxFps} fps`)}>
             <Slider label={t("最大帧率", "Max frame rate")} min={10} max={260} step={10} value={form.maxFps} disabled={busy} onChange={(maxFps) => set({ maxFps })} />
           </Row>
-          <Row label={t("全屏", "Fullscreen")} hint={t("也可以在游戏里按 F11 切换", "You can also press F11 in game")}>
+          <Row label={t("全屏", "Fullscreen")}>
             <Switch label={t("全屏", "Fullscreen")} checked={form.fullscreen} onChange={(fullscreen) => !busy && set({ fullscreen })} />
           </Row>
-          <Row label={t("垂直同步", "VSync")} hint={t("消除画面撕裂，帧率与屏幕刷新率同步", "Prevents tearing by matching your screen's refresh rate")}>
+          <Row label={t("垂直同步", "VSync")}>
             <Switch label={t("垂直同步", "VSync")} checked={form.vsync} onChange={(vsync) => !busy && set({ vsync })} />
           </Row>
         </div>
@@ -187,9 +182,7 @@ export function OptionsTab({ instance, busy }: { instance: Instance; busy: boole
         </div>
       </div>
       <div className="modal-footer">
-        <span className="muted" style={{ fontSize: "var(--text-xs)", marginRight: "auto" }}>
-          {t("保存后下次启动游戏生效", "Applies on next launch")}
-        </span>
+        <div className="spacer" />
         <Button variant="ghost" disabled={busy || same(form, base)} onClick={() => setForm(base)}>
           {t("还原", "Revert")}
         </Button>

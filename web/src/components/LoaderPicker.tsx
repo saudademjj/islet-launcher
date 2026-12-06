@@ -35,7 +35,6 @@ export function LoaderPicker({
   minecraft,
   onLoader,
   onVersion,
-  hint,
   disabled,
 }: {
   loader: string;
@@ -43,7 +42,6 @@ export function LoaderPicker({
   minecraft: string | null;
   onLoader: (loader: string) => void;
   onVersion: (version: string | null) => void;
-  hint?: string;
   disabled?: boolean;
 }) {
   const s = usePick((s) => ({ state: s.loader, refresh: s.refreshLoaderVersions }));
@@ -73,7 +71,6 @@ export function LoaderPicker({
           </Button>
         )}
       </div>
-      <span className="field-hint">{loader === "vanilla" ? t("官方原版，不加载模组", "Official vanilla, no mods") : hint ?? t("选择模组加载器，可按需锁定版本", "Pick a mod loader and optional version")}</span>
       {loader !== "vanilla" && (
         <div className="col gap-6">
           <div className="row">
@@ -86,21 +83,18 @@ export function LoaderPicker({
           </div>
           <div className="picker" style={{ maxHeight: 168 }}>
             {s.state.loading ? (
-              <div className="picker-row faint">{t("正在获取兼容版本…", "Loading compatible versions…")}</div>
+              <div className="picker-row faint">{t("正在加载版本…", "Loading versions…")}</div>
             ) : s.state.error ? (
               <div className="picker-row">
-                <Status tone="danger">{t("获取加载器版本失败", "Couldn't load loader versions")}</Status>
+                <Status tone="danger">{t("无法加载版本列表", "Cannot load loader versions")}</Status>
                 <span className="faint truncate">{s.state.error}</span>
               </div>
             ) : s.state.versions.length === 0 ? (
-              <div className="picker-row faint">{minecraft ? t("当前版本暂无可用加载器", "No loader available for this version") : t("先选择 Minecraft 版本", "Choose a Minecraft version first")}</div>
+              <div className="picker-row faint">{minecraft ? t("暂无可用版本", "No loader version available") : t("请先选择游戏版本", "Select a game version first")}</div>
             ) : (
               <>
                 <button type="button" className="picker-row" aria-selected={version == null} disabled={disabled} onClick={() => onVersion(null)}>
-                  <span style={{ flex: 1 }}>{t("自动选择推荐版本", "Recommended (automatic)")}</span>
-                  <span className="faint" style={{ fontSize: "var(--text-xs)" }}>
-                    {t("安装后锁定", "Pinned after install")}
-                  </span>
+                  <span style={{ flex: 1 }}>{t("自动", "Auto")}</span>
                 </button>
                 {s.state.versions.map((v) => (
                   <button key={v.version} type="button" className="picker-row" aria-selected={version === v.version} disabled={disabled} onClick={() => onVersion(v.version)}>

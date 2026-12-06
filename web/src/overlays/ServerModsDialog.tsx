@@ -26,7 +26,7 @@ export function ServerModsDialog({ id, address, check }: { id: string; address: 
   const shown = check.missing.slice(0, 12);
   return (
     <Modal
-      title={t("服务器的模组和你的不一样", "The server runs different mods")}
+      title={t("服务器模组不匹配", "Server mods do not match")}
       subtitle={check.server || address}
       onClose={s.closeModal}
       footer={
@@ -46,8 +46,8 @@ export function ServerModsDialog({ id, address, check }: { id: string; address: 
       <div className="col gap-16">
         <span className="field-hint">
           {t(
-            `你缺少服务器的 ${check.missing.length} 个模组${check.outdated.length ? `，另有 ${check.outdated.length} 个版本过旧` : ""}。`,
-            `You're missing ${check.missing.length} server mod(s)${check.outdated.length ? `, with ${check.outdated.length} outdated` : ""}.`,
+            `缺少 ${check.missing.length} 个模组${check.outdated.length ? `，${check.outdated.length} 个版本过旧` : ""}`,
+            `Missing ${check.missing.length} mod(s)${check.outdated.length ? `, ${check.outdated.length} outdated` : ""}`,
           )}
         </span>
         <div className="list" style={{ maxHeight: 240, overflowY: "auto" }}>
@@ -61,14 +61,9 @@ export function ServerModsDialog({ id, address, check }: { id: string; address: 
           ))}
           {check.missing.length > shown.length && <div className="list-row field-hint">{t(`还有 ${check.missing.length - shown.length} 个…`, `${check.missing.length - shown.length} more…`)}</div>}
         </div>
-        {check.outdated.length > 0 && (
-          <span className="field-hint">
-            {t(`补齐时，旧版本（${check.outdated.join("、")}）会移入回收站。`, `Getting them moves the old versions (${check.outdated.join(", ")}) to the recycle bin.`)}
-          </span>
-        )}
         {!check.fixable && (
-          <Notice tone="warn" title={t("有的模组没法自动下载", "Some mods can't be downloaded")}>
-            {t("请向服主获取最新整合包，在「管理 → 工具」中更新。", "Ask the host for the latest modpack and update it under Manage → Tools.")}
+          <Notice tone="warn" title={t("部分模组无法自动下载", "Cannot download all mods automatically")}>
+            {t("请使用最新整合包更新。", "Update with the latest modpack.")}
           </Notice>
         )}
       </div>

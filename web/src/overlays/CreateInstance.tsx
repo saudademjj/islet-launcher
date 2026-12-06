@@ -12,13 +12,8 @@ import { t } from "../lib/i18n";
 
 const newSeed = () => `new:${Math.random().toString(36).slice(2, 10)}`;
 
-/** Versions most modpacks and mods target, with why a player might pick them. */
-const POPULAR: [string, string][] = [
-  ["1.21.1", t("新版模组最多", "Most new mods")],
-  ["1.20.1", t("整合包最多", "Most modpacks")],
-  ["1.16.5", t("老牌整合包", "Classic modpacks")],
-  ["1.12.2", t("经典模组版本", "Classic mod version")],
-];
+/** Versions most modpacks and mods target. */
+const POPULAR = ["1.21.1", "1.20.1", "1.16.5", "1.12.2"];
 
 type Filter = "release" | "snapshot" | "all";
 
@@ -65,10 +60,10 @@ export function CreateInstance() {
   const quick = useMemo(() => {
     const byId = new Map(s.versions.map((v) => [v.id, v]));
     const latest = s.latest?.release ? byId.get(s.latest.release) : undefined;
-    const picks: { version: VersionSummary; note: string }[] = latest ? [{ version: latest, note: t("最新正式版", "Latest release") }] : [];
-    for (const [id, note] of POPULAR) {
+    const picks: VersionSummary[] = latest ? [latest] : [];
+    for (const id of POPULAR) {
       const version = byId.get(id);
-      if (version && version.id !== latest?.id) picks.push({ version, note });
+      if (version && version.id !== latest?.id) picks.push(version);
     }
     return picks.slice(0, 4);
   }, [s.versions, s.latest]);
@@ -96,7 +91,7 @@ export function CreateInstance() {
       const id = useStore.getState().settings.activeInstanceId;
       if (id) useBiomeChoices.getState().choose(id, biome.id);
       useStore.setState({ modal: null, page: "home" });
-      useStore.getState().toast(t(`已创建「${name.trim() || selected.id}」，首次开始游戏时安装`, `Created "${name.trim() || selected.id}"; it installs the first time you play`), "success");
+      useStore.getState().toast(t(`已创建「${name.trim() || selected.id}」`, `Created "${name.trim() || selected.id}"`), "success");
     }
   };
 
@@ -142,15 +137,12 @@ export function CreateInstance() {
       }
       footer={
         <>
-          <span className="faint create-note">
-            {s.fromCache && t("版本列表来自本地缓存 · ", "Cached version list · ")}
-            {t("封面仅用于启动器展示", "Cover is only used inside the launcher")}
-          </span>
+          {s.fromCache && <span className="faint create-note">{t("来自本地缓存", "Cached list")}</span>}
           <Button variant="ghost" onClick={s.closeModal}>
             {t("取消", "Cancel")}
           </Button>
           <Button variant="primary" icon="plus" disabled={!selected || !loaderValid} busy={creating} onClick={() => void create()}>
-            {t("创建世界", "Create a world")}
+            {t("创建世界", "Create world")}
           </Button>
         </>
       }
@@ -165,7 +157,7 @@ export function CreateInstance() {
         {quick.length > 0 && (
           <Field label={t("常用版本", "Popular versions")}>
             <div className="quick-versions">
-              {quick.map(({ version, note }) => (
+              {quick.map((version) => (
                 <button
                   key={version.id}
                   type="button"
@@ -178,9 +170,6 @@ export function CreateInstance() {
                   }}
                 >
                   <span className="mono quick-id">{version.id}</span>
-                  <span className="quick-note">
-                    {updateName(version.id) ? `${updateName(version.id)} · ${note}` : note}
-                  </span>
                 </button>
               ))}
             </div>
@@ -211,7 +200,7 @@ export function CreateInstance() {
             </div>
           ) : !s.loaded ? (
             <div className="list-placeholder">
-              {t("版本列表加载失败，请检查网络后重试", "Couldn't load versions; check the network and try again")}
+              {t("无法加载版本列表", "Cannot load versions")}
               <Button size="sm" onClick={() => s.loadVersions(true)}>
                 {t("重新加载", "Reload")}
               </Button>

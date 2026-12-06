@@ -46,7 +46,7 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
     if (!draft) return;
     const name = draft.name.trim();
     const address = draft.address.trim();
-    if (!address || /\s/.test(address)) return s.toast(t("请填写服务器地址，例如 mc.example.com 或 1.2.3.4:25565", "Enter a server address, like mc.example.com or 1.2.3.4:25565"), "error");
+    if (!address || /\s/.test(address)) return s.toast(t("请输入有效的服务器地址", "Enter a valid server address"), "error");
     const target = draft.index == null ? null : list?.find((server) => server.index === draft.index);
     const ok =
       draft.index == null
@@ -67,16 +67,13 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
   return (
     <div className="manage-scroll">
       <div className="pane-head">
-        <div className="col gap-4">
-          <div className="section-label">
-            {t("多人游戏", "Multiplayer")}
-            {list && list.length > 0 && (
-              <span className="mono faint">
-                {list.length}{t(" 个服务器", " servers")}{reachable > 0 && t(` · ${formatCount(online)} 人在线`, ` · ${formatCount(online)} online`)}
-              </span>
-            )}
-          </div>
-          <span className="pane-hint">{t("与游戏内多人列表同步，点「加入」直接进服。", "Synced with in-game Multiplayer; click Join to connect directly.")}</span>
+        <div className="section-label">
+          {t("多人游戏", "Multiplayer")}
+          {list && list.length > 0 && (
+            <span className="mono faint">
+              {list.length}{t(" 个服务器", " servers")}{reachable > 0 && t(` · ${formatCount(online)} 人在线`, ` · ${formatCount(online)} online`)}
+            </span>
+          )}
         </div>
         <div className="spacer" />
         {list && list.length > 0 && (
@@ -109,7 +106,7 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
                 <Icon name="signal" size={48} />
               </span>
             }
-            title={t("还没有服务器", "No servers yet")}
+            title={t("暂无服务器", "No servers")}
             actions={
               <Button variant="primary" icon="plus" disabled={busy} onClick={() => setDraft({ index: null, name: "", address: "" })}>
                 {t("添加服务器", "Add server")}

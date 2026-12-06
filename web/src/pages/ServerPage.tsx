@@ -15,24 +15,10 @@ import { usePick, useStore } from "../store";
 import { LeaveQuestion } from "./SettingsPage";
 
 /** The kinds of server, grouped the way people ask for them. */
-const KINDS: { group: string; items: { value: string; note: string }[] }[] = [
-  { group: t("原版", "Vanilla"), items: [{ value: "vanilla", note: t("官方服务端，不加模组", "The official server, no mods") }] },
-  {
-    group: t("模组服", "Modded"),
-    items: [
-      { value: "fabric", note: t("轻量，新版本跟得快", "Light, quick to update") },
-      { value: "quilt", note: t("兼容 Fabric 模组", "Runs Fabric mods too") },
-      { value: "forge", note: t("老牌大型模组", "The classic big mods") },
-      { value: "neoforge", note: t("新版 Forge 模组", "Forge mods, newer versions") },
-    ],
-  },
-  {
-    group: t("插件服", "Plugins"),
-    items: [
-      { value: "paper", note: t("性能好，插件最多", "Fast, the most plugins") },
-      { value: "purpur", note: t("Paper 加更多可调玩法", "Paper with more to tweak") },
-    ],
-  },
+const KINDS: { group: string; items: string[] }[] = [
+  { group: t("原版", "Vanilla"), items: ["vanilla"] },
+  { group: t("模组服", "Modded"), items: ["fabric", "quilt", "forge", "neoforge"] },
+  { group: t("插件服", "Plugins"), items: ["paper", "purpur"] },
 ];
 
 const isPlugin = (loader: string) => loader === "paper" || loader === "purpur";
@@ -76,9 +62,8 @@ function KindPicker({ value, onChange }: { value: string; onChange: (loader: str
           <span className="field-label">{group.group}</span>
           <div className="server-kind-row">
             {group.items.map((kind) => (
-              <button key={kind.value} type="button" className="quick-version" aria-pressed={value === kind.value} onClick={() => onChange(kind.value)}>
-                <span className="quick-id">{loaderLabel(kind.value)}</span>
-                <span className="quick-note">{kind.note}</span>
+              <button key={kind} type="button" className="quick-version" aria-pressed={value === kind} onClick={() => onChange(kind)}>
+                <span className="quick-id">{loaderLabel(kind)}</span>
               </button>
             ))}
           </div>
@@ -94,8 +79,8 @@ function VersionPicker({ loader, value, onChange }: { loader: string; value: str
   // The chosen version stays in view even when it is far down the list.
   const shown = all ? versions : versions.slice(0, 12);
   const list = value && versions.includes(value) && !shown.includes(value) ? [...shown, value] : shown;
-  if (loading) return <span className="field-hint"><span className="spinner" />{t(" 正在获取版本列表…", " Loading versions…")}</span>;
-  if (versions.length === 0) return <span className="field-hint bad">{t("版本列表加载失败，请检查网络后重试", "Couldn't load versions; check the network and try again")}</span>;
+  if (loading) return <span className="field-hint"><span className="spinner" />{t(" 正在加载版本…", " Loading versions…")}</span>;
+  if (versions.length === 0) return <span className="field-hint bad">{t("无法加载版本列表", "Cannot load versions")}</span>;
   return (
     <div className="col gap-8">
       <div className="server-versions">
@@ -105,7 +90,7 @@ function VersionPicker({ loader, value, onChange }: { loader: string; value: str
           </button>
         ))}
       </div>
-      {!value || versions.includes(value) ? null : <span className="field-hint bad">{t(`${loaderLabel(loader)} 没有 ${value} 的服务端，换一个版本`, `${loaderLabel(loader)} has no server for ${value}; pick another`)}</span>}
+      {!value || !loader || versions.includes(value) ? null : <span className="field-hint bad">{t(`${loaderLabel(loader)} 不支持 ${value}`, `${loaderLabel(loader)} does not support ${value}`)}</span>}
       {versions.length > 12 && (
         <Button size="sm" variant="ghost" onClick={() => setAll(!all)}>
           {all ? t("收起", "Fewer") : t(`全部 ${versions.length} 个版本`, `All ${versions.length} versions`)}
@@ -120,12 +105,12 @@ export function ServerPage() {
   const [creating, setCreating] = useState(false);
   const current = s.projects.find((p) => p.id === s.selected) ?? s.projects[0] ?? null;
   const select = (id: string) => {
-    if (useStore.getState().pageGuard) return useStore.getState().toast(t("先保存或还原这台服务器的更改", "Save or revert this server's changes first"), "info");
+    if (useStore.getState().pageGuard) return useStore.getState().toast(t("请先保存或还原更改", "Save or revert changes first"), "info");
     setCreating(false);
     useStore.setState({ serverProject: id });
   };
   const create = () => {
-    if (useStore.getState().pageGuard) return useStore.getState().toast(t("先保存或还原这台服务器的更改", "Save or revert this server's changes first"), "info");
+    if (useStore.getState().pageGuard) return useStore.getState().toast(t("请先保存或还原更改", "Save or revert changes first"), "info");
     setCreating(true);
   };
   const showCreate = creating || s.projects.length === 0;
@@ -187,28 +172,15 @@ export function ServerPage() {
 
 function CreateServer({ first, onCancel, onCreated }: { first: boolean; onCancel: () => void; onCreated: (id: string) => void }) {
   const [name, setName] = useState(t("我的服务器", "My server"));
-  const [loader, setLoader] = useState("paper");
+  const [loader, setLoader] = useState("");
   const [version, setVersion] = useState("");
   const { versions } = useServerVersions(loader);
   const [busy, setBusy] = useState(false);
-  // The newest version of the chosen kind, until one is picked.
-  useEffect(() => {
-    if (versions.length && !versions.includes(version)) setVersion(versions[0]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [versions]);
-  const ok = name.trim().length > 0 && versions.includes(version);
+  const ok = name.trim().length > 0 && loader.length > 0 && version.length > 0 && versions.includes(version);
   return (
     <section className="card">
-      <CardHeader icon="rack" title={first ? t("开一台自己的服务器", "Run your own server") : t("新建服务器", "New server")} />
+      <CardHeader icon="rack" title={t("新建服务器", "New server")} />
       <div className="card-body col gap-20">
-        {first && (
-          <span className="field-hint">
-            {t(
-              "内存与视距会按服务器配置自动优化。",
-              "Memory and view distance are tuned automatically for the server.",
-            )}
-          </span>
-        )}
         <Field label={t("名称", "Name")}>
           <Input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} />
         </Field>
@@ -298,7 +270,7 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
   const save = async () => {
     if (saving) return false;
     if (!valid) {
-      useStore.getState().toast(t("有设置没填对，先改一下", "Some settings aren't right yet"), "error");
+      useStore.getState().toast(t("请修正无效设置", "Fix invalid settings"), "error");
       return false;
     }
     const next: ServerProject = {
@@ -390,16 +362,11 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
                 {mods.length > 24 && <span className="field-hint">{t(`还有 ${mods.length - 24} 个`, `${mods.length - 24} more`)}</span>}
               </div>
             ) : (
-              <span className="field-hint">
-                {plugins
-                  ? t("还没有插件，可在管理窗口拖入 .jar 文件", "No plugins yet; drag .jar files into Manage")
-                  : t("还没有模组，下载页会自动筛选服务端模组", "No mods yet; downloads only show server-compatible mods")}
-              </span>
+              <span className="field-hint">{plugins ? t("暂无插件", "No plugins") : t("暂无模组", "No mods")}</span>
             )}
           </div>
         </section>
       )}
-      {project.loader === "vanilla" && <span className="field-hint">{t("原版不支持模组和插件，需要插件请换用 Paper。", "Vanilla doesn't support mods or plugins; switch to Paper for plugins.")}</span>}
 
       <section className="card form-sections">
         <CardHeader icon="sliders" title={t("服务器设置", "Server settings")} />
@@ -407,19 +374,19 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
           <Field label={t("名称", "Name")} tone={form.name.trim() ? undefined : "bad"}>
             <Input value={form.name} maxLength={64} invalid={!form.name.trim()} onChange={(e) => set("name", e.target.value)} />
           </Field>
-          <Field label={t("服务器简介", "Server description")} hint={t("不填就用名称", "The name when left empty")}>
+          <Field label={t("服务器简介", "Server description")}>
             <Input value={form.motd} maxLength={120} placeholder={form.name} onChange={(e) => set("motd", e.target.value.replace(/[\r\n]/g, ""))} />
           </Field>
         </FormSection>
         <FormSection title={t("服务端", "Server")}>
-          <Field label={t("服务端类型", "Kind of server")} tone={kindChanged ? "bad" : undefined} hint={kindChanged ? t(`更换类型后，已添加的${what}可能不兼容`, `Existing ${what.toLowerCase()} may be incompatible after switching`) : undefined}>
+          <Field label={t("服务端类型", "Server type")} tone={kindChanged ? "bad" : undefined} hint={kindChanged ? t(`已添加的${what}可能不兼容`, `Existing ${what.toLowerCase()} may be incompatible`) : undefined}>
             <KindPicker value={form.loader} onChange={(loader) => set("loader", loader)} />
           </Field>
           <Field label={t("游戏版本", "Game version")}>
             <VersionPicker loader={form.loader} value={form.versionId} onChange={(version) => set("versionId", version)} />
           </Field>
         </FormSection>
-        <FormSection title={t("玩法", "Gameplay")} text={t("种子只在第一次生成世界时用到", "The seed only counts when the world is first made")}>
+        <FormSection title={t("玩法", "Gameplay")}>
           <Field label={t("难度", "Difficulty")}>
             <Segmented
               value={String(form.difficulty)}
@@ -444,7 +411,7 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
               onChange={(v) => set("gamemode", Number(v))}
             />
           </Field>
-          <Field label={t("种子（可不填）", "Seed (optional)")}>
+          <Field label={t("种子", "Seed")}>
             <Input mono value={form.seed} maxLength={64} style={{ width: 240 }} onChange={(e) => set("seed", e.target.value)} />
           </Field>
           <div className="setting-row">
@@ -457,19 +424,16 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
             <Field label={t("最多玩家", "Max players")} tone={maxPlayers >= 1 && maxPlayers <= 1000 ? undefined : "bad"}>
               <Input mono inputMode="numeric" value={form.maxPlayers} style={{ width: 100 }} invalid={!(maxPlayers >= 1 && maxPlayers <= 1000)} onChange={(e) => set("maxPlayers", e.target.value.replace(/\D/g, "").slice(0, 4))} />
             </Field>
-            <Field label={t("端口", "Port")} tone={port > 0 && port < 65536 ? undefined : "bad"} hint={t("默认 25565，需在防火墙放行", "Default 25565; open in firewall")}>
+            <Field label={t("端口", "Port")} tone={port > 0 && port < 65536 ? undefined : "bad"}>
               <Input mono inputMode="numeric" value={form.port} style={{ width: 110 }} invalid={!(port > 0 && port < 65536)} onChange={(e) => set("port", e.target.value.replace(/\D/g, "").slice(0, 5))} />
             </Field>
           </div>
           <div className="setting-row">
-            <div className="col">
-              <span className="setting-name">{t("白名单", "Whitelist")}</span>
-              <span className="field-hint">{t("开服后在控制台输入 whitelist add 玩家名", "Run whitelist add <name> in the console")}</span>
-            </div>
+            <span className="setting-name">{t("白名单", "Whitelist")}</span>
             <Switch label={t("白名单", "Whitelist")} checked={form.whitelist} onChange={(v) => set("whitelist", v)} />
           </div>
         </FormSection>
-        <FormSection title={t("性能", "Performance")} text={t("启动时按机器配置自动优化", "Auto-tuned to the server on start")}>
+        <FormSection title={t("性能", "Performance")}>
           <MemoryField value={form.memory} onChange={(memory) => set("memory", memory)} />
         </FormSection>
       </section>

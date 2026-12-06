@@ -213,11 +213,11 @@ export function SettingsPage() {
   };
   /** Saves every field on the page; false when something is invalid or the save failed. */
   const save = async (): Promise<boolean> => {
-    if (!form.memoryAuto && !memoryOk) return fail(t("内存需要是 512–32768 之间的整数（MB）", "Memory must be a whole number from 512 to 32768 (MB)"));
-    if (!concurrencyOk) return fail(t("同时下载数需要在 1–64 之间", "Parallel downloads must be between 1 and 64"));
-    if (!clientOk) return fail(t("Client ID 格式不正确", "Invalid Client ID format"));
-    if (!discordOk) return fail(t("Discord 应用 ID 格式不正确，应为 17–22 位数字", "Discord application ID must be 17 to 22 digits"));
-    if (!proxyOk) return fail(t("代理地址应类似 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891", "The proxy should look like http://127.0.0.1:7890 or socks5://127.0.0.1:7891"));
+    if (!form.memoryAuto && !memoryOk) return fail(t("请输入 512–32768 之间的整数（MB）", "Enter a whole number from 512 to 32768 (MB)"));
+    if (!concurrencyOk) return fail(t("请输入 1–64 之间的整数", "Enter a whole number from 1 to 64"));
+    if (!clientOk) return fail(t("Client ID 格式无效", "Invalid Client ID format"));
+    if (!discordOk) return fail(t("请输入 17–22 位数字", "Enter 17 to 22 digits"));
+    if (!proxyOk) return fail(t("代理地址格式无效", "Invalid proxy address format"));
     const problem = launchProblem(form.launch);
     if (problem) return fail(problem);
     const next: Settings = {
@@ -349,13 +349,7 @@ export function SettingsPage() {
           <Section id="game" icon="cpu" title={t("游戏", "Game")}>
             <Field
               label={t("默认游戏内存", "Default game memory")}
-              hint={
-                form.memoryAuto
-                  ? t("按电脑内存和模组数量自动分配", "Sized automatically from your memory and mods")
-                  : memoryOk
-                    ? t("建议不超过电脑内存的一半", "Keep under half of your computer's memory")
-                    : t("需要是 512–32768 之间的整数（MB）", "Must be a whole number from 512 to 32768 (MB)")
-              }
+              hint={!form.memoryAuto && !memoryOk ? t("请输入 512–32768 之间的整数（MB）", "Enter a whole number from 512 to 32768 (MB)") : undefined}
               tone={form.memoryAuto || memoryOk ? undefined : "bad"}
             >
               <div className="col gap-12">
@@ -372,8 +366,8 @@ export function SettingsPage() {
                 {form.memoryAuto ? (
                   <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
                     {s.systemMemory
-                      ? t(`推荐 ${formatGb(s.systemMemory.recommendedMb)} GB · 本机 ${formatGb(s.systemMemory.totalMb)} GB 内存`, `Recommended ${formatGb(s.systemMemory.recommendedMb)} GB · ${formatGb(s.systemMemory.totalMb)} GB installed`)
-                      : t("正在读取本机内存…", "Reading memory…")}
+                      ? t(`推荐 ${formatGb(s.systemMemory.recommendedMb)} GB · 本机 ${formatGb(s.systemMemory.totalMb)} GB`, `Recommended ${formatGb(s.systemMemory.recommendedMb)} GB · ${formatGb(s.systemMemory.totalMb)} GB`)
+                      : t("正在读取…", "Loading…")}
                   </span>
                 ) : (
                   <div className="row">
@@ -386,81 +380,54 @@ export function SettingsPage() {
               </div>
             </Field>
             <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("新世界使用启动器的语言", "New worlds use the launcher's language")}</span>
-                <span className="field-hint">{t("首次启动时自动设为启动器语言", "Matches the launcher language on first start")}</span>
-              </div>
+              <span className="setting-name">{t("新世界使用启动器语言", "Use launcher language for new worlds")}</span>
               <Switch
-                label={t("新世界使用启动器的语言", "New worlds use the launcher's language")}
+                label={t("新世界使用启动器语言", "Use launcher language for new worlds")}
                 checked={s.settings.autoChinese}
-                onChange={(autoChinese) => void s.mutate("update_settings", { settings: { ...s.settings, autoChinese } }, autoChinese ? t("新世界会使用启动器的语言", "New worlds will use the launcher's language") : t("新世界不再自动设置语言", "New worlds no longer get a language set"))}
+                onChange={(autoChinese) => void s.mutate("update_settings", { settings: { ...s.settings, autoChinese } }, t("设置已保存", "Settings saved"))}
               />
             </div>
             <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("游戏退出后自动备份存档", "Back up saves after playing")}</span>
-                <span className="field-hint">
-                  {t(
-                    `退出后自动备份刚玩过的存档，保留最近 ${s.settings.autoBackupKeep} 份`,
-                    `Backs up played saves on exit, keeping the latest ${s.settings.autoBackupKeep}`,
-                  )}
-                </span>
-              </div>
+              <span className="setting-name">{t("退出后自动备份存档", "Back up saves on exit")}</span>
               {s.settings.autoBackup && (
                 <Presets
                   values={[3, 5, 10, 20]}
                   current={s.settings.autoBackupKeep}
                   label={(n) => String(n)}
-                  onPick={(autoBackupKeep) => void s.mutate("update_settings", { settings: { ...s.settings, autoBackupKeep } }, t(`每个存档保留 ${autoBackupKeep} 份自动备份`, `Keeping ${autoBackupKeep} automatic backups per save`))}
+                  onPick={(autoBackupKeep) => void s.mutate("update_settings", { settings: { ...s.settings, autoBackupKeep } }, t("设置已保存", "Settings saved"))}
                 />
               )}
               <Switch
-                label={t("游戏退出后自动备份存档", "Back up saves after playing")}
+                label={t("退出后自动备份存档", "Back up saves on exit")}
                 checked={s.settings.autoBackup}
-                onChange={(autoBackup) => void s.mutate("update_settings", { settings: { ...s.settings, autoBackup } }, autoBackup ? t("游戏退出后会自动备份玩过的存档", "Saves you play will be backed up after the game exits") : t("不再自动备份存档", "Saves are no longer backed up automatically"))}
+                onChange={(autoBackup) => void s.mutate("update_settings", { settings: { ...s.settings, autoBackup } }, t("设置已保存", "Settings saved"))}
               />
             </div>
             {s.appInfo.platform !== "macos" && (
               <div className="setting-row">
-                <div className="col">
-                  <span className="setting-name">{t("用独立显卡运行游戏", "Play on the discrete GPU")}</span>
-                  <span className="field-hint">
-                    {s.appInfo.platform === "windows"
-                      ? t("双显卡设备优先使用独立显卡，提升帧率", "Use the faster GPU on dual-GPU laptops")
-                      : t("双显卡设备自动启用独立显卡（NVIDIA 请在启动选项使用 prime-run）", "Use the discrete GPU on dual-GPU systems (NVIDIA: use prime-run)")}
-                  </span>
-                </div>
+                <span className="setting-name">{t("使用独立显卡", "Use discrete GPU")}</span>
                 <Switch
-                  label={t("用独立显卡运行游戏", "Play on the discrete GPU")}
+                  label={t("使用独立显卡", "Use discrete GPU")}
                   checked={s.settings.dedicatedGpu}
-                  onChange={(dedicatedGpu) => void s.mutate("update_settings", { settings: { ...s.settings, dedicatedGpu } }, dedicatedGpu ? t("下次开始游戏时使用独立显卡", "The discrete GPU is used from the next start") : t("不再指定显卡", "The GPU is no longer chosen"))}
+                  onChange={(dedicatedGpu) => void s.mutate("update_settings", { settings: { ...s.settings, dedicatedGpu } }, t("设置已保存", "Settings saved"))}
                 />
               </div>
             )}
             <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("游戏启动后隐藏启动器", "Hide the launcher while playing")}</span>
-                <span className="field-hint">{t("进入游戏后收起，退出后恢复", "Hides once the game opens, returns on exit")}</span>
-              </div>
+              <span className="setting-name">{t("启动后隐藏启动器", "Hide launcher on start")}</span>
               <Switch
-                label={t("游戏启动后隐藏启动器", "Hide the launcher while playing")}
+                label={t("启动后隐藏启动器", "Hide launcher on start")}
                 checked={s.settings.hideOnLaunch}
-                onChange={(hideOnLaunch) => void s.mutate("update_settings", { settings: { ...s.settings, hideOnLaunch } }, hideOnLaunch ? t("游戏启动后会隐藏启动器", "The launcher hides while playing") : t("游戏启动后启动器保持显示", "The launcher stays visible while playing"))}
+                onChange={(hideOnLaunch) => void s.mutate("update_settings", { settings: { ...s.settings, hideOnLaunch } }, t("设置已保存", "Settings saved"))}
               />
             </div>
             <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("关闭窗口后驻留托盘", "Keep running in the tray when closed")}</span>
-                <span className="field-hint">{t("仅收起窗口，游戏和下载在后台继续", "Keeps games and downloads running in the background")}</span>
-              </div>
-              <Switch label={t("关闭窗口后驻留托盘", "Keep running in the tray when closed")} checked={s.settings.closeToTray !== false}
-                onChange={(closeToTray) => void s.mutate("update_settings", { settings: { ...s.settings, closeToTray } }, closeToTray ? t("关闭窗口后会留在托盘", "Closing keeps the launcher in the tray") : t("关闭窗口时会退出；任务进行中会先询问", "Closing exits the launcher, with confirmation while work is in progress"))} />
+              <span className="setting-name">{t("关闭窗口时最小化到托盘", "Minimize to tray on close")}</span>
+              <Switch label={t("关闭窗口时最小化到托盘", "Minimize to tray on close")} checked={s.settings.closeToTray !== false}
+                onChange={(closeToTray) => void s.mutate("update_settings", { settings: { ...s.settings, closeToTray } }, t("设置已保存", "Settings saved"))} />
             </div>
             <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("系统通知", "System notifications")}</span>
-                <span className="field-hint">{t("安装、部署或导出完成后提醒", "Notify when installs, deploys, or exports finish")}</span>
-              </div>
+              <span className="setting-name">{t("系统通知", "System notifications")}</span>
               <Switch
                 label={t("系统通知", "System notifications")}
                 checked={s.settings.systemNotifications !== false}
@@ -473,9 +440,9 @@ export function SettingsPage() {
               {!javaShown && <span className="chip">{form.javaPath.trim() ? t("指定", "Custom") : t("自动", "Auto")}</span>}
             </button>
             {javaShown && (
-              <Field label="Java" hint={t("留空自动匹配，缺少时自动下载", "Auto-matched when empty; downloaded if missing")}>
+              <Field label="Java">
                 <div className="row">
-                  <Input mono placeholder={t("留空自动匹配", "Empty for automatic")} value={form.javaPath} onChange={(e) => set({ javaPath: e.target.value })} />
+                  <Input mono placeholder={t("自动", "Auto")} value={form.javaPath} onChange={(e) => set({ javaPath: e.target.value })} />
                   <Button
                     icon="folder"
                     onClick={async () => {
@@ -483,7 +450,7 @@ export function SettingsPage() {
                       if (path) set({ javaPath: path });
                     }}
                   >
-                    {t("选择文件", "Choose file")}
+                    {t("选择文件", "Select file")}
                   </Button>
                 </div>
                 <JavaPicker value={form.javaPath.trim()} onChange={(javaPath) => set({ javaPath })} />
@@ -497,13 +464,9 @@ export function SettingsPage() {
             {advLaunchShown && (
               <>
                 <Field
-                  label={t("Discord 应用 ID（留空关闭）", "Discord application ID (empty disables)")}
+                  label={t("Discord 应用 ID", "Discord application ID")}
                   tone={discordId === "" ? undefined : discordOk ? "ok" : "bad"}
-                  hint={
-                    discordOk
-                      ? t("在 Discord 展示当前游玩的世界与版本", "Show your current world and version on Discord")
-                      : t("格式不正确，应为 17–22 位数字", "Wrong format; it should be 17 to 22 digits")
-                  }
+                  hint={!discordOk ? t("请输入 17–22 位数字", "Enter 17 to 22 digits") : undefined}
                 >
                   <Input
                     mono
@@ -515,17 +478,12 @@ export function SettingsPage() {
                   />
                 </Field>
                 <LaunchOptionsFields value={form.launch} onChange={(launch) => set({ launch })} />
-                {fieldChanged(form, saved, "launch") && (
-                  <span className="field-hint">
-                    {t("对所有世界生效，可在单个世界中覆盖", "Applies to all worlds; can be overridden per world")}
-                  </span>
-                )}
               </>
             )}
           </Section>
 
           <Section id="download" icon="download" title={t("下载", "Download")}>
-            <Field label={t("下载源", "Download source")} hint={t("默认走 Mojang 官方源；中国大陆可切换镜像，失败时自动回退官方源", "Uses Mojang official servers by default; optional mirror with official fallback")}>
+            <Field label={t("下载源", "Download source")}>
               <div>
                 <Segmented
                   value={form.downloadSource}
@@ -539,15 +497,7 @@ export function SettingsPage() {
             </Field>
             <Field
               label={t("网络代理", "Network proxy")}
-              hint={
-                !proxyOk
-                  ? t("例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:7891", "For example http://127.0.0.1:7890 or socks5://127.0.0.1:7891")
-                  : form.proxyMode === "system"
-                    ? t("跟随系统代理设置", "Follow system proxy settings")
-                    : form.proxyMode === "none"
-                      ? t("不经过代理，直接连接", "Connect directly without a proxy")
-                      : t("仅用于下载、登录和搜索，不影响游戏", "Applies to downloads, sign-in, and search only")
-              }
+              hint={!proxyOk ? t("格式：http://127.0.0.1:7890 或 socks5://127.0.0.1:7891", "Format: http://127.0.0.1:7890 or socks5://127.0.0.1:7891") : undefined}
               tone={proxyOk ? undefined : "bad"}
             >
               <div className="row">
@@ -555,7 +505,7 @@ export function SettingsPage() {
                   value={form.proxyMode}
                   options={[
                     { value: "system", label: t("跟随系统", "System") },
-                    { value: "none", label: t("不用代理", "None") },
+                    { value: "none", label: t("不使用", "None") },
                     { value: "custom", label: t("自定义", "Custom") },
                   ]}
                   onChange={(proxyMode) => set({ proxyMode })}
@@ -568,10 +518,9 @@ export function SettingsPage() {
             {!builtInCurseforge && (
               <Field
                 label="CurseForge API Key"
-                hint={t("用于搜索和安装 CurseForge 内容", "Needed to browse and install CurseForge content")}
                 action={
                   <button type="button" className="link" onClick={() => void s.openUrl("https://console.curseforge.com/")}>
-                    {t("申请 API Key", "Get an API key")}
+                    {t("申请 API Key", "Get API key")}
                   </button>
                 }
               >
@@ -585,14 +534,14 @@ export function SettingsPage() {
                 />
               </Field>
             )}
-            <Field label={t("下载与游戏数据目录", "Downloads and game data folder")} hint={t("选择空文件夹迁移，原目录保留备份", "Pick an empty folder to move data; the old folder is kept as backup")}>
+            <Field label={t("数据目录", "Data folder")}>
               <div className="row wrap">
                 <div className="path-box mono selectable truncate">{s.appInfo.dataDir}</div>
                 <Button icon="folder" onClick={() => void s.open({ kind: "dataDir" })}>
                   {t("打开", "Open")}
                 </Button>
                 <Button disabled={dirty || s.fileBusy} onClick={() => void s.relocate()}>
-                  {s.fileBusy ? t("处理中…", "Working…") : dirty ? t("请先保存设置", "Save settings first") : t("选择目录并迁移", "Choose folder and move")}
+                  {s.fileBusy ? t("处理中…", "Working…") : dirty ? t("先保存设置", "Save settings first") : t("迁移目录", "Move folder")}
                 </Button>
               </div>
             </Field>
@@ -605,7 +554,7 @@ export function SettingsPage() {
               <>
                 <Field
                   label={t("同时下载数", "Parallel downloads")}
-                  hint={concurrencyOk ? t("默认 32，网络不稳定时可调低", "Default 32; lower on unstable networks") : t("需要在 1–64 之间", "Must be between 1 and 64")}
+                  hint={!concurrencyOk ? t("请输入 1–64 之间的整数", "Enter a whole number from 1 to 64") : undefined}
                   tone={concurrencyOk ? undefined : "bad"}
                 >
                   <div className="row">
@@ -618,10 +567,9 @@ export function SettingsPage() {
                 {builtInCurseforge && (
                   <Field
                     label="CurseForge API Key"
-                    hint={t("已内置可用，留空即可，也可填自己的 Key", "Built in and ready; leave blank or enter your own key")}
                     action={
                       <button type="button" className="link" onClick={() => void s.openUrl("https://console.curseforge.com/")}>
-                        {t("申请 API Key", "Get an API key")}
+                        {t("申请 API Key", "Get API key")}
                       </button>
                     }
                   >
@@ -630,7 +578,7 @@ export function SettingsPage() {
                       type="password"
                       autoComplete="off"
                       value={form.curseforgeKey}
-                      placeholder={t("已内置（留空使用默认）", "Built in (leave blank)")}
+                      placeholder={t("默认", "Default")}
                       onChange={(e) => set({ curseforgeKey: e.target.value })}
                     />
                   </Field>
@@ -662,10 +610,7 @@ export function SettingsPage() {
               ))}
             </div>
             <div className="setting-row">
-              <div className="col">
-                <span className="setting-name">{t("减少动效", "Reduce motion")}</span>
-                <span className="field-hint">{t("系统开启「减少动态效果」时也会自动减少", "Also follows the system's Reduce Motion")}</span>
-              </div>
+              <span className="setting-name">{t("减少动效", "Reduce motion")}</span>
               <Switch label={t("减少动效", "Reduce motion")} checked={s.reduceMotion} onChange={s.setReduceMotion} />
             </div>
             <button type="button" className="launch-options-toggle" aria-expanded={lookDetailsShown} onClick={() => setLookDetailsOpen(!lookDetailsShown)}>
@@ -676,68 +621,41 @@ export function SettingsPage() {
             {lookDetailsShown && (
               <>
                 <div className="setting-row">
-                  <div className="col">
-                    <span className="setting-name">{t("启动动画", "Intro animation")}</span>
-                    <span className="field-hint">{t("开启「减少动效」时不播放", "Skipped while Reduce motion is on")}</span>
-                  </div>
+                  <span className="setting-name">{t("启动动画", "Intro animation")}</span>
                   <Switch label={t("启动动画", "Intro animation")} checked={prefs.intro} onChange={prefs.setIntro} />
                 </div>
                 <div className="setting-row">
-                  <div className="col">
-                    <span className="setting-name">{t("状态栏显示技术信息", "Technical details in the status bar")}</span>
-                    <span className="field-hint">{t("在状态栏显示下载源、Java、内存和平台信息", "Show download source, Java, memory, and platform in the status bar")}</span>
-                  </div>
-                  <Switch label={t("状态栏显示技术信息", "Technical details in the status bar")} checked={prefs.devInfo} onChange={prefs.setDevInfo} />
+                  <span className="setting-name">{t("状态栏显示技术信息", "Technical details in status bar")}</span>
+                  <Switch label={t("状态栏显示技术信息", "Technical details in status bar")} checked={prefs.devInfo} onChange={prefs.setDevInfo} />
                 </div>
               </>
             )}
           </Section>
 
-          <Section
-            id="login"
-            icon="shield"
-            title={t("微软登录", "Microsoft sign-in")}
-            text={
-              builtInLogin
-                ? t("已内置，可直接登录", "Built in and ready to sign in")
-                : s.settings.clientId
-                  ? t("已配置自定义 Azure 应用", "Using your custom Azure app")
-                  : t("未内置，需填写 Azure 应用 ID", "Needs an Azure Client ID")
-            }
-          >
+          <Section id="login" icon="shield" title={t("微软登录", "Microsoft sign-in")}>
             {builtInLogin && (
               <>
                 <div className="setting-row">
-                  <div className="col">
-                    <span className="setting-name">{t("可以直接登录", "Ready to sign in")}</span>
-                  </div>
+                  <span className="setting-name">{t("已就绪", "Ready")}</span>
                   <Button size="sm" icon="user" onClick={() => useStore.getState().setPage("accounts")}>
-                    {t("去登录", "Sign in")}
+                    {t("登录", "Sign in")}
                   </Button>
                 </div>
                 <button type="button" className="launch-options-toggle" aria-expanded={ownAppShown} onClick={() => setOwnApp(!ownApp)}>
                   <Icon name={ownAppShown ? "chevronDown" : "chevronRight"} />
-                  {t("高级：改用自己的 Azure 应用", "Advanced: use your own Azure app")}
+                  {t("自定义 Azure 应用", "Custom Azure app")}
                 </button>
               </>
             )}
             {ownAppShown && (
               <>
                 <Field
-                  label={t("Azure 应用 Client ID", "Azure app Client ID")}
+                  label={t("Azure Client ID", "Azure Client ID")}
                   tone={clientId === "" ? undefined : clientOk ? "ok" : "bad"}
-                  hint={
-                    clientId === ""
-                      ? s.loginConfigured
-                        ? t("已使用内置配置，填写后可改为自己的应用", "Using built-in config; fill in to override")
-                        : t("填写 Azure 应用 ID，无需密钥", "Enter your Azure Application (client) ID")
-                      : clientOk
-                        ? t("格式正确", "Looks right")
-                        : t("格式不正确，请检查是否复制完整", "Invalid format; check that the full ID was copied")
-                  }
+                  hint={clientId !== "" && !clientOk ? t("Client ID 格式无效", "Invalid Client ID format") : undefined}
                   action={
                     <button type="button" className="link" onClick={() => useStore.setState({ showAzureHelp: !s.showAzureHelp })}>
-                      {s.showAzureHelp ? t("收起说明", "Hide steps") : t("如何获取 Client ID", "How to get a Client ID")}
+                      {s.showAzureHelp ? t("收起说明", "Hide steps") : t("配置说明", "Setup steps")}
                     </button>
                   }
                 >
@@ -747,13 +665,13 @@ export function SettingsPage() {
                   {s.showAzureHelp && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1, transition: normal }} exit={{ height: 0, opacity: 0 }} style={{ overflow: "hidden" }}>
                       <ol className="help-steps">
-                        <li>{t("Microsoft Entra ID → 应用注册 → 新注册", "Microsoft Entra ID → App registrations → New registration")}</li>
-                        <li>{t("受支持的账户类型选择「仅个人 Microsoft 帐户」", "For supported account types choose \"Personal Microsoft accounts only\"")}</li>
+                        <li>{t("打开 Microsoft Entra ID → 应用注册 → 新注册。", "Open Microsoft Entra ID → App registrations → New registration.")}</li>
+                        <li>{t("选择「仅个人 Microsoft 帐户」。", "Select \"Personal Microsoft accounts only\".")}</li>
                         <li>
-                          {t("重定向 URI 选择「移动和桌面应用程序」，填写 ", "For the redirect URI choose \"Mobile and desktop applications\" and enter ")}<span className="mono">http://localhost/callback</span>
+                          {t("将重定向 URI 设为「移动和桌面应用程序」并填写 ", "Set the redirect URI to \"Mobile and desktop applications\" and enter ")}<span className="mono">http://localhost/callback</span>
                         </li>
-                        <li>{t("在「身份验证」中启用「允许公共客户端流」", "Under Authentication turn on \"Allow public client flows\"")}</li>
-                        <li>{t("向 Mojang 提交 AppID 审核（aka.ms/mce-reviewappid），通过后将「应用程序(客户端) ID」粘贴到上面", "Request Mojang Minecraft API access (aka.ms/mce-reviewappid), then paste your Application (client) ID above")}</li>
+                        <li>{t("在「身份验证」中启用「允许公共客户端流」。", "Enable \"Allow public client flows\" under Authentication.")}</li>
+                        <li>{t("提交 Mojang AppID 审核（aka.ms/mce-reviewappid），通过后粘贴 Client ID。", "Submit the Mojang AppID review (aka.ms/mce-reviewappid), then paste the Client ID above.")}</li>
                       </ol>
                       <Button size="sm" icon="external" onClick={() => void s.openUrl(AZURE_PORTAL)}>
                         {t("打开 Azure Portal", "Open Azure Portal")}

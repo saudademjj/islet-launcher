@@ -73,7 +73,7 @@ export function LanguageRow() {
   const s = usePick((s) => ({ settings: s.settings, busy: s.runningIds.length > 0 || s.install != null || s.fileBusy, toast: s.toast }));
   const choose = async (language: Language) => {
     if (language === s.settings.language) return;
-    if (s.busy) return s.toast(t("请先关闭游戏、等安装或文件操作结束，再切换语言", "Close the game and wait for installs or file work to finish before switching the language"), "error");
+    if (s.busy) return s.toast(t("请先结束运行中的游戏和任务", "Stop running games and tasks first"), "error");
     const saved = await useStore.getState().mutate("update_settings", { settings: { ...useStore.getState().settings, language } });
     if (!saved) return;
     rememberLanguage(language);
@@ -81,11 +81,8 @@ export function LanguageRow() {
   };
   return (
     <div className="setting-row">
-      <div className="col">
-        {/* Both names, so it can be found in either language. */}
-        <span className="setting-name">{t("语言 · Language", "Language · 语言")}</span>
-        <span className="field-hint">{t("切换后启动器会刷新一次", "The launcher refreshes once after switching")}</span>
-      </div>
+      {/* Both names, so it can be found in either language. */}
+      <span className="setting-name">{t("语言 · Language", "Language · 语言")}</span>
       <Segmented
         value={s.settings.language}
         onChange={(language) => void choose(language)}
@@ -117,7 +114,7 @@ export function LeaveQuestion({ count }: { count: number }) {
       </span>
       <div className="spacer" />
       <Button variant="hero" size="sm" onClick={() => useStore.setState({ leavingPage: null })}>
-        {quitting ? t("取消退出", "Don't quit") : t("继续编辑", "Keep editing")}
+        {quitting ? t("取消退出", "Cancel") : t("继续编辑", "Keep editing")}
       </Button>
       <Button variant="hero" size="sm" onClick={() => void leavePage(false)}>
         {quitting ? t("放弃并退出", "Discard and quit") : t("放弃修改", "Discard")}

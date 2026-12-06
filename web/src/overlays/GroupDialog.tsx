@@ -55,8 +55,8 @@ export function GroupDialog({ id }: { id: string }) {
             ))}
           </div>
         )}
-        <Field label={t("分组名", "Group name")} hint={t("留空表示不分组", "Leave empty for none")}>
-          <Input value={group} maxLength={24} placeholder={t("例如 生存、整合包、测试", "e.g. Survival, Modpacks, Testing")} onChange={(e) => setGroup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name !== (instance.group ?? "") && void save()} />
+        <Field label={t("分组名", "Group name")}>
+          <Input value={group} maxLength={24} onChange={(e) => setGroup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && name !== (instance.group ?? "") && void save()} />
         </Field>
       </div>
     </Modal>

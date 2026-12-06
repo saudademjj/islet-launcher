@@ -45,7 +45,7 @@ export function SkinDialog({ accountId }: { accountId: string }) {
     setBusy(null);
   };
   const changeSkin = (path: string | null) =>
-    run(path ? "upload" : "reset", async () => useStore.getState().applySnapshot(await call<Snapshot>("change_skin", { id: accountId, path, slim })), path ? t("皮肤已更换，进游戏后生效", "Skin changed; it shows next time you play") : t("已恢复默认皮肤", "Default skin restored"));
+    run(path ? "upload" : "reset", async () => useStore.getState().applySnapshot(await call<Snapshot>("change_skin", { id: accountId, path, slim })), path ? t("皮肤已更新", "Skin updated") : t("已恢复默认皮肤", "Default skin restored"));
   const setCape = (cape: string | null) =>
     run(`cape:${cape ?? ""}`, async () => {
       await call("set_cape", { id: accountId, cape });
@@ -57,7 +57,7 @@ export function SkinDialog({ accountId }: { accountId: string }) {
       <div className="skin-dialog">
         <div className="skin-preview">{s.account.skinUrl ? <SkinModel skinUrl={s.account.skinUrl} slim={slim} capeUrl={capes?.find((c) => c.state === "ACTIVE")?.url} /> : <PlayerFace account={s.account} size={80} />}</div>
         <div className="col gap-16 fill">
-          <Field label={t("手臂粗细", "Arm width")} hint={t("细手臂（Alex，3 像素）或标准（Steve，4 像素）", "Slim (Alex, 3 px) or Classic (Steve, 4 px) — match your skin")}>
+          <Field label={t("手臂粗细", "Arm width")}>
             <div>
               <Segmented
                 value={slim ? "slim" : "classic"}
@@ -80,20 +80,19 @@ export function SkinDialog({ accountId }: { accountId: string }) {
                 if (path) void changeSkin(path);
               }}
             >
-              {t("选择皮肤图片…", "Choose skin image…")}
+              {t("选择皮肤图片…", "Select skin image…")}
             </Button>
             <Button busy={busy === "reset"} disabled={busy != null} onClick={() => void changeSkin(null)}>
-              {t("恢复默认", "Reset to default")}
+              {t("恢复默认", "Reset")}
             </Button>
           </div>
-          <span className="field-hint">{t("64×64（或旧版 64×32）的 PNG。", "A 64×64 (or old 64×32) PNG.")}</span>
           <Field label={t("披风", "Cape")}>
             {capes == null ? (
               <span className="muted">
                 <span className="spinner" />{t(" 正在读取…", " Loading…")}
               </span>
             ) : capes.length === 0 ? (
-              <span className="muted">{t("这个账号没有披风。", "This account has no capes.")}</span>
+              <span className="muted">{t("暂无披风", "No capes")}</span>
             ) : (
               <div className="capes">
                 <button type="button" className="cape" aria-pressed={!capes.some((c) => c.state === "ACTIVE")} disabled={busy != null} onClick={() => void setCape(null)}>

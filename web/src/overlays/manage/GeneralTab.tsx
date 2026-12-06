@@ -63,11 +63,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
   const memoryValue = memory.trim() === "" ? null : Number(memory.trim());
   const memoryOk = memoryValue == null || (Number.isInteger(memoryValue) && memoryValue >= 512 && memoryValue <= 32768);
   const autoMemory = useAutoMemory(instance) ?? s.globalMemory;
-  const memoryHint = !memoryOk
-    ? t("需要是 512–32768 之间的整数", "Must be a whole number from 512 to 32768")
-    : s.memoryAuto
-      ? t(`留空使用自动（约 ${autoMemory} MB）`, `Leave empty for automatic (about ${autoMemory} MB)`)
-      : t(`留空使用全局设置（${s.globalMemory} MB）`, `Leave empty for the global setting (${s.globalMemory} MB)`);
+  const memoryHint = !memoryOk ? t("请输入 512–32768 之间的整数", "Enter a whole number from 512 to 32768") : undefined;
   const [saving, setSaving] = useState(false);
   const [javaOpen, setJavaOpen] = useState(mode === "custom");
   const saved = {
@@ -87,7 +83,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
 
   const save = async () => {
     if (!memoryOk) {
-      s.toast(t("内存请输入 512–32768 之间的整数（MB）", "Memory must be a whole number from 512 to 32768 (MB)"), "error");
+      s.toast(t("请输入 512–32768 之间的整数（MB）", "Enter a whole number from 512 to 32768 (MB)"), "error");
       return false;
     }
     if (!launchOk) {
@@ -95,7 +91,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
       return false;
     }
     if (!loaderOk) {
-      s.toast(t("加载器版本列表还没加载成功，换加载器前请先刷新列表", "The loader versions haven't loaded; refresh the list before switching loaders"), "error");
+      s.toast(t("请先刷新加载器版本列表", "Refresh loader versions first"), "error");
       return false;
     }
     setSaving(true);
@@ -145,11 +141,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
         </div>
         <Field
           label={t("Minecraft 版本", "Minecraft version")}
-          hint={
-            confirmVersion
-              ? t("再点一次确认。更换前会自动备份存档，旧模组可能不兼容新版本。", "Click again to confirm. Saves are backed up first; mods may not match the new version.")
-              : t(`当前 ${instance.versionId}，更换后将重新安装并匹配加载器。`, `Currently ${instance.versionId}. Switching reinstalls and updates the loader.`)
-          }
+          hint={confirmVersion ? t("再次点击以确认更换", "Click again to confirm switch") : undefined}
           tone={confirmVersion ? "bad" : undefined}
         >
           <div className="row">
@@ -158,7 +150,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
               versions={s.versions}
               current={instance.versionId}
               disabled={busy}
-              placeholder={s.versionsLoaded ? t("输入或选择版本号，如 1.21.4", "Type or pick a version, e.g. 1.21.4") : t("正在读取版本列表…", "Loading versions…")}
+              placeholder={s.versionsLoaded ? instance.versionId : t("正在加载…", "Loading…")}
               onChange={(value) => {
                 setTargetVersion(value);
                 setConfirmVersion(false);
@@ -170,12 +162,12 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
               onBlur={() => setConfirmVersion(false)}
               onClick={() => void changeVersion()}
             >
-              {confirmVersion ? t(`确认换成 ${target?.id}`, `Confirm switch to ${target?.id}`) : t("更换版本", "Switch version")}
+              {confirmVersion ? t(`确认更换为 ${target?.id}`, `Confirm ${target?.id}`) : t("更换版本", "Switch version")}
             </Button>
           </div>
         </Field>
         {s.accounts.length > 1 && (
-          <Field label={t("游玩账号", "Play as")} hint={t("跟随：用账号页正在使用的账号", "Follow: the one selected on the Accounts page")}>
+          <Field label={t("游玩账号", "Account")}>
             <div>
               <Segmented
                 value={accountId}
@@ -186,7 +178,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
             </div>
           </Field>
         )}
-        <Field label={t("世界外观", "World look")} hint={t("仅用于启动器背景展示", "Backdrop shown inside the launcher")}>
+        <Field label={t("世界外观", "World look")}>
           <BiomePicker seed={instance.id} />
         </Field>
         <Field label={t("加载器", "Loader")}>
@@ -197,7 +189,6 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
             onLoader={setLoader}
             onVersion={setLoaderVersion}
             disabled={busy}
-            hint={t("切换后需重新安装，存档和模组会保留", "Switching reinstalls the world; saves and mods are kept")}
           />
         </Field>
         <div className="launch-options">
@@ -207,7 +198,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
             {!javaOpen && <span className="chip">{mode === "auto" ? t("自动匹配", "Automatic") : mode === "inherit" ? t("继承全局", "Use global") : t("指定", "Custom")}</span>}
           </button>
           {javaOpen && (
-            <Field label={t("使用哪个 Java", "Which Java")} hint={t("自动匹配版本所需的 Java，缺少时自动下载", "Automatically picks the required Java version and downloads if missing")}>
+            <Field label="Java">
               <div className="row">
                 <Segmented
                   value={mode}
@@ -258,9 +249,7 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
         <LaunchOptions value={launch} onChange={setLaunch} disabled={busy} inherited={s.globalLaunch} />
       </div>
       <div className="modal-footer">
-        <span className="muted" style={{ fontSize: "var(--text-xs)", marginRight: "auto" }}>
-          {t("修改后点击保存生效", "Click Save to apply changes")}
-        </span>
+        <div className="spacer" />
         <Button variant="ghost" disabled={busy || !dirty} onClick={revert}>
           {t("还原", "Revert")}
         </Button>
@@ -370,10 +359,8 @@ function VersionCombo({ value, versions, current, disabled, placeholder, onChang
               </button>
             ))
           )}
-          {matches.length > shown.length ? (
-            <div className="version-combo-note">{t(`还有 ${matches.length - shown.length} 个，继续输入缩小范围`, `${matches.length - shown.length} more; keep typing to narrow it down`)}</div>
-          ) : (
-            !query && <div className="version-combo-note">{t("输入版本号可以找到快照和远古版本", "Type to find snapshots and old versions")}</div>
+          {matches.length > shown.length && (
+            <div className="version-combo-note">{t(`其余 ${matches.length - shown.length} 个`, `${matches.length - shown.length} more`)}</div>
           )}
         </div>
       )}

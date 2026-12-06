@@ -71,7 +71,7 @@ export function SavesTab({ instance, onOpenTools }: { instance: Instance; onOpen
         ) : worlds.length === 0 ? (
           <div className="saves-empty muted">
             <BrandMark size={28} />
-            {t("还没有存档", "No saves yet")}
+            {t("暂无存档", "No saves")}
           </div>
         ) : (
           <div className="world-tiles">
@@ -126,7 +126,6 @@ export function SavesTab({ instance, onOpenTools }: { instance: Instance; onOpen
         )}
       </section>
       <div className="row muted" style={{ fontSize: "var(--text-xs)" }}>
-        <span>{t("需要备份整个世界、导出或校验修复？", "Need a full world backup, export, or repair?")}</span>
         <Button size="sm" variant="ghost" icon="chevronRight" onClick={onOpenTools}>
           {t("打开工具", "Open Tools")}
         </Button>

@@ -71,34 +71,18 @@ export function ExportServer({ id }: { id: string }) {
       }
     >
       <div className="col gap-16">
-        {!supported && <span className="field-hint bad">{t("仅支持原版、Fabric、Quilt、Forge、NeoForge、Paper 和 Purpur。", "Supported for Vanilla, Fabric, Quilt, Forge, NeoForge, Paper, and Purpur.")}</span>}
-        {supported && notInstalled && <span className="field-hint bad">{t("先安装一次这个世界，确定加载器版本后才能导出。", "Install this world once so its loader version is fixed, then export.")}</span>}
-        <span className="field-hint">
-          {project
-            ? plugins
-              ? t(
-                  "生成服务端、插件和启动脚本；上传到 Linux 后运行 sh islet.sh setup 即可开服。",
-                  "Generates the server, plugins, and start scripts; run sh islet.sh setup on Linux to launch.",
-                )
-              : t(
-                  "生成服务端、模组和启动脚本；上传到 Linux 后运行 sh islet.sh setup 即可开服。",
-                  "Generates the server, mods, and start scripts; run sh islet.sh setup on Linux to launch.",
-                )
-            : t(
-                "生成服务端、模组、配置和启动脚本，自动排除仅客户端模组。",
-                "Generates the server, mods, configs, and start scripts, excluding client-only mods.",
-              )}
-        </span>
+        {!supported && <span className="field-hint bad">{t("不支持当前加载器", "Unsupported loader")}</span>}
+        {supported && notInstalled && <span className="field-hint bad">{t("请先安装该世界", "Install this world first")}</span>}
         {!project && (
           <>
-            <Field label={t("服务器的世界", "The server's world")} hint={world ? t("复制该存档作为服务器世界，保留你的背包和位置", "Copies this save as the server world, keeping your inventory and spot") : undefined}>
+            <Field label={t("服务器存档", "Server world")}>
               <WorldChoice instance={s.instance} value={world} onChange={setWorld} />
             </Field>
             <div className="row gap-16 items-start wrap">
-              <Field label={t("端口", "Port")} tone={portOk ? undefined : "bad"} hint={portOk ? t("默认 25565", "25565 by default") : t("填 1 到 65535", "Enter 1 to 65535")}>
+              <Field label={t("端口", "Port")} tone={portOk ? undefined : "bad"} hint={!portOk ? t("请输入 1–65535", "Enter 1 to 65535") : undefined}>
                 <Input mono inputMode="numeric" value={port} style={{ width: 110 }} invalid={!portOk} onChange={(e) => setPort(e.target.value.replace(/\D/g, "").slice(0, 5))} />
               </Field>
-              <Field label={t("服务端内存（MB）", "Server memory (MB)")} hint={memoryOk ? t("写进启动脚本，之后也可以改", "Goes into the start scripts; you can change it later") : t("填 512 到 32768 之间的数", "Enter a number from 512 to 32768")}>
+              <Field label={t("服务端内存（MB）", "Server memory (MB)")} tone={memoryOk ? undefined : "bad"} hint={!memoryOk ? t("请输入 512–32768", "Enter 512 to 32768") : undefined}>
                 <Input mono inputMode="numeric" value={memory} style={{ width: 140 }} onChange={(e) => setMemory(e.target.value.replace(/\D/g, "").slice(0, 5))} />
               </Field>
             </div>
@@ -106,29 +90,23 @@ export function ExportServer({ id }: { id: string }) {
         )}
         {(!project || offerPack) && (
           <div className="setting-row">
-            <div className="col">
-              <span className="setting-name">{t("同时生成好友用的整合包", "Also make a pack for friends")}</span>
-              <span className="field-hint">{t("好友导入即可同步模组和服务器地址，进服缺模组可自动补齐", "Syncs mods and server address for friends, with automatic missing-mod install")}</span>
-            </div>
-            <Switch label={t("生成好友用的整合包", "Make a pack for friends")} checked={clientPack} onChange={setClientPack} />
+            <span className="setting-name">{t("生成客户端整合包", "Generate client modpack")}</span>
+            <Switch label={t("生成客户端整合包", "Generate client modpack")} checked={clientPack} onChange={setClientPack} />
           </div>
         )}
         {(!project || offerPack) && clientPack && (
-          <Field label={t("好友连接的地址（可不填）", "Address friends join (optional)")} hint={t("比如 mc.example.com 或 1.2.3.4:25565；写进好友的服务器列表", "Like mc.example.com or 1.2.3.4:25565; goes into friends' server list")}>
+          <Field label={t("服务器地址", "Server address")}>
             <Input mono value={address} placeholder="mc.example.com" onChange={(e) => setAddress(e.target.value.slice(0, 255))} />
           </Field>
         )}
         <div className="setting-row">
-          <div className="col">
-            <span className="setting-name">{t("我同意 Minecraft 最终用户许可协议（EULA）", "I agree to the Minecraft EULA")}</span>
-            <span className="field-hint">
-              {t("需同意协议后服务端才能启动。", "Required before the server can start.")}{" "}
-              <button type="button" className="link" onClick={() => void s.openUrl(EULA)}>
-                {t("阅读 EULA", "Read the EULA")}
-              </button>
-            </span>
+          <div className="row gap-8">
+            <span className="setting-name">{t("同意 Minecraft EULA", "Agree to Minecraft EULA")}</span>
+            <button type="button" className="link" onClick={() => void s.openUrl(EULA)}>
+              {t("查看协议", "View EULA")}
+            </button>
           </div>
-          <Switch label={t("同意 EULA", "Agree to the EULA")} checked={eula} onChange={setEula} />
+          <Switch label={t("同意 EULA", "Agree to EULA")} checked={eula} onChange={setEula} />
         </div>
       </div>
     </Modal>

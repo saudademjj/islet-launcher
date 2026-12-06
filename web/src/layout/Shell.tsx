@@ -96,7 +96,7 @@ export function Sidebar() {
               </span>
             )}
             <div className="col sidebar-account-text fill gap-2">
-              <span className="sidebar-account-name truncate">{account ? account.username : t("还没有账号", "No account yet")}</span>
+              <span className="sidebar-account-name truncate">{account ? account.username : t("未登录账号", "No account")}</span>
               {account && <span className="sidebar-account-kind">{t("微软账号", "Microsoft account")}</span>}
             </div>
             <Kbd>{MOD_KEY}5</Kbd>

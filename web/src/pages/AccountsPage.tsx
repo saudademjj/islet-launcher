@@ -26,11 +26,10 @@ export function AccountsPage() {
   const active = useActiveAccount();
 
   const ready = s.loginConfigured;
-  const options: { icon: IconName; title: string; text: string; primary?: boolean; tag?: string; disabled?: boolean; onClick: () => void }[] = [
+  const options: { icon: IconName; title: string; primary?: boolean; tag?: string; disabled?: boolean; onClick: () => void }[] = [
     {
       icon: "shield" as IconName,
       title: t("微软账号", "Microsoft account"),
-      text: ready ? t("验证正版微软账号，可加入所有服务器", "Microsoft account for online servers") : t("需要先在设置里填写 Client ID", "Needs a Client ID in Settings first"),
       primary: true,
       tag: ready ? undefined : t("需配置", "Setup needed"),
       disabled: s.authBusy,
@@ -39,7 +38,6 @@ export function AccountsPage() {
     {
       icon: "monitor" as IconName,
       title: t("设备代码登录", "Device code"),
-      text: ready ? t("在手机或其他设备上完成微软登录", "Sign in on a phone or another device") : t("同样需要先配置微软登录", "Also needs Microsoft sign-in set up first"),
       tag: ready ? undefined : t("需配置", "Setup needed"),
       disabled: s.authBusy,
       onClick: () => (ready ? void s.startLogin("device") : s.openSettings("login")),
@@ -58,14 +56,14 @@ export function AccountsPage() {
                 <motion.div variants={item}>
                   <Notice
                     tone="warn"
-                    title={t("微软登录不可用", "Microsoft sign-in isn't available")}
+                    title={t("未配置微软登录", "Microsoft sign-in not configured")}
                     actions={
                       <Button size="sm" onClick={() => s.openSettings("login")}>
-                        {t("去设置", "Open settings")}
+                        {t("设置", "Settings")}
                       </Button>
                     }
                   >
-                    {t("当前版本未内置微软登录。可在设置中填写自己的 Azure 应用 ID。", "Microsoft sign-in isn't built in. Add your own Azure Client ID in Settings.")}
+                    {t("请在设置中填写 Azure Client ID。", "Enter an Azure Client ID in Settings.")}
                   </Notice>
                 </motion.div>
               )}
@@ -87,7 +85,7 @@ export function AccountsPage() {
             {/* Adding an account is the side task here: a column of ways to sign in. */}
             <motion.aside className="page-aside" variants={item}>
               <section>
-                <SectionTitle>{s.accounts.length ? t("添加账号", "Add account") : t("添加第一个账号", "Add your first account")}</SectionTitle>
+                <SectionTitle>{t("添加账号", "Add account")}</SectionTitle>
                 <div className="options">
                   {options.map((o) => (
                     <button key={o.title} type="button" className={`option${o.primary ? " primary" : ""}${o.tag ? " pending" : ""}`} disabled={o.disabled} onClick={o.onClick}>
@@ -98,14 +96,10 @@ export function AccountsPage() {
                         {o.title}
                         {o.tag && <span className="option-tag">{o.tag}</span>}
                       </span>
-                      <span className="option-text">{o.text}</span>
                       <Icon name="chevronRight" className="option-go" />
                     </button>
                   ))}
                 </div>
-                <p className="fine-print">
-                  {t("微软登录在官方页面完成，密码不经过启动器，启动前会校验 Minecraft Java 版正版拥有权。", "Sign-in happens on Microsoft's official page; the launcher never sees your password and verifies Minecraft: Java Edition ownership before launching.")}
-                </p>
               </section>
             </motion.aside>
           </div>
@@ -131,7 +125,7 @@ function AccountCard({ account, active }: { account: Account; active: boolean })
         <div className="row">
           <span className="account-name">{account.username}</span>
           <Chip>{t("微软", "Microsoft")}</Chip>
-          {account.ownership === false && <Status tone="warn">{t("未拥有 Java 版", "Doesn't own Java Edition")}</Status>}
+          {account.ownership === false && <Status tone="warn">{t("未拥有 Java 版", "Java Edition not owned")}</Status>}
         </div>
         {/* The UUID is for whitelists and support, a click away rather than on show. */}
         <span className="account-meta">

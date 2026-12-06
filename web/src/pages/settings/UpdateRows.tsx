@@ -23,17 +23,14 @@ export function UpdateRows() {
     };
   }, []);
   if (available === false) {
-    return <span className="field-hint">{t("这个版本没有配置更新地址，请到发布页查看新版本。", "This build has no update source; check the release page for new versions.")}</span>;
+    return <span className="field-hint">{t("未配置更新源", "No update source configured")}</span>;
   }
   return (
     <>
       <div className="setting-row">
-        <div className="col">
-          <span className="setting-name">{t("启动时检查更新", "Check for updates at start")}</span>
-          <span className="field-hint">{t("有新版本时在状态栏提醒，由你决定是否更新", "Notifies in the status bar when an update is available")}</span>
-        </div>
+        <span className="setting-name">{t("启动时检查更新", "Check for updates on start")}</span>
         <Switch
-          label={t("启动时检查更新", "Check for updates at start")}
+          label={t("启动时检查更新", "Check for updates on start")}
           checked={s.settings.checkUpdates}
           onChange={(checkUpdates) => void s.mutate("update_settings", { settings: { ...s.settings, checkUpdates } })}
         />
@@ -77,7 +74,7 @@ export function UpdateRows() {
         ) : (
           <>
             <span className="muted" style={{ flex: 1 }}>
-              {t("没有发现新版本", "You're up to date")}
+              {t("已是最新版本", "Up to date")}
             </span>
             <Button
               icon="refresh"
