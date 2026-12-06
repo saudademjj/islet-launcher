@@ -17,7 +17,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.3",
-    "dompurify": "3.2.4",
+    "dompurify": "3.5.0",
     "marked": "14.1.2",
     "motion": "^14.7.1",
     "react": "^19.3.1",
