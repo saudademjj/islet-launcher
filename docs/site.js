@@ -2,7 +2,7 @@
    - Procedural pixel terrain, hills, clouds, stars, sun & moon ported from web/src/lib/pixel.ts & biome.ts
    - Bilingual ZH/EN switcher synced with all 5 real screenshots
    - Light/Dark theme toggle synced with home-light.png / home-dark.png
-   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.1 static fallback
+   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.2 static fallback
    - Interactive screenshot tabs + keyboard-accessible lightbox */
 
 (function () {
@@ -15,54 +15,54 @@
   const THEME_KEY = "islet-site-theme";
   const BIOME_KEY = "islet-site-biome";
 
-  /* ---------- static v0.5.1 release fallback ---------- */
+  /* ---------- static v0.5.2 release fallback ---------- */
 
   const FALLBACK_RELEASE = {
-    tag: "v0.5.1",
-    version: "0.5.1",
-    date: "2026-12-04",
-    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.1`,
-    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.1/SHA256SUMS.txt`,
+    tag: "v0.5.2",
+    version: "0.5.2",
+    date: "2026-12-07",
+    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.2`,
+    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.2/SHA256SUMS.txt`,
     packages: {
       "win-x64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-x64-setup.exe`,
-        size: 5941790,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-x64-setup.exe`,
+        size: 5943397,
       },
       "win-x64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-x64-portable.exe`,
-        size: 18465280,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-x64-portable.exe`,
+        size: 18464768,
       },
       "win-arm64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-arm64-setup.exe`,
-        size: 5224030,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-arm64-setup.exe`,
+        size: 5223618,
       },
       "win-arm64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-arm64-portable.exe`,
-        size: 16221696,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-arm64-portable.exe`,
+        size: 16220672,
       },
       "mac-arm64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-arm64.dmg`,
-        size: 7937211,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-arm64.dmg`,
+        size: 7935062,
       },
       "mac-x64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-x86_64.dmg`,
-        size: 9098876,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-x86_64.dmg`,
+        size: 9098419,
       },
       "linux-x64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-x86_64.AppImage`,
-        size: 88975864,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-x86_64.AppImage`,
+        size: 88984056,
       },
       "linux-x64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-amd64.deb`,
-        size: 11362994,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-amd64.deb`,
+        size: 11362124,
       },
       "linux-arm64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-aarch64.AppImage`,
-        size: 86485512,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-aarch64.AppImage`,
+        size: 86477320,
       },
       "linux-arm64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.1/Islet-0.5.1-arm64.deb`,
-        size: 10744170,
+        url: `https://github.com/${REPO}/releases/download/v0.5.2/Islet-0.5.2-arm64.deb`,
+        size: 10738464,
       },
     },
   };
@@ -834,7 +834,7 @@
         sessionStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), release: mapped }));
       } catch (_) {}
     } catch (_) {
-      // Static v0.5.1 fallback remains active silently.
+      // Static v0.5.2 fallback remains active silently.
     }
   }
 
