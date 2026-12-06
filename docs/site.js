@@ -2,7 +2,7 @@
    - Procedural pixel terrain, hills, clouds, stars, sun & moon ported from web/src/lib/pixel.ts & biome.ts
    - Bilingual ZH/EN switcher synced with all 5 real screenshots
    - Light/Dark theme toggle synced with home-light.png / home-dark.png
-   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.3 static fallback
+   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.4 static fallback
    - Interactive screenshot tabs + keyboard-accessible lightbox */
 
 (function () {
@@ -15,54 +15,54 @@
   const THEME_KEY = "islet-site-theme";
   const BIOME_KEY = "islet-site-biome";
 
-  /* ---------- static v0.5.3 release fallback ---------- */
+  /* ---------- static v0.5.4 release fallback ---------- */
 
   const FALLBACK_RELEASE = {
-    tag: "v0.5.3",
-    version: "0.5.3",
+    tag: "v0.5.4",
+    version: "0.5.4",
     date: "2026-12-07",
-    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.3`,
-    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.3/SHA256SUMS.txt`,
+    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.4`,
+    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.4/SHA256SUMS.txt`,
     packages: {
       "win-x64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-x64-setup.exe`,
-        size: 5937448,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x64-setup.exe`,
+        size: 5941516,
       },
       "win-x64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-x64-portable.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x64-portable.exe`,
         size: 18469888,
       },
       "win-arm64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-arm64-setup.exe`,
-        size: 5217386,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64-setup.exe`,
+        size: 5218313,
       },
       "win-arm64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-arm64-portable.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64-portable.exe`,
         size: 16225792,
       },
       "mac-arm64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-arm64.dmg`,
-        size: 7929135,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64.dmg`,
+        size: 7931190,
       },
       "mac-x64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-x86_64.dmg`,
-        size: 9087794,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x86_64.dmg`,
+        size: 9088796,
       },
       "linux-x64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-x86_64.AppImage`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x86_64.AppImage`,
         size: 88988152,
       },
       "linux-x64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-amd64.deb`,
-        size: 11351214,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-amd64.deb`,
+        size: 11354962,
       },
       "linux-arm64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-aarch64.AppImage`,
-        size: 86473224,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-aarch64.AppImage`,
+        size: 86477320,
       },
       "linux-arm64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.3/Islet-0.5.3-arm64.deb`,
-        size: 10740286,
+        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64.deb`,
+        size: 10738744,
       },
     },
   };
@@ -834,7 +834,7 @@
         sessionStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), release: mapped }));
       } catch (_) {}
     } catch (_) {
-      // Static v0.5.3 fallback remains active silently.
+      // Static v0.5.4 fallback remains active silently.
     }
   }
 
