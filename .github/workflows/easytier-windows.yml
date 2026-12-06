@@ -1,0 +1,137 @@
+name: Build EasyTier Windows (no-Npcap)
+# Builds unmodified EasyTier v2.6.4 binaries for Windows x64 and ARM64 with a
+# minimal patch to `pnet_datalink 0.35.0` that switches Npcap's Packet.dll from
+# a static link dependency to runtime lazy-loading. This lets Islet run
+# EasyTier in `--no-tun` mode on Windows without bundling or downloading
+# Npcap's proprietary Packet.dll.
+#
+# Published binaries remain licensed under LGPL-3.0, with full source, patch,
+# and build workflow available in this repository.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "EasyTier upstream release tag (without leading v)"
+        required: true
+        default: "2.6.4"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            platform: windows-x86_64
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            platform: windows-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.95
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Clone EasyTier v${{ inputs.version }}
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch "v${{ inputs.version }}" https://github.com/EasyTier/EasyTier.git easytier-src
+
+      - name: Patch pnet_datalink to drop static Packet.dll link
+        shell: pwsh
+        run: |
+          python scripts/patch-easytier-no-npcap.py --apply easytier-src
+
+      - name: Build easytier-core and easytier-cli
+        shell: pwsh
+        working-directory: easytier-src
+        run: |
+          cargo build --release --target ${{ matrix.target }} --package easytier --bin easytier-core --bin easytier-cli --features mimalloc
+
+      - name: Verify zero Packet.dll imports and clean startup without Npcap
+        shell: pwsh
+        run: |
+          $binDir = "easytier-src\target\${{ matrix.target }}\release"
+          python scripts/patch-easytier-no-npcap.py --verify-pe "$binDir\easytier-core.exe" "$binDir\easytier-cli.exe"
+          & "$binDir\easytier-core.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "easytier-core.exe --version failed ($LASTEXITCODE)" }
+          & "$binDir\easytier-cli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "easytier-cli.exe --version failed ($LASTEXITCODE)" }
+
+      - name: Package zip with LGPL-3.0 license and patch notice
+        shell: pwsh
+        run: |
+          $ver = "${{ inputs.version }}"
+          $plat = "${{ matrix.platform }}"
+          $binDir = "easytier-src\target\${{ matrix.target }}\release"
+          $stage = "stage\easytier-$plat"
+          New-Item -ItemType Directory -Force $stage | Out-Null
+          Copy-Item "$binDir\easytier-core.exe" "$stage\"
+          Copy-Item "$binDir\easytier-cli.exe" "$stage\"
+          Copy-Item "easytier-src\LICENSE" "$stage\LICENSE.LGPL-3.0.txt"
+          $notice = @(
+            "EasyTier $ver ($plat, no-Npcap build)",
+            "License: GNU Lesser General Public License v3.0 (see LICENSE.LGPL-3.0.txt)",
+            "",
+            "Upstream source:",
+            "  https://github.com/EasyTier/EasyTier/tree/v$ver",
+            "",
+            "Modification (LGPL-3.0 Section 4):",
+            "  Rebuilt from upstream EasyTier v$ver with a patch to pnet_datalink 0.35.0",
+            "  that replaces static linking of Npcap's proprietary Packet.dll with",
+            "  runtime lazy-loading via kernel32 LoadLibraryA/GetProcAddress.",
+            "  Neither Packet.dll nor wintun.dll is bundled in this archive.",
+            "",
+            "Complete patch script and GitHub Actions build workflow:",
+            "  https://github.com/${{ github.repository }}/blob/main/scripts/patch-easytier-no-npcap.py",
+            "  https://github.com/${{ github.repository }}/blob/main/.github/workflows/easytier-windows.yml"
+          ) -join "`n"
+          Set-Content -Path "$stage\PATCH-NOTICE.txt" -Value $notice -Encoding utf8
+
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $zip = "dist\easytier-$plat-v$ver-no-npcap.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
+          Get-Item $zip | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easytier-${{ matrix.platform }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [build]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Publish component release (non-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ inputs.version }}
+        run: |
+          mkdir -p release
+          find dist -type f -name '*.zip' -exec mv {} release/ \;
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
+          cat release/SHA256SUMS.txt
+          ls -l release
+          TAG="easytier-v$VER"
+          NOTES="EasyTier $VER Windows runtime builds (x64 & ARM64) rebuilt from upstream [EasyTier v$VER](https://github.com/EasyTier/EasyTier/releases/tag/v$VER) (LGPL-3.0) without Npcap's proprietary \`Packet.dll\` static import.\n\n- Patch script: [scripts/patch-easytier-no-npcap.py](https://github.com/$GITHUB_REPOSITORY/blob/main/scripts/patch-easytier-no-npcap.py)\n- Build workflow: [.github/workflows/easytier-windows.yml](https://github.com/$GITHUB_REPOSITORY/blob/main/.github/workflows/easytier-windows.yml)\n- Verified zero \`Packet.dll\` / \`wpcap.dll\` PE imports and clean \`--version\` startup on stock Windows runners without Npcap."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --latest=false --title "EasyTier $VER (Windows, no-Npcap)" --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "$TAG" release/* --latest=false --title "EasyTier $VER (Windows, no-Npcap)" --notes "$(printf '%b' "$NOTES")"
+          fi
