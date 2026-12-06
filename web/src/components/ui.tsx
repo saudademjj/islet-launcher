@@ -1,11 +1,11 @@
 import { motion } from "motion/react";
 import { Fragment, createContext, forwardRef, useContext, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 
-import { identiconCells } from "../lib/identicon";
+import { identiconEmblem } from "../lib/identicon";
 import { glide } from "../lib/motion";
 import type { InstanceState } from "../store";
 import { Icon, type IconName } from "./Icon";
-import { PX, Sign, type SignMark } from "./Pixel";
+import { Sign, type SignMark } from "./Pixel";
 import { t } from "../lib/i18n";
 
 // ----- buttons ---------------------------------------------------------------
@@ -223,35 +223,41 @@ export function BlockProgress({ ratio, cells = 32, grow }: { ratio: number; cell
 
 // ----- pixel art ----------------------------------------------------------------
 
-/** Geometric 5×5 crest; `build` makes the cells appear one by one.
-    `accent` marks the current item on paper, `hero` sits on forest. */
+/** Handcrafted 12x12 pixel-art emblem snapped to whole pixel scales; `build`
+    pops it in cleanly when previewing a new world, `accent` marks the active
+    item on paper, and `hero` sits on forest/biome surfaces. */
 export function Identicon({ seed, size = 36, accent, hero, build }: { seed: string; size?: number; accent?: boolean; hero?: boolean; build?: boolean }) {
-  const cells = identiconCells(seed);
-  // Cells are whole multiples of the scenery pixel.
-  const cell = Math.max(1, Math.round((size * 0.62) / 5 / PX)) * PX;
+  const emblem = identiconEmblem(seed);
+  const scale = Math.max(1, Math.floor(size / 12));
+  const art = 12 * scale;
   const radius = size >= 40 ? 6 : size >= 28 ? 4 : 3;
-  let order = 0;
+  const svg = build ? (
+    <motion.svg
+      key={emblem.id}
+      className="pixel identicon-art"
+      width={art}
+      height={art}
+      viewBox="0 0 12 12"
+      shapeRendering="crispEdges"
+      aria-hidden
+      initial={{ opacity: 0, scale: 0.72 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+    >
+      {emblem.paths.map((layer) => (
+        <path key={layer.fill} fill={layer.fill} d={layer.d} />
+      ))}
+    </motion.svg>
+  ) : (
+    <svg className="pixel identicon-art" width={art} height={art} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden>
+      {emblem.paths.map((layer) => (
+        <path key={layer.fill} fill={layer.fill} d={layer.d} />
+      ))}
+    </svg>
+  );
   return (
     <div className={`identicon${accent ? " accent" : ""}${hero ? " hero" : ""}`} style={{ width: size, height: size, borderRadius: radius }}>
-      <div className="identicon-grid" style={{ gridTemplateColumns: `repeat(5, ${cell}px)`, gridAutoRows: `${cell}px` }}>
-        {cells.flatMap((row, y) =>
-          row.map((on, x) => {
-            if (!on) return <span key={`${x}-${y}`} />;
-            const delay = build ? 0.12 + (order++) * 0.028 : 0;
-            return build ? (
-              <motion.span
-                key={`${seed}-${x}-${y}`}
-                className="identicon-cell"
-                initial={{ opacity: 0, scale: 0.4 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay, duration: 0.18, ease: [0.2, 0.8, 0.2, 1] }}
-              />
-            ) : (
-              <span key={`${x}-${y}`} className="identicon-cell" />
-            );
-          }),
-        )}
-      </div>
+      {svg}
     </div>
   );
 }

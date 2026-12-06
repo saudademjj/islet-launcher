@@ -225,6 +225,10 @@
   font-weight: 700;
 }
 
+.fact-value-row {
+  min-height: 26px;
+}
+
 .fact-number {
   font-size: var(--text-2xl);
   font-weight: 750;
@@ -376,12 +380,17 @@
   flex-direction: column;
   background: var(--hero);
   color: var(--on-dark);
+  transition: background-color 420ms var(--ease-out);
 }
 
 .stage-land {
   position: absolute;
   inset: 0;
   z-index: -1;
+}
+
+.stage-land .land {
+  animation: none;
 }
 
 .stage-bar {
@@ -432,6 +441,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
+  min-height: 28px;
   font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.12em;
@@ -457,8 +467,11 @@
 .stage-meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
+  min-height: 22px;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: var(--text-sm);
   color: var(--on-dark-muted);
 }
@@ -509,7 +522,7 @@
 /* Parallax: --px runs from -0.5 to 0.5 with the mouse; nearer layers move
    further. Layers start left of the edge so panning never shows a gap. */
 .stage .land {
-  left: -32px;
+  left: -64px;
 }
 
 .stage .land .pixel {

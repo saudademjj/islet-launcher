@@ -392,34 +392,24 @@
   display: grid;
   place-items: center;
   flex: none;
-  background: var(--surface-3);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 
-.identicon-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-}
-
-.identicon-cell {
-  background: var(--text);
+.identicon-art {
+  display: block;
 }
 
 .identicon.accent {
-  background: var(--accent-soft-2);
-}
-
-.identicon.accent .identicon-cell {
-  background: var(--accent-text);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent-soft-2);
 }
 
 .identicon.hero {
   position: relative;
   background: var(--hero-2);
   color: var(--on-dark);
-}
-
-.identicon.hero .identicon-cell {
-  background: var(--on-dark-accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-dark) 12%, transparent);
 }
 
 .card {

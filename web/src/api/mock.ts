@@ -421,7 +421,8 @@ const commands: Record<string, (args: any) => unknown> = {
   bootstrap: () => snapshot(),
   system_memory: ({ id } = {}) => ({ totalMb: 16384, recommendedMb: id && mods.length > 50 ? 5120 : 4096 }),
   frontend_log: ({ message }) => console.info(message),
-  login_configured: () => settings.clientId !== "",
+  // Packaged releases ship with the Mojang-approved Azure Client ID built in.
+  login_configured: () => true,
   update_settings: ({ settings: next }) => (Object.assign(settings, next), snapshot()),
   remove_account: ({ id }) => {
     accounts = accounts.filter((a) => a.id !== id);

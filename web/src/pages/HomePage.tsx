@@ -21,6 +21,20 @@ import { instanceState, overlayOpen, useActiveAccount, useActiveInstance, useAut
 import { t } from "../lib/i18n";
 import { LEVELS, useP2p } from "../lib/p2p";
 
+/** Keeps the previous settled list visible across the 1-frame async fetch
+    when switching to a world whose data is not yet cached, preventing the
+    sections below the stage from collapsing and bouncing back. */
+function useSettled<T>(instance: Instance | null, value: T | null): { instance: Instance; value: T } | null {
+  const [settled, setSettled] = useState<{ instance: Instance; value: T } | null>(null);
+  useEffect(() => {
+    if (instance && value !== null) setSettled({ instance, value });
+    else if (!instance) setSettled(null);
+  }, [instance, value]);
+  if (instance && value !== null) return { instance, value };
+  if (!instance) return null;
+  return settled;
+}
+
 /** Home is a title screen: the current world fills the top of the sheet,
     cut open down to the stone, with the other worlds on a hotbar along the
     stone; its facts sit below the cut, then a short look at its servers
@@ -29,11 +43,11 @@ export function HomePage() {
   const instances = useStore((s) => s.instances);
   const active = useActiveInstance();
   const worlds = useWorlds(active);
-  const servers = useServerList(active);
-  const shots = useScreenshots(active);
+  const servers = useSettled(active, useServerList(active));
+  const shots = useSettled(active, useScreenshots(active));
   // Servers and screenshots share one row when both exist, so the page ends
   // within a screen or so; either alone takes the full width.
-  const pair = Boolean(servers?.length && shots?.length);
+  const pair = Boolean(servers?.value.length && shots?.value.length);
   return (
     <div className="content">
       {active ? <Stage instance={active} worlds={worlds} /> : <Welcome hasInstances={instances.length > 0} />}
@@ -41,8 +55,8 @@ export function HomePage() {
         {active && <Facts instance={active} worlds={worlds} />}
         {active && (
           <div className={pair ? "home-pair" : undefined}>
-            {servers && servers.length > 0 && <Multiplayer instance={active} list={servers} half={pair} />}
-            {shots && shots.length > 0 && <RecentShots instance={active} shots={shots} half={pair} />}
+            {servers && servers.value.length > 0 && <Multiplayer instance={servers.instance} list={servers.value} half={pair} />}
+            {shots && shots.value.length > 0 && <RecentShots instance={shots.instance} shots={shots.value} half={pair} />}
           </div>
         )}
         {instances.length === 1 && active && <NewWorlds />}
@@ -293,17 +307,19 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
     }
   })();
 
+  const continueWorld = state === "ready" && worlds?.quickPlay ? (worlds.worlds[0] ?? null) : null;
+
   return (
     <section ref={parallax.ref} onMouseMove={parallax.onMouseMove} onMouseLeave={parallax.onMouseLeave} className={`stage ${phase}`} style={biomeStyle(biome, phase)}>
       <HeroSky seed={instance.id} />
-      {/* Switching worlds travels: the old land leaves to the left while the new one arrives from the right. */}
+      {/* Switching worlds glides smoothly: the old land fades left while the new one enters from the right, within the overscan margin so no edge gap appears. */}
       <AnimatePresence initial={false}>
         <motion.div
           key={instance.id}
           className="stage-land"
-          initial={{ x: 160, opacity: 0 }}
-          animate={{ x: 0, opacity: 1, transition: { duration: 0.75, ease: [0.2, 0.8, 0.2, 1] } }}
-          exit={{ x: -160, opacity: 0, transition: { duration: 0.45, ease: [0.4, 0, 1, 1] } }}
+          initial={{ x: 28, opacity: 0 }}
+          animate={{ x: 0, opacity: 1, transition: { duration: 0.42, ease: [0.2, 0.8, 0.2, 1] } }}
+          exit={{ x: -28, opacity: 0, transition: { duration: 0.28, ease: [0.4, 0, 1, 1] } }}
         >
           {/* Each land keeps its own biome, so the one leaving does not recolour. */}
           <div style={biomeStyle(biome, phase)}>
@@ -319,8 +335,8 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
         <motion.div
           key={instance.id}
           className="stage-intro"
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0, transition: { duration: 0.45, ease: [0.2, 0.8, 0.2, 1] } }}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.24, ease: [0.2, 0.8, 0.2, 1] } }}
         >
           <div className="stage-eyebrow">
             <Identicon seed={instance.id} size={26} hero />
@@ -388,23 +404,29 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
             {t("日志", "Log")}
           </Button>
         </div>
-        {state === "ready" && worlds?.quickPlay && worlds.worlds[0] && (
-          <motion.button
-            type="button"
-            className="btn btn-hero stage-continue"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0, transition: { delay: 0.2, duration: 0.4, ease: [0.2, 0.8, 0.2, 1] } }}
-            onClick={() => void s.launchInstance(instance.id, worlds.worlds[0].folder)}
-          >
-            <Icon name="play" />
-            <span className="stage-continue-label">
-              {t("继续存档", "Continue")}
-              {worlds.worlds[0].icon ? <img className="stage-continue-icon" src={worlds.worlds[0].icon} alt="" /> : <Icon name="map" />}
-              <span className="truncate">{worlds.worlds[0].name || worlds.worlds[0].folder}</span>
-            </span>
-            {worlds.worlds[0].modifiedMs && <span className="stage-continue-when">{formatRelative(worlds.worlds[0].modifiedMs)}</span>}
-          </motion.button>
-        )}
+        <div className="stage-continue-slot">
+          <AnimatePresence mode="wait" initial={false}>
+            {continueWorld && (
+              <motion.button
+                key={`${instance.id}:${continueWorld.folder}`}
+                type="button"
+                className="btn btn-hero stage-continue"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1, transition: { duration: 0.2, ease: [0.2, 0.8, 0.2, 1] } }}
+                exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                onClick={() => void s.launchInstance(instance.id, continueWorld.folder)}
+              >
+                <Icon name="play" />
+                <span className="stage-continue-label">
+                  {t("继续存档", "Continue")}
+                  {continueWorld.icon ? <img className="stage-continue-icon" src={continueWorld.icon} alt="" /> : <Icon name="map" />}
+                  <span className="truncate">{continueWorld.name || continueWorld.folder}</span>
+                </span>
+                {continueWorld.modifiedMs && <span className="stage-continue-when">{formatRelative(continueWorld.modifiedMs)}</span>}
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
         <AnimatePresence>{room && <StageRoom key="room" />}</AnimatePresence>
       </div>
       <Hotbar activeId={instance.id} />
@@ -440,7 +462,8 @@ function Hotbar({ activeId }: { activeId: string }) {
   const rest = s.instances.length - slots.length;
   const travel = (id: string) => {
     if (id !== activeId) s.setActiveInstance(id);
-    document.querySelector(".content")?.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+    const scroller = document.querySelector(".content");
+    if (scroller && scroller.scrollTop > 0) scroller.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
   };
   const travelTo = useRef(travel);
   travelTo.current = travel;
@@ -584,7 +607,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
     <motion.div className="facts" variants={item}>
       <button type="button" className="fact" onClick={() => s.openManage(instance.id, "saves")}>
         <span className="fact-label">{t("存档", "Saves")}</span>
-        <div className="row items-baseline gap-6">
+        <div className="row items-baseline gap-6 fact-value-row">
           <Roll className="fact-number" value={worlds ? worlds.worlds.length : "··"} />
           <span className="fact-unit">{t("个", "")}</span>
         </div>
@@ -595,7 +618,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
       </button>
       <button type="button" className="fact" onClick={() => s.openManage(instance.id)}>
         <span className="fact-label">{t("内存", "Memory")}</span>
-        <div className="row items-baseline gap-6">
+        <div className="row items-baseline gap-6 fact-value-row">
           <Roll className="fact-number" value={memory >= 1024 && memory % 1024 === 0 ? memory / 1024 : memory} />
           <span className="fact-unit">{memory >= 1024 && memory % 1024 === 0 ? "GB" : "MB"}</span>
           <span className="fact-blocks" aria-hidden>
@@ -612,7 +635,9 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
       ) : (
         <button type="button" className="fact" onClick={() => s.openManage(instance.id)}>
           <span className="fact-label">Java</span>
-          <span className="fact-number fact-word">{javaName}</span>
+          <div className="row items-baseline gap-6 fact-value-row">
+            <span className="fact-number fact-word">{javaName}</span>
+          </div>
           <span className="fact-sub truncate">{javaCustom ? javaCustom : t("自动匹配", "Automatic")}</span>
           <Icon name="chevronRight" className="fact-go" />
         </button>
@@ -645,7 +670,7 @@ function ModsFact({ instance, stats, insights }: { instance: Instance; stats: Wo
   return (
     <button type="button" className="fact" onClick={() => openManage(instance.id, "mods")}>
       <span className="fact-label">{t("模组", "Mods")}</span>
-      <div className="row items-baseline gap-6">
+      <div className="row items-baseline gap-6 fact-value-row">
         <Roll className="fact-number" value={stats?.mods ?? "··"} />
         <span className="fact-unit">{t("个", "")}</span>
       </div>

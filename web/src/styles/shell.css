@@ -651,24 +651,29 @@ button.status-seg:hover {
 .intro-word {
   display: grid;
   justify-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 .intro-han {
   display: flex;
   gap: var(--space-2);
   font-family: var(--font-pixel);
   font-size: 48px;
-  line-height: 48px;
+  font-weight: 400;
+  line-height: 64px;
+  letter-spacing: 0;
   color: var(--on-dark);
+  -webkit-font-smoothing: none;
 }
 .intro-latin {
   display: flex;
-  margin-right: -0.5em;
+  gap: 8px;
   font-family: var(--font-pixel);
-  font-size: 12px;
-  line-height: 12px;
-  letter-spacing: 0.5em;
+  font-size: var(--px-font);
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0;
   color: var(--on-dark-muted);
+  -webkit-font-smoothing: none;
 }
 .intro-bar {
   width: 100%;
@@ -683,7 +688,8 @@ button.status-seg:hover {
   animation: intro-bar 400ms steps(8, end) var(--d) both;
 }
 .intro:not(.wait) .intro-latin span {
-  animation: intro-appear 1ms steps(1, end) var(--d) both;
+  display: inline-block;
+  animation: intro-appear 160ms var(--ease-out) var(--d) both;
 }
 
 @keyframes intro-drop {
@@ -754,9 +760,11 @@ button.status-seg:hover {
 @keyframes intro-appear {
   from {
     opacity: 0;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
+    transform: none;
   }
 }
 @keyframes intro-stage-out {

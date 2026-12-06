@@ -241,13 +241,20 @@
   flex: none;
 }
 
+/* Reserved row under the start button so switching between worlds with and
+   without a quick-play save keeps the stage height completely steady. */
+.stage-continue-slot {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+}
+
 /* "Continue" under the start button: back into the last save in one
    click, a raised button of its own beside the land. */
 .stage-continue {
   align-self: flex-start;
   justify-content: flex-start;
   max-width: 100%;
-  margin-top: 2px;
   color: var(--on-dark-muted);
   font-size: var(--text-sm);
   font-weight: 600;
