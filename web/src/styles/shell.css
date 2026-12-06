@@ -110,7 +110,7 @@
   align-items: center;
   gap: 12px;
   height: 40px;
-  padding: 0 12px 0 16px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-lg);
   background: transparent;
@@ -140,16 +140,6 @@
   border-radius: var(--radius-lg);
   background: var(--frame-3);
   z-index: -1;
-}
-
-.nav-bar {
-  position: absolute;
-  left: 0;
-  top: 11px;
-  bottom: 11px;
-  width: 3px;
-  border-radius: 0 var(--radius) var(--radius) 0;
-  background: var(--accent);
 }
 
 .nav-item .kbd {

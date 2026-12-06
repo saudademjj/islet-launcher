@@ -995,7 +995,6 @@ html.reduce-motion .signal.scanning i {
 
 .mod-row.picking[aria-selected="true"] {
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .pick-box {

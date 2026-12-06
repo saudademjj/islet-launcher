@@ -445,7 +445,6 @@
 
 .version-row[aria-selected="true"] {
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* The version field in a world's settings: the same rows, under the field. */

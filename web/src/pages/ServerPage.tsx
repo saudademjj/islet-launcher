@@ -152,7 +152,6 @@ export function ServerPage() {
                 const active = !showCreate && project.id === current?.id;
                 return (
                   <button key={project.id} type="button" className={`list-row clickable${active ? " selected" : ""}`} aria-current={active ? "true" : undefined} onClick={() => select(project.id)}>
-                    {active && <span className="selected-bar" />}
                     <Identicon seed={project.id} size={30} />
                     <span className="col" style={{ minWidth: 0, alignItems: "flex-start" }}>
                       <span className="server-list-name">{project.name}</span>

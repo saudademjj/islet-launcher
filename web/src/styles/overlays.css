@@ -678,7 +678,7 @@ html.reduce-motion *::after {
   gap: 12px;
   width: 100%;
   min-height: 44px;
-  padding: 6px 12px 6px 16px;
+  padding: 6px 12px;
   border: 0;
   border-radius: var(--radius-lg);
   background: transparent;
@@ -688,18 +688,6 @@ html.reduce-motion *::after {
 
 .palette-item[aria-selected="true"] {
   background: var(--frame-3);
-}
-
-/* The chosen row gets the grass-green bar the sidebar uses. */
-.palette-item[aria-selected="true"]::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 9px;
-  bottom: 9px;
-  width: 3px;
-  border-radius: var(--radius-sm);
-  background: var(--on-dark-accent);
 }
 
 .palette-icon {

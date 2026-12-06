@@ -25,11 +25,7 @@ const NAV: { page: Page; label: string; icon: IconName; key: string }[] = [
 /** The current page's mark: one block that slides between whichever
     destination is current, in the list or at the foot. */
 function NavHighlight() {
-  return (
-    <motion.span layoutId="nav-highlight" className="nav-highlight" transition={glide}>
-      <span className="nav-bar" />
-    </motion.span>
-  );
+  return <motion.span layoutId="nav-highlight" className="nav-highlight" transition={glide} />;
 }
 
 export function Sidebar() {

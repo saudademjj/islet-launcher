@@ -765,15 +765,6 @@
   background: var(--accent-soft);
 }
 
-.selected-bar {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: var(--accent);
-}
-
 .picker {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -811,7 +802,6 @@
 
 .picker-row[aria-selected="true"] {
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .virtual {
