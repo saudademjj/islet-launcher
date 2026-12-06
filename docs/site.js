@@ -110,7 +110,7 @@
       features: [
         {
           title: "体积小巧",
-          desc: "草岛使用 Rust 内核和系统自带的 WebView。Windows 安装包大小为 5 MB，启动后直接显示主界面。",
+          desc: "草岛使用 Rust 内核和系统自带的 WebView。Windows 安装包大小为 5 MB，程序启动后直接显示主界面。",
         },
         {
           title: "点对点联机",
@@ -136,7 +136,7 @@
       alsoItems: [
         "支持 Fabric / Forge / NeoForge 等 8 种加载器",
         "一键 SSH 云端开服",
-        "支持从 HMCL / PCL / Prism / MultiMC 搬家",
+        "支持从 HMCL / PCL / Prism / MultiMC 导入世界",
         "零遥测，令牌仅存系统钥匙串",
       ],
       perfLink: "查看性能实测 →",
@@ -147,7 +147,7 @@
         worlds: {
           tab: "世界",
           title: "世界",
-          caption: "此页面用独立卡片显示每个世界。每张卡片单独保存该世界的游戏版本、加载器、存档与像素生物群系。",
+          caption: "此页面用独立卡片显示每个世界。每个世界单独保存游戏版本、加载器、存档与像素生物群系。",
           alt: "世界页：每个世界一张卡片，各有各的生物群系",
         },
         multiplayer: {
@@ -210,7 +210,7 @@
       lbClose: "关闭",
     },
     en: {
-      pageTitle: "Islet · A tiny, fast launcher for Minecraft: Java Edition",
+      pageTitle: "Islet · A small, fast launcher for Minecraft: Java Edition",
       pageDesc: "A small, fast, independent third-party launcher for Minecraft: Java Edition built with Rust and Tauri. Each world runs in isolation.",
       brandName: "Islet",
       navFeatures: "Features",
@@ -249,7 +249,7 @@
       features: [
         {
           title: "Compact size",
-          desc: "Islet uses a Rust core and the system WebView. The Windows installer is 5 MB and opens directly to the main window.",
+          desc: "Islet uses a Rust core and the system WebView. The Windows installer is 5 MB, and the launcher opens directly to the main window.",
         },
         {
           title: "Peer-to-peer multiplayer",
@@ -261,7 +261,7 @@
         },
         {
           title: "Crash diagnosis",
-          desc: "Islet reads the game crash log and identifies the probable cause. For common errors, Islet shows a button to apply the fix.",
+          desc: "Islet reads the game crash log and identifies the probable cause. For common errors, Islet shows a button to correct the error.",
         },
         {
           title: "Automatic download",
@@ -269,7 +269,7 @@
         },
         {
           title: "World isolation",
-          desc: "Each world uses a separate directory for its game version, loader, mods, and save files. Each world also displays an independent pixel landscape.",
+          desc: "Each world uses a separate directory for its game version, loader, mods, and save files. Each world also shows an independent pixel landscape.",
         },
       ],
       alsoItems: [
@@ -286,7 +286,7 @@
         worlds: {
           tab: "Worlds",
           title: "Worlds",
-          caption: "This page shows each world on a separate card. Each card keeps its own game version, loader, save files, and pixel biome.",
+          caption: "This page shows each world on a separate card. Each world keeps its own game version, loader, save files, and pixel biome.",
           alt: "Worlds page showing a card for each world with its own pixel biome",
         },
         multiplayer: {
@@ -304,7 +304,7 @@
         crash: {
           tab: "Crash help",
           title: "Crash help",
-          caption: "This dialog reads the crash log and lists the probable causes. For common issues, each entry includes a direct button to apply the fix.",
+          caption: "This dialog reads the crash log and lists the probable causes. For common issues, each entry includes a button to correct the error.",
           alt: "Crash dialog listing likely causes, each with a fix button",
         },
       },
