@@ -32,7 +32,7 @@ jobs:
             platform: windows-arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@1.95
         with:
@@ -103,7 +103,7 @@ jobs:
           Compress-Archive -Path "$stage\*" -DestinationPath $zip -Force
           Get-Item $zip | Format-Table Name, Length
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: easytier-${{ matrix.platform }}
           path: dist/*.zip
@@ -113,7 +113,7 @@ jobs:
     needs: [build]
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
 

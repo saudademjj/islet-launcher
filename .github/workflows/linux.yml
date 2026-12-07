@@ -19,9 +19,9 @@ jobs:
             deb: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -49,7 +49,7 @@ jobs:
           mkdir -p build
           cp target/release/bundle/appimage/*.AppImage "build/Islet-$version-${{ matrix.arch }}.AppImage"
           cp target/release/bundle/deb/*.deb "build/Islet-$version-${{ matrix.deb }}.deb"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Islet-Linux-${{ matrix.arch }}
           path: |
