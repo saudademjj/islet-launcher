@@ -107,8 +107,8 @@ def main() -> None:
         "",
         "| 资源 | 许可证 | 说明 |",
         "|---|---|---|",
-        "| [EasyTier](https://github.com/EasyTier/EasyTier) 2.6.4（easytier-core、easytier-cli） | LGPL-3.0 | 第一次联机时按平台下载到 `tools/easytier-2.6.4` 并校验 SHA-256，以独立子进程在 `--no-tun` 模式下运行，不随安装包分发。macOS / Linux 使用上游官方发布包；Windows 使用由本仓库 `.github/workflows/easytier-windows.yml` 基于上游 v2.6.4 源码结合 `scripts/patch-easytier-no-npcap.py` 构建的无 Npcap（不含 `Packet.dll`）版本，完整 LGPL-3.0 许可证与补丁说明见 `easytier-v2.6.4` 发布页。用户可随时自行编译并替换同版本程序。 |",
-        "| [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 12px 字体子集 | SIL OFL 1.1 | 内嵌在前端界面中，仅含界面用到的字符，由 `scripts/subset-font.py` 生成；完整版权声明与 SIL OFL 1.1 正文见 `web/src/assets/fonts/OFL-fusion-pixel.txt`、安装包 `licenses/OFL-fusion-pixel.txt` 及软件内「设置 → 关于 → 许可证」。 |",
+        "| [EasyTier](https://github.com/EasyTier/EasyTier) 2.6.4（easytier-core、easytier-cli） | LGPL-3.0 | 第一次联机时按平台下载到 `tools/easytier-2.6.4`（Windows 为 `tools/easytier-2.6.4-no-npcap`）并校验 SHA-256，以独立子进程在 `--no-tun` 模式下运行，不随安装包分发。macOS / Linux 使用上游官方发布包；Windows 使用由本仓库 `.github/workflows/easytier-windows.yml` 基于上游 v2.6.4 源码结合 `scripts/patch-easytier-no-npcap.py` 构建的无 Npcap（不含 `Packet.dll`）版本，完整 LGPL-3.0 许可证与补丁说明见 `easytier-v2.6.4` 发布页。用户可随时自行编译并替换同版本程序。 |",
+        "| [Fusion Pixel](https://github.com/TakWolf/fusion-pixel-font) 12px 字体子集 | SIL OFL 1.1 | 内嵌在前端界面与官网中，仅含界面用到的字符，由 `scripts/subset-font.py` 生成；完整版权声明与 SIL OFL 1.1 正文见 `web/src/assets/fonts/OFL-fusion-pixel.txt`、`docs/assets/OFL-fusion-pixel.txt`、安装包 `licenses/OFL-fusion-pixel.txt` 及软件内「设置 → 关于 → 许可证」。 |",
         "| [Eclipse Temurin](https://adoptium.net/) JRE | GPL-2.0 with Classpath Exception | 仅在本机缺少适配 Java 版本时按需从 Adoptium 官方接口下载，不随安装包分发。 |",
     ]
     (ROOT / "docs" / "THIRD-PARTY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -106,7 +106,7 @@ Download the packages from the **[latest release](https://github.com/saudademjj/
 
 ## Additional features
 
-- **Loaders**: Fabric, Quilt, Forge, NeoForge, OptiFine, Legacy Fabric, LiteLoader, and Cleanroom.
+- **Loaders**: Fabric, Quilt, Forge, NeoForge, OptiFine (local `.jar` import), Legacy Fabric, LiteLoader, and Cleanroom.
 - **Modpacks and server export**: Browse Modrinth and CurseForge, and import `.mrpack` and `.zip` files. Export a world as a modpack or as a ready-to-run server (`online-mode=true`, client-only mods removed, save data and inventory included).
 - **Cloud server deployment**: Deploy a world to a Linux server over SSH in one step, with automatic Java installation. Start, stop, back up, view the console, and sync mods from Islet. Export a client pack with the server address pre-filled so players download missing mods before they join.
 - **Server creation**: Create a server project from scratch with Vanilla, Fabric, Quilt, Forge, NeoForge, Paper, or Purpur. Add mods or plugins from Modrinth, configure MOTD, difficulty, and whitelist, then export a folder (`sh islet.sh setup`) or deploy over SSH. Islet sets memory, JVM flags, and view distance to match the host machine.
@@ -120,7 +120,7 @@ Download the packages from the **[latest release](https://github.com/saudademjj/
 - **Privacy**: Islet collects no telemetry and stores sign-in tokens only in your system keychain.
 - **Localization and themes**: Supports English and Simplified Chinese, in light and dark themes.
 
-CurseForge search works automatically when built with a CurseForge API key or proxy. You can also enter a free API key in Settings → Download.
+CurseForge search works automatically when built with a read-only CurseForge HTTPS proxy (`MC_LAUNCHER_CURSEFORGE_URL`), or after entering a free personal API key in Settings → Download.
 
 ## Build from source
 

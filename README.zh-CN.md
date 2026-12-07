@@ -106,7 +106,7 @@
 
 ## 更多功能
 
-- **加载器**：支持 Fabric、Quilt、Forge、NeoForge、OptiFine、Legacy Fabric、LiteLoader 和 Cleanroom。
+- **加载器**：支持 Fabric、Quilt、Forge、NeoForge、OptiFine（本地 `.jar` 导入）、Legacy Fabric、LiteLoader 和 Cleanroom。
 - **整合包与服务端导出**：浏览 Modrinth 与 CurseForge，支持导入 `.mrpack` 和 `.zip` 文件。可将世界导出为整合包，或导出为可直接运行的服务端（启用 `online-mode=true`，自动移除仅客户端模组，保留单人存档与背包数据）。
 - **云服务器部署**：通过 SSH 一键将世界部署到 Linux 云服务器并自动安装 Java。可在草岛内启停、备份、查看控制台和同步模组。导出的好友整合包预填服务器地址，进服前自动补齐缺失模组。
 - **服务端创建**：从零创建服务端项目，支持原版、Fabric、Quilt、Forge、NeoForge，以及插件端 Paper 和 Purpur。支持从 Modrinth 添加模组或插件并配置介绍、难度与白名单，随后可导出部署目录（执行 `sh islet.sh setup` 启动）或通过 SSH 一键部署。草岛按目标主机配置自动设置内存、JVM 参数和视距。
@@ -120,7 +120,7 @@
 - **隐私**：不收集任何遥测数据，登录令牌仅保存在系统钥匙串中。
 - **语言与主题**：支持简体中文与 English，提供浅色和深色主题。
 
-若发行版未内置 CurseForge 密钥，可在「设置 → 下载」填入免费的 API Key 以启用 CurseForge 搜索。
+若发行版未配置只读 CurseForge 代理，可在「设置 → 下载」填入个人免费的 API Key 以启用 CurseForge 搜索。
 
 ## 从源码构建
 

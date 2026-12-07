@@ -3,6 +3,7 @@
    no gradients, no translucent materials, no blurry drop shadows.
    Raised controls sit on a solid bottom edge and sink when pressed. */
 
+/* Fusion Pixel Font — Copyright (c) 2022 TakWolf, licensed under SIL OFL 1.1 (assets/OFL-fusion-pixel.txt). */
 @font-face {
   font-family: "Fusion Pixel";
   src: url("assets/fusion-pixel-12.woff2") format("woff2");
