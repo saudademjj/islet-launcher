@@ -26,43 +26,43 @@
     packages: {
       "win-x64-setup": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-x64-setup.exe`,
-        size: 5977110,
+        size: 5831702,
       },
       "win-x64-portable": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-x64-portable.exe`,
-        size: 18479104,
+        size: 17983488,
       },
       "win-arm64-setup": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-arm64-setup.exe`,
-        size: 5255853,
+        size: 5133140,
       },
       "win-arm64-portable": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-arm64-portable.exe`,
-        size: 16236032,
+        size: 15826944,
       },
       "mac-arm64-dmg": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-arm64.dmg`,
-        size: 7972746,
+        size: 7778890,
       },
       "mac-x64-dmg": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-x86_64.dmg`,
-        size: 9132667,
+        size: 8884125,
       },
       "linux-x64-appimage": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-x86_64.AppImage`,
-        size: 89016824,
+        size: 88766968,
       },
       "linux-x64-deb": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-amd64.deb`,
-        size: 11392472,
+        size: 11120514,
       },
       "linux-arm64-appimage": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-aarch64.AppImage`,
-        size: 86514184,
+        size: 86256136,
       },
       "linux-arm64-deb": {
         url: `https://github.com/${REPO}/releases/download/v0.5.6/Islet-0.5.6-arm64.deb`,
-        size: 10772664,
+        size: 10491746,
       },
     },
   };
