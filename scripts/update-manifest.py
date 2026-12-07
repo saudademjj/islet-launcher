@@ -229,7 +229,22 @@ def self_test() -> int:
         tampered = bytes([got_sig[0] ^ 1]) + got_sig[1:]
         assert not ed25519_verify(pub, msg, tampered), f"vector {i} accepted tampered sig"
         assert not ed25519_verify(pub, msg + b"!", got_sig), f"vector {i} accepted tampered msg"
-    print("OK: RFC 8032 Ed25519 vectors 1..3 and tamper checks passed")
+    # Verify interleaved CLI flags + positional packages parsing (used by release.yml).
+    parser = build_parser()
+    parsed = parser.parse_intermixed_args([
+        "release/latest.json",
+        "--version", "0.5.7",
+        "--page", "https://example.com/releases/tag/v0.5.7",
+        "--base-url", "https://example.com/releases/download/v0.5.7/",
+        "--sign-key-env", "UPDATE_SIGNING_KEY",
+        "--verify-pubkey", "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+        "windows-x86_64=release/Islet-0.5.7-x64-setup.exe",
+        "macos-aarch64=release/Islet-0.5.7-arm64.dmg",
+    ])
+    assert parsed.manifest == Path("release/latest.json")
+    assert len(parsed.packages) == 2
+
+    print("OK: RFC 8032 Ed25519 vectors 1..3, tamper checks, and CLI parsing passed")
     return 0
 
 
@@ -254,7 +269,7 @@ def load_signing_seed(args: argparse.Namespace) -> bytes | None:
     return None
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifest", nargs="?", type=Path)
     parser.add_argument("--version")
@@ -269,7 +284,12 @@ def main() -> int:
     parser.add_argument("--keygen", action="store_true", help="generate a fresh Ed25519 signing keypair")
     parser.add_argument("--self-test", action="store_true", help="run RFC 8032 Ed25519 self-tests")
     parser.add_argument("packages", nargs="*", metavar="platform=file")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_intermixed_args()
 
     if args.self_test:
         return self_test()
