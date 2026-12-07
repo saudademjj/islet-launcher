@@ -20,10 +20,18 @@ export function usePatchNotes(): PatchNote[] | null {
   useEffect(() => {
     if (useNews.getState().asked) return;
     useNews.setState({ asked: true });
-    call<PatchNote[]>("patch_notes").then(
-      (list) => useNews.setState({ notes: list }),
-      () => useNews.setState({ notes: [] }),
-    );
+    const fetchNotes = () =>
+      call<PatchNote[]>("patch_notes").then(
+        (list) => useNews.setState({ notes: list }),
+        () => useNews.setState({ notes: [] }),
+      );
+    // Defer the network fetch past first paint and window reveal so TLS root
+    // initialization never slows down launcher startup.
+    if (import.meta.env.MODE === "test") {
+      void fetchNotes();
+      return;
+    }
+    window.setTimeout(() => void fetchNotes(), 800);
   }, []);
   return notes;
 }

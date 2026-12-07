@@ -1,5 +1,5 @@
 import { backend, call, toError } from "../api/backend";
-import type { Instance, Release, Snapshot, SystemMemory } from "../api/types";
+import type { BootstrapSnapshot, Instance, Release, Snapshot, SystemMemory } from "../api/types";
 import { copyToClipboard } from "../lib/clipboard";
 import { isEnglish, lang, preference, rememberLanguage, resolve, t } from "../lib/i18n";
 import { emptySearch, findInstance, MOTION_KEY, noInsights, type Actions, type SliceGet, type SliceSet } from "./types";
@@ -44,9 +44,11 @@ type UiActionKeys =
 export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiActionKeys> {
   return {
     async init() {
+      // One startup IPC call fetches snapshot + startup state and syncs
+      // language/unsaved flags, avoiding a multi-call waterfall before first paint.
       const [, snapshot] = await Promise.all([
         backend().subscribe((event) => get().handleEvent(event)),
-        call<Snapshot>("bootstrap"),
+        call<BootstrapSnapshot>("bootstrap", { english: isEnglish, startup: true }),
       ]);
       // The saved language wins; the page started with the cached one, so
       // reload once if they differ (a reset WebView, or a first run).
@@ -58,18 +60,33 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
           return;
         }
       }
-      void call("set_language", { english: isEnglish }).catch(() => {});
-      // A reload drops any edits the backend was told about.
-      void call("set_unsaved_changes", { unsaved: false }).catch(() => {});
-      void call<boolean>("quit_scheduled").then((quitScheduled) => set({ quitScheduled })).catch(() => {});
       if (isEnglish) backend().setWindowTitle("Islet");
       get().applySnapshot(snapshot);
-      set({ ready: true });
-      void get().checkLogin();
-      get().loadSystemMemory();
-      if (snapshot.settings.checkUpdates) void get().checkUpdate(true);
+      set({
+        ready: true,
+        ...(snapshot.quitScheduled !== undefined ? { quitScheduled: snapshot.quitScheduled } : {}),
+        ...(snapshot.loginConfigured !== undefined ? { loginConfigured: snapshot.loginConfigured } : {}),
+        ...(snapshot.systemMemory !== undefined ? { systemMemory: snapshot.systemMemory } : {}),
+      });
+      // Fall back to individual commands only for test stubs returning a bare Snapshot.
+      if (snapshot.quitScheduled === undefined) {
+        void call("set_language", { english: isEnglish }).catch(() => {});
+        void call("set_unsaved_changes", { unsaved: false }).catch(() => {});
+        void call<boolean>("quit_scheduled").then((quitScheduled) => set({ quitScheduled })).catch(() => {});
+      }
+      if (snapshot.loginConfigured === undefined) void get().checkLogin();
+      if (snapshot.systemMemory === undefined) get().loadSystemMemory();
+      // Defer background update check until after first paint and window reveal
+      // so OS TLS root loading does not compete with startup.
+      if (snapshot.settings.checkUpdates) {
+        const delay = import.meta.env.MODE === "test" ? 0 : 1200;
+        window.setTimeout(() => void get().checkUpdate(true), delay);
+      }
       // Started from a world's desktop shortcut.
-      const shortcut = await call<string | null>("take_startup_launch").catch(() => null);
+      const shortcut =
+        snapshot.startupLaunch !== undefined
+          ? snapshot.startupLaunch
+          : await call<string | null>("take_startup_launch").catch(() => null);
       if (shortcut) get().launchFromShortcut(shortcut);
     },
 
@@ -269,9 +286,13 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
         modSearch: emptySearch(browseKind),
         modVersions: { key: "", project: null, versions: [], loading: false },
       });
-      void get().reloadLocalMods();
-      void get().reloadPacks();
-      if (get().javaRuntimes.length === 0) get().scanJava();
+      if (instance?.loader !== "vanilla" || tab === "mods" || tab === "packs" || tab === "browse") {
+        void get().reloadLocalMods();
+      }
+      if (tab === "packs" || tab === "browse") {
+        void get().reloadPacks();
+      }
+      if (tab === "general" && get().javaRuntimes.length === 0) get().scanJava();
       if (query.trim()) get().searchMods(id, query.trim(), 0, browseKind);
     },
 

@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import type { ReactNode } from "react";
 
 import type { Instance } from "../api/types";
@@ -74,7 +74,7 @@ export function WorldCard({
     useContextMenu.getState().open(e.clientX, e.clientY, worldMenu(instance, state, active));
   };
   return (
-    <motion.div
+    <m.div
       layout="position"
       className={`world${active ? " active" : ""}${onSelect ? " clickable" : ""}`}
       onClick={onSelect}
@@ -126,6 +126,6 @@ export function WorldCard({
           </div>
         )}
       </div>
-    </motion.div>
+    </m.div>
   );
 }

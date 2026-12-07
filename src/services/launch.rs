@@ -371,7 +371,6 @@ impl AppServices {
         if !account.owns_game() {
             return Err(crate::core::accounts::owner_required());
         }
-        let session = self.session_for_account(account).await?;
         let version = load_version(&self.paths, instance)?;
         if matches!(target, LaunchTarget::World(_)) && !launch::supports_quick_play(&version) {
             return Err(AppError::new(
@@ -380,22 +379,40 @@ impl AppServices {
             ));
         }
         let cancel = CancellationToken::new();
-        let http = self.http()?;
         let arch = crate::core::mojang::version::game_arch(&version);
-        let java = runtime::ensure_java_with_source(
-            &http,
-            &self.paths,
-            java_major(&version),
-            instance
-                .java_path
-                .as_deref()
-                .or(settings.java_path.as_deref()),
-            arch,
-            &cancel,
-            None,
-            settings.download_source,
-        )
-        .await?;
+        let override_java = instance
+            .java_path
+            .as_deref()
+            .or(settings.java_path.as_deref());
+        // Run account session preparation concurrently with local Java lookup
+        // (and avoid constructing the TLS HTTP client until a download or SRV
+        // lookup actually needs the network).
+        let resolve_java = async {
+            if let Some(found) = runtime::find_installed_java(
+                &self.paths,
+                java_major(&version),
+                override_java,
+                arch,
+                &cancel,
+            )
+            .await?
+            {
+                return Ok(found);
+            }
+            let http = self.http()?;
+            runtime::ensure_java_with_source(
+                &http,
+                &self.paths,
+                java_major(&version),
+                override_java,
+                arch,
+                &cancel,
+                None,
+                settings.download_source,
+            )
+            .await
+        };
+        let (session, java) = tokio::try_join!(self.session_for_account(account), resolve_java)?;
         let launch_config = instance.launch.over(&settings.launch);
         let jvm_args = launch::split_args(&launch_config.jvm_args)?;
         let options = launch::LaunchOptions {
@@ -445,6 +462,7 @@ impl AppServices {
             LaunchTarget::Server(address) => {
                 // Older versions connect to exactly the host and port given,
                 // so follow the SRV record here as the game's list would.
+                let http = self.http()?;
                 let (host, port) = servers::resolve(&http, address).await?;
                 spec.args.extend(["--server".to_string(), host, "--port".to_string(), port.to_string()]);
             }

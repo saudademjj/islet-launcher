@@ -1,11 +1,11 @@
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
+import { memo, useEffect, useRef, useState } from "react";
 
 import type { Instance, Screenshot, ServerEntry, WorldList } from "../api/types";
 import { Icon } from "../components/Icon";
 import { BrandMark, Celestial, Clouds, Landscape, PX, Stars } from "../components/Pixel";
 import { ServerCard } from "../components/Server";
-import { ShotTile, dayLabel } from "../overlays/Screenshots";
+import { ShotTile, dayLabel } from "../components/ShotTile";
 import { shotTime, useScreenshots } from "../lib/screenshots";
 import { useServerList } from "../lib/servers";
 import { BlockProgress, Button, Identicon, Kbd, Notice, ProgressBar, SectionTitle } from "../components/ui";
@@ -51,7 +51,7 @@ export function HomePage() {
   return (
     <div className="content">
       {active ? <Stage instance={active} worlds={worlds} /> : <Welcome hasInstances={instances.length > 0} />}
-      <motion.div className="page home-below" variants={stagger} initial="initial" animate="animate">
+      <m.div className="page home-below" variants={stagger} initial="initial" animate="animate">
         {active && <Facts instance={active} worlds={worlds} />}
         {active && (
           <div className={pair ? "home-pair" : undefined}>
@@ -61,7 +61,7 @@ export function HomePage() {
         )}
         {instances.length === 1 && active && <NewWorlds />}
         {active && <News />}
-      </motion.div>
+      </m.div>
     </div>
   );
 }
@@ -101,7 +101,7 @@ function ErrorBanner({ error, instance }: { error: LastError; instance: Instance
   // message joins the technical detail behind "Details".
   const detail = (cause ? [error.message, error.detail] : [error.detail]).filter(Boolean).join("\n");
   return (
-    <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto", transition: normal }} exit={{ opacity: 0, height: 0, transition: { duration: 0.15 } }} style={{ overflow: "hidden", paddingBottom: 3 }}>
+    <m.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto", transition: normal }} exit={{ opacity: 0, height: 0, transition: { duration: 0.15 } }} style={{ overflow: "hidden", paddingBottom: 3 }}>
       <Notice
         dark
         tone="danger"
@@ -150,7 +150,7 @@ function ErrorBanner({ error, instance }: { error: LastError; instance: Instance
             ? t("文件校验失败。请重新获取。", "File verification failed. Fetch files again.")
             : <span className="selectable">{error.message}</span>}
       </Notice>
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -171,6 +171,7 @@ const reducedMotion = () =>
 function useParallax() {
   const ref = useRef<HTMLElement>(null);
   const frame = useRef(0);
+  const boxRef = useRef<{ left: number; width: number } | null>(null);
   useEffect(
     () => () => {
       if (frame.current) {
@@ -180,13 +181,24 @@ function useParallax() {
     },
     [],
   );
+  const onMouseEnter = () => {
+    const el = ref.current;
+    if (!el || reducedMotion()) return;
+    const box = el.getBoundingClientRect();
+    boxRef.current = { left: box.left, width: box.width };
+  };
   const onMouseMove = (e: React.MouseEvent) => {
     const el = ref.current;
     if (!el || frame.current || reducedMotion()) return;
     const x = e.clientX;
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
-      const box = el.getBoundingClientRect();
+      let box = boxRef.current;
+      if (!box || box.width <= 0) {
+        const rect = el.getBoundingClientRect();
+        box = { left: rect.left, width: rect.width };
+        boxRef.current = box;
+      }
       if (box.width > 0) el.style.setProperty("--px", ((x - box.left) / box.width - 0.5).toFixed(3));
     });
   };
@@ -195,29 +207,30 @@ function useParallax() {
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     }
+    boxRef.current = null;
     ref.current?.style.setProperty("--px", "0");
   };
-  return { ref, onMouseMove, onMouseLeave };
+  return { ref, onMouseEnter, onMouseMove, onMouseLeave };
 }
 
 /** Sun or moon by the local time (low at dawn and dusk), stars at night,
     clouds always. */
-function HeroSky({ seed }: { seed: string }) {
+const HeroSky = memo(function HeroSky({ seed }: { seed: string }) {
   const night = isNight();
   return (
     <>
       {night && <Stars seed={seed} cols={150} rows={14} unit={3} className="hero-stars" />}
-      <motion.div
+      <m.div
         className="hero-celestial"
         initial={{ y: 14, opacity: 0 }}
         animate={{ y: 0, opacity: 1, transition: { delay: 0.12, duration: 0.6, ease: [0.2, 0.8, 0.2, 1] } }}
       >
         <Celestial night={night} />
-      </motion.div>
+      </m.div>
       <Clouds seed={seed} cols={150} rows={8} unit={3} className="hero-sky" />
     </>
   );
-}
+});
 
 /** Greeting on the left, creation on the right; also the window's drag area. */
 function StageBar() {
@@ -310,11 +323,11 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
   const continueWorld = state === "ready" && worlds?.quickPlay ? (worlds.worlds[0] ?? null) : null;
 
   return (
-    <section ref={parallax.ref} onMouseMove={parallax.onMouseMove} onMouseLeave={parallax.onMouseLeave} className={`stage ${phase}`} style={biomeStyle(biome, phase)}>
+    <section ref={parallax.ref} onMouseEnter={parallax.onMouseEnter} onMouseMove={parallax.onMouseMove} onMouseLeave={parallax.onMouseLeave} className={`stage ${phase}`} style={biomeStyle(biome, phase)}>
       <HeroSky seed={instance.id} />
       {/* Switching worlds glides smoothly: the old land fades left while the new one enters from the right, within the overscan margin so no edge gap appears. */}
       <AnimatePresence initial={false}>
-        <motion.div
+        <m.div
           key={instance.id}
           className="stage-land"
           initial={{ x: 28, opacity: 0 }}
@@ -326,13 +339,13 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
             <Landscape seed={instance.id} unit={PX} cols={150} ground={[6, 8]} sky={8} treesFrom={50} treeChance={0.4} far={[12, 16]} near={[9, 12]} biome={biome} soilDepth={2} />
           </div>
           <SceneCover id={instance.id} full className="stage-cover" />
-        </motion.div>
+        </m.div>
       </AnimatePresence>
 
       <StageBar />
       <div className="stage-body">
         <AnimatePresence>{s.lastError?.instanceId === instance.id && <ErrorBanner key="error" error={s.lastError} instance={instance} />}</AnimatePresence>
-        <motion.div
+        <m.div
           key={instance.id}
           className="stage-intro"
           initial={{ opacity: 0, y: 4 }}
@@ -357,11 +370,11 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
               </>
             )}
           </div>
-        </motion.div>
+        </m.div>
 
         <AnimatePresence initial={false}>
           {(install || justInstalled) && (
-            <motion.div
+            <m.div
               key="progress"
               className="hero-progress"
               initial={{ height: 0, opacity: 0 }}
@@ -379,7 +392,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
                   <BlockProgress ratio={1} grow />
                 </div>
               )}
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
 
@@ -407,7 +420,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
         <div className="stage-continue-slot">
           <AnimatePresence mode="wait" initial={false}>
             {continueWorld && (
-              <motion.button
+              <m.button
                 key={`${instance.id}:${continueWorld.folder}`}
                 type="button"
                 className="btn btn-hero stage-continue"
@@ -423,7 +436,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
                   <span className="truncate">{continueWorld.name || continueWorld.folder}</span>
                 </span>
                 {continueWorld.modifiedMs && <span className="stage-continue-when">{formatRelative(continueWorld.modifiedMs)}</span>}
-              </motion.button>
+              </m.button>
             )}
           </AnimatePresence>
         </div>
@@ -507,7 +520,7 @@ function Hotbar({ activeId }: { activeId: string }) {
             title={`${world.name} · ${i + 1}`}
             onClick={() => travel(world.id)}
           >
-            {on && <motion.span layoutId="hotbar-frame" className="hotbar-frame" transition={glide} />}
+            {on && <m.span layoutId="hotbar-frame" className="hotbar-frame" transition={glide} />}
             <Identicon seed={world.id} size={36} hero />
             <span className="hotbar-key">{i + 1}</span>
             {s.runningIds.includes(world.id) && <span className="hotbar-live" />}
@@ -540,7 +553,7 @@ function StageRoom() {
   const host = status.role === "host";
   const share = host ? status.code : status.address;
   return (
-    <motion.div
+    <m.div
       className="stage-room"
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0, transition: normal }}
@@ -559,7 +572,7 @@ function StageRoom() {
           <span className="mono truncate">{share}</span>
         </button>
       )}
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -594,7 +607,7 @@ function InstallProgressView() {
     account already lives in the sidebar.) */
 function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | null }) {
   const s = usePick((s) => ({ settings: s.settings, openManage: s.openManage, insights: s.modInsights }));
-  const stats = useWorldStats(instance);
+  const stats = useWorldStats(instance, instance.loader !== "vanilla");
   const autoMemory = useAutoMemory(instance);
   const automatic = instance.memoryMb == null && s.settings.memoryAuto;
   const memory = instance.memoryMb ?? (automatic ? (autoMemory ?? s.settings.memoryMb) : s.settings.memoryMb);
@@ -604,7 +617,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
   const javaName = javaCustom ? (javaMajor ? `Java ${javaMajor}` : t("指定路径", "Custom path")) : t("自动", "Auto");
 
   return (
-    <motion.div className="facts" variants={item}>
+    <m.div className="facts" variants={item}>
       <button type="button" className="fact" onClick={() => s.openManage(instance.id, "saves")}>
         <span className="fact-label">{t("存档", "Saves")}</span>
         <div className="row items-baseline gap-6 fact-value-row">
@@ -642,7 +655,7 @@ function Facts({ instance, worlds }: { instance: Instance; worlds: WorldList | n
           <Icon name="chevronRight" className="fact-go" />
         </button>
       )}
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -655,9 +668,9 @@ function Roll({ value, className }: { value: string | number; className: string 
     mounted.current = true;
   }, []);
   return (
-    <motion.span key={value} className={`roll ${className}`} initial={mounted.current ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0, transition: normal }}>
+    <m.span key={value} className={`roll ${className}`} initial={mounted.current ? { opacity: 0, y: 8 } : false} animate={{ opacity: 1, y: 0, transition: normal }}>
       {value}
-    </motion.span>
+    </m.span>
   );
 }
 
@@ -696,7 +709,7 @@ function ModsFact({ instance, stats, insights }: { instance: Instance; stats: Wo
 function Multiplayer({ instance, list, half }: { instance: Instance; list: ServerEntry[]; half: boolean }) {
   const openManage = useStore((s) => s.openManage);
   return (
-    <motion.section variants={item} initial="initial" animate="animate" style={{ marginTop: 30, minWidth: 0 }}>
+    <m.section variants={item} initial="initial" animate="animate" style={{ marginTop: 30, minWidth: 0 }}>
       <SectionTitle
         trailing={
           <button type="button" className="link" onClick={() => openManage(instance.id, "servers")}>
@@ -711,7 +724,7 @@ function Multiplayer({ instance, list, half }: { instance: Instance; list: Serve
           <ServerCard key={`${server.index}:${server.address}`} instance={instance} server={server} compact />
         ))}
       </div>
-    </motion.section>
+    </m.section>
   );
 }
 
@@ -720,7 +733,7 @@ function Multiplayer({ instance, list, half }: { instance: Instance; list: Serve
 function RecentShots({ instance, shots, half }: { instance: Instance; shots: Screenshot[]; half: boolean }) {
   const s = usePick((s) => ({ openManage: s.openManage, openModal: s.openModal }));
   return (
-    <motion.section variants={item} initial="initial" animate="animate" style={{ marginTop: 30, minWidth: 0 }}>
+    <m.section variants={item} initial="initial" animate="animate" style={{ marginTop: 30, minWidth: 0 }}>
       <SectionTitle
         trailing={
           <button type="button" className="link" onClick={() => s.openManage(instance.id, "shots")}>
@@ -735,7 +748,7 @@ function RecentShots({ instance, shots, half }: { instance: Instance; shots: Scr
           <ShotTile key={shot.name} id={instance.id} shot={shot} index={i} label={dayLabel(shotTime(shot))} onOpen={() => s.openModal({ kind: "shot", id: instance.id, name: shot.name })} />
         ))}
       </div>
-    </motion.section>
+    </m.section>
   );
 }
 
@@ -746,7 +759,7 @@ function News() {
   const s = usePick((s) => ({ openUrl: s.openUrl }));
   if (!notes || notes.length === 0) return null;
   return (
-    <motion.section variants={item} style={{ marginTop: 30 }}>
+    <m.section variants={item} style={{ marginTop: 30 }}>
       <SectionTitle>{t("版本动态", "What's new")}</SectionTitle>
       <div className="news">
         {notes.slice(0, 3).map((note) => (
@@ -774,7 +787,7 @@ function News() {
           </article>
         ))}
       </div>
-    </motion.section>
+    </m.section>
   );
 }
 
@@ -782,7 +795,7 @@ function News() {
 function NewWorlds() {
   const s = usePick((s) => ({ openCreate: s.openCreate, fileBusy: s.fileBusy, chooseFiles: s.chooseFiles, fileOperation: s.fileOperation }));
   return (
-    <motion.section variants={item} style={{ marginTop: 30 }}>
+    <m.section variants={item} style={{ marginTop: 30 }}>
       <SectionTitle>{t("开辟新世界", "Start another world")}</SectionTitle>
       <div className="starts">
         <button type="button" className="start" onClick={s.openCreate}>
@@ -804,7 +817,7 @@ function NewWorlds() {
           <Icon name="chevronRight" className="faint" />
         </button>
       </div>
-    </motion.section>
+    </m.section>
   );
 }
 
@@ -864,15 +877,15 @@ function Welcome({ hasInstances }: { hasInstances: boolean }) {
             <h1 className="stage-title">{t("开始使用", "Get started")}</h1>
           </div>
         </div>
-        <motion.div className="steps" variants={stagger} initial="initial" animate="animate">
+        <m.div className="steps" variants={stagger} initial="initial" animate="animate">
           {steps.map((step, i) => (
-            <motion.div key={step.title} className={`step${step.done ? " done" : ""}`} variants={item}>
+            <m.div key={step.title} className={`step${step.done ? " done" : ""}`} variants={item}>
               <div className="step-index mono">{step.done ? <Icon name="check" /> : i + 1}</div>
               <div className="step-title">{step.title}</div>
               {!step.done && step.action}
-            </motion.div>
+            </m.div>
           ))}
-        </motion.div>
+        </m.div>
       </div>
     </section>
   );

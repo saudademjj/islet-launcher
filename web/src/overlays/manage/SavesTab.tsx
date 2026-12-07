@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 
 import type { Instance } from "../../api/types";
 import { BrandMark } from "../../components/Pixel";
@@ -76,7 +76,7 @@ export function SavesTab({ instance, onOpenTools }: { instance: Instance; onOpen
         ) : (
           <div className="world-tiles">
             {worlds.map((world, index) => (
-              <motion.div
+              <m.div
                 key={world.folder}
                 className="world-tile clickable"
                 role="button"
@@ -120,7 +120,7 @@ export function SavesTab({ instance, onOpenTools }: { instance: Instance; onOpen
                     {t("进入存档", "Open save")}
                   </Button>
                 </span>
-              </motion.div>
+              </m.div>
             ))}
           </div>
         )}

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Celestial, Clouds, Landscape, PX, Stars } from "../components/Pixel";
@@ -95,7 +95,7 @@ function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready
   const night = phase === "night";
   const tip = useMemo(() => TIPS[Math.floor(Math.random() * TIPS.length)], []);
   return (
-    <motion.div
+    <m.div
       className={`enter ${phase}`}
       style={biomeStyle(biome, phase)}
       role="status"
@@ -110,13 +110,13 @@ function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready
         <Celestial night={night} />
       </div>
       {/* The camera sinks toward the ground while the world loads. */}
-      <motion.div
+      <m.div
         className="enter-land"
         initial={{ y: 70 }}
         animate={{ y: 0, transition: { duration: 1.6, ease: [0.2, 0.8, 0.2, 1] } }}
       >
         <Landscape seed={id} unit={PX} cols={170} ground={[7, 10]} sky={8} treesFrom={0} treeChance={0.35} far={[13, 18]} near={[10, 14]} biome={biome} soilDepth={3} />
-      </motion.div>
+      </m.div>
       <SceneCover id={id} full className="enter-cover" />
 
       <div className="enter-top" data-tauri-drag-region>
@@ -125,7 +125,7 @@ function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready
         </Button>
       </div>
 
-      <motion.div
+      <m.div
         className="enter-body"
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0, transition: { delay: 0.12, duration: 0.45, ease: [0.2, 0.8, 0.2, 1] } }}
@@ -133,13 +133,13 @@ function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready
         <span className="enter-eyebrow">{ready ? t("世界已就绪", "World ready") : t("正在进入世界", "Entering the world")}</span>
         <span className="enter-name">{name}</span>
         {ready ? <span className="enter-ready">{t("祝你玩得开心", "Have fun")}</span> : <BlockLoader />}
-      </motion.div>
+      </m.div>
 
       <div className="enter-tip">
         <span className="enter-tip-label">{t("小贴士", "Tip")}</span>
         {tip}
       </div>
-    </motion.div>
+    </m.div>
   );
 }
 

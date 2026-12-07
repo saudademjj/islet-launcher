@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
 import { call, toError } from "../api/backend";
@@ -214,12 +214,12 @@ export function ModpackBrowser() {
             </div>
             <AnimatePresence mode="wait">
               {!chosen ? (
-                <motion.div key="hint" className="browse-versions browse-placeholder" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: normal }} exit={{ opacity: 0 }}>
+                <m.div key="hint" className="browse-versions browse-placeholder" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: normal }} exit={{ opacity: 0 }}>
                   <Icon name="pack" size={32} />
                   <span>{t("未选择整合包", "No modpack selected")}</span>
-                </motion.div>
+                </m.div>
               ) : (
-                <motion.div key={chosen.project_id} className="browse-versions card" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0, transition: normal }} exit={{ opacity: 0 }}>
+                <m.div key={chosen.project_id} className="browse-versions card" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0, transition: normal }} exit={{ opacity: 0 }}>
                   <div className="card-header browse-versions-head">
                     <ModIcon src={chosen.icon_url} seed={chosen.project_id} size={24} glyph="pack" />
                     <span className="card-title truncate" style={{ flex: 1 }}>{chosen.title}</span>
@@ -261,7 +261,7 @@ export function ModpackBrowser() {
                       {t("会导入为独立的新世界，不影响现有世界。", "Imports as a new world without affecting existing ones.")}
                     </span>
                   </div>
-                </motion.div>
+                </m.div>
               )}
             </AnimatePresence>
           </div>

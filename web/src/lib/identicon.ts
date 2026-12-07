@@ -459,8 +459,14 @@ function compile(spec: EmblemSpec): IdenticonEmblem {
   return { id: spec.id, paths };
 }
 
-export const EMBLEMS: readonly IdenticonEmblem[] = SPECS.map(compile);
+const CACHE: (IdenticonEmblem | undefined)[] = new Array(SPECS.length);
+
+function getEmblem(index: number): IdenticonEmblem {
+  return (CACHE[index] ??= compile(SPECS[index]));
+}
+
+export const EMBLEMS: readonly IdenticonEmblem[] = /*#__PURE__*/ SPECS.map(compile);
 
 export function identiconEmblem(seed: string): IdenticonEmblem {
-  return EMBLEMS[hashSeed(seed) % EMBLEMS.length];
+  return getEmblem(hashSeed(seed) % SPECS.length);
 }

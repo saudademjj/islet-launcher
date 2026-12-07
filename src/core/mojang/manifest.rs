@@ -1,13 +1,29 @@
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::core::error::{AppError, AppResult};
 use crate::core::paths::AppPaths;
-use crate::core::util::{atomic_write, now_millis};
+use crate::core::util::{atomic_write_cache, now_millis};
 
 const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const CACHE_TTL_MS: i64 = 60 * 60 * 1000;
+
+/// In-memory copy of the version manifest so repeated installs, loader lookups
+/// and version pickers avoid re-reading and re-parsing ~250 KiB of JSON.
+struct MemoryCache {
+    path: PathBuf,
+    fetched_at: i64,
+    manifest: VersionManifest,
+}
+
+static MEMORY_CACHE: OnceLock<Mutex<Option<MemoryCache>>> = OnceLock::new();
+
+fn memory_cache() -> &'static Mutex<Option<MemoryCache>> {
+    MEMORY_CACHE.get_or_init(|| Mutex::new(None))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +84,21 @@ pub async fn load_manifest(
     force_refresh: bool,
 ) -> AppResult<VersionList> {
     let cache_path = paths.version_manifest_file();
+    let now = now_millis();
+
+    if !force_refresh
+        && let Ok(guard) = memory_cache().lock()
+        && let Some(entry) = guard.as_ref()
+        && entry.path == cache_path
+        && now - entry.fetched_at < CACHE_TTL_MS
+    {
+        return Ok(VersionList {
+            latest: entry.manifest.latest.clone(),
+            versions: entry.manifest.versions.clone(),
+            from_cache: true,
+        });
+    }
+
     let cached: Option<ManifestCache> = if cache_path.exists() {
         std::fs::read(&cache_path)
             .ok()
@@ -77,23 +108,39 @@ pub async fn load_manifest(
     };
 
     if !force_refresh
-        && let Some(cache) = &cached
-            && now_millis() - cache.fetched_at < CACHE_TTL_MS {
-                return Ok(VersionList {
-                    latest: cache.manifest.latest.clone(),
-                    versions: cache.manifest.versions.clone(),
-                    from_cache: true,
-                });
-            }
+        && let Some(cache) = cached.as_ref()
+        && now - cache.fetched_at < CACHE_TTL_MS
+    {
+        if let Ok(mut guard) = memory_cache().lock() {
+            *guard = Some(MemoryCache {
+                path: cache_path,
+                fetched_at: cache.fetched_at,
+                manifest: cache.manifest.clone(),
+            });
+        }
+        return Ok(VersionList {
+            latest: cache.manifest.latest.clone(),
+            versions: cache.manifest.versions.clone(),
+            from_cache: true,
+        });
+    }
 
     match fetch_manifest(client).await {
         Ok(manifest) => {
+            let fetched_at = now_millis();
             let cache = ManifestCache {
-                fetched_at: now_millis(),
+                fetched_at,
                 manifest: manifest.clone(),
             };
-            if let Ok(encoded) = serde_json::to_vec_pretty(&cache) {
-                let _ = atomic_write(&cache_path, &encoded);
+            if let Ok(encoded) = serde_json::to_vec(&cache) {
+                let _ = atomic_write_cache(&cache_path, &encoded);
+            }
+            if let Ok(mut guard) = memory_cache().lock() {
+                *guard = Some(MemoryCache {
+                    path: cache_path,
+                    fetched_at,
+                    manifest: manifest.clone(),
+                });
             }
             Ok(VersionList {
                 latest: manifest.latest,
@@ -104,6 +151,13 @@ pub async fn load_manifest(
         Err(err) => {
             if let Some(cache) = cached {
                 tracing::warn!(error = %err, "version manifest fetch failed, using cache");
+                if let Ok(mut guard) = memory_cache().lock() {
+                    *guard = Some(MemoryCache {
+                        path: cache_path,
+                        fetched_at: cache.fetched_at,
+                        manifest: cache.manifest.clone(),
+                    });
+                }
                 Ok(VersionList {
                     latest: cache.manifest.latest,
                     versions: cache.manifest.versions,

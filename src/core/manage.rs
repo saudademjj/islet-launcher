@@ -7,7 +7,7 @@
 use std::{
     collections::HashSet,
     fs,
-    io::{Read, Write},
+    io::{BufReader, BufWriter, Read, Write},
     path::{Component, Path, PathBuf},
 };
 
@@ -216,7 +216,7 @@ pub fn datapacks(paths: &AppPaths, id: &str, save: &str) -> AppResult<Vec<Datapa
 }
 
 fn zip_entry(path: &Path, name: &str, limit: u64) -> Option<Vec<u8>> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+    let mut zip = zip::ZipArchive::new(BufReader::with_capacity(16 * 1024, fs::File::open(path).ok()?)).ok()?;
     let entry = zip.by_name(name).ok()?;
     if entry.size() > limit {
         return None;
@@ -343,9 +343,13 @@ fn zip_world(world: &Path, folder: &str, output: &Path) -> AppResult<()> {
         if let Some(parent) = output.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut zip = zip::ZipWriter::new(fs::File::create(&temporary)?);
+        let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, fs::File::create(&temporary)?));
         archive_tree(&mut zip, world, Path::new(folder))?;
-        zip.finish().map_err(zip_error)?.sync_all()?;
+        let writer = zip.finish().map_err(zip_error)?;
+        writer
+            .into_inner()
+            .map_err(|e| e.into_error())?
+            .sync_all()?;
         fs::rename(&temporary, output)?;
         Ok(())
     })();
@@ -478,7 +482,7 @@ pub fn import_save(paths: &AppPaths, id: &str, source: &Path) -> AppResult<Strin
 
 /// Unzips into `stage` and returns the folder that holds `level.dat`.
 fn extract_world(source: &Path, stage: &Path) -> AppResult<PathBuf> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(source)?).map_err(zip_error)?;
+    let mut zip = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, fs::File::open(source)?)).map_err(zip_error)?;
     // Find the world root: the shallowest level.dat.
     let mut root: Option<PathBuf> = None;
     for i in 0..zip.len() {
@@ -511,7 +515,9 @@ fn extract_world(source: &Path, stage: &Path) -> AppResult<PathBuf> {
             if let Some(parent) = dest.parent() {
                 fs::create_dir_all(parent)?;
             }
-            std::io::copy(&mut entry, &mut fs::File::create(dest)?)?;
+            let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(dest)?);
+            std::io::copy(&mut entry, &mut out)?;
+            out.flush()?;
         }
     }
     Ok(stage.join("world"))
@@ -600,34 +606,74 @@ pub struct StorageUsage {
 /// version to the Java major it needs, when known.
 pub fn usage(paths: &AppPaths, worlds: &[Instance], recycled: &[Instance], java_needs: &HashSet<u32>) -> StorageUsage {
     let used_versions: HashSet<&str> = worlds.iter().chain(recycled).map(|i| i.version_id.as_str()).collect();
-    let mut unused_versions = Vec::new();
-    let mut unused_versions_bytes = 0;
-    if let Ok(entries) = fs::read_dir(&paths.versions) {
-        for entry in entries.flatten() {
-            if !entry.file_type().is_ok_and(|t| t.is_dir()) {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !used_versions.contains(name.as_str()) {
-                unused_versions_bytes += tree_size(&entry.path());
-                unused_versions.push(name);
-            }
-        }
-    }
-    unused_versions.sort();
+    let backups_dir = paths.root.join("backups");
+    let recycle_dir = recycle_root(paths);
+    let thumbs_dir = paths.cache.join("thumbnails");
+
+    // Walk independent top-level directories in parallel and compute both
+    // total versions size and unused versions size in a single pass.
+    let (worlds_bytes, libraries, assets, (versions, unused_versions, unused_versions_bytes), java, backups, recycle, thumbnails, logs) =
+        std::thread::scope(|scope| {
+            let t_worlds = scope.spawn(|| tree_size(&paths.instances));
+            let t_libs = scope.spawn(|| tree_size(&paths.libraries));
+            let t_assets = scope.spawn(|| tree_size(&paths.assets));
+            let t_versions = scope.spawn(|| {
+                let mut total = 0u64;
+                let mut unused = Vec::new();
+                let mut unused_bytes = 0u64;
+                if let Ok(entries) = fs::read_dir(&paths.versions) {
+                    for entry in entries.flatten() {
+                        match entry.file_type() {
+                            Ok(t) if t.is_dir() => {
+                                let size = tree_size(&entry.path());
+                                total += size;
+                                let name = entry.file_name().to_string_lossy().into_owned();
+                                if !used_versions.contains(name.as_str()) {
+                                    unused_bytes += size;
+                                    unused.push(name);
+                                }
+                            }
+                            Ok(t) if t.is_file() => {
+                                total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                unused.sort();
+                (total, unused, unused_bytes)
+            });
+            let t_java = scope.spawn(|| java_runtimes(paths, java_needs));
+            let t_backups = scope.spawn(|| tree_size(&backups_dir));
+            let t_recycle = scope.spawn(|| tree_size(&recycle_dir));
+            let t_thumbs = scope.spawn(|| tree_size(&thumbs_dir));
+            let logs = tree_size(&paths.logs);
+            (
+                t_worlds.join().unwrap_or(0),
+                t_libs.join().unwrap_or(0),
+                t_assets.join().unwrap_or(0),
+                t_versions.join().unwrap_or_default(),
+                t_java.join().unwrap_or_default(),
+                t_backups.join().unwrap_or(0),
+                t_recycle.join().unwrap_or(0),
+                t_thumbs.join().unwrap_or(0),
+                logs,
+            )
+        });
+
     StorageUsage {
         root: paths.root.to_string_lossy().into_owned(),
-        worlds: tree_size(&paths.instances),
-        libraries: tree_size(&paths.libraries),
-        assets: tree_size(&paths.assets),
-        versions: tree_size(&paths.versions),
+        worlds: worlds_bytes,
+        libraries,
+        assets,
+        versions,
         unused_versions,
         unused_versions_bytes,
-        java: java_runtimes(paths, java_needs),
-        backups: tree_size(&paths.root.join("backups")),
-        recycle: tree_size(&recycle_root(paths)),
-        thumbnails: tree_size(&paths.cache.join("thumbnails")),
-        logs: tree_size(&paths.logs),
+        java,
+        backups,
+        recycle,
+        thumbnails,
+        logs,
     }
 }
 

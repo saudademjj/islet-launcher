@@ -5,7 +5,7 @@
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. 非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联；本启动器不包含任何游戏文件。
 
-共 562 个 Rust 组件、17 个前端 npm 组件。此文件由 `python3 scripts/third-party.py` 生成。
+共 553 个 Rust 组件、17 个前端 npm 组件。此文件由 `python3 scripts/third-party.py` 生成。
 
 ## Rust 组件（Windows / macOS / Linux）
 
@@ -60,7 +60,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | bumpalo | 3.20.3 | MIT OR Apache-2.0 | 全平台 |
 | byteorder | 1.5.0 | Unlicense OR MIT | 全平台 |
 | bytes | 1.12.1 | MIT | 全平台 |
-| bzip2 | 0.6.1 | MIT OR Apache-2.0 | 全平台 |
 | cairo-rs | 0.18.5 | MIT | Linux |
 | cairo-sys-rs | 0.18.2 | MIT | Linux |
 | camino | 1.2.6 | MIT OR Apache-2.0 | 全平台 |
@@ -80,7 +79,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | compression-core | 0.4.34 | MIT OR Apache-2.0 | 全平台 |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT | 全平台 |
 | const-oid | 0.10.2 | Apache-2.0 OR MIT | 全平台 |
-| constant_time_eq | 0.6.1 | CC0-1.0 OR MIT-0 OR Apache-2.0 | 全平台 |
 | cookie | 0.18.3 | MIT OR Apache-2.0 | 全平台 |
 | core-foundation | 0.10.0 | MIT OR Apache-2.0 | macOS |
 | core-foundation | 0.9.4 | MIT OR Apache-2.0 | macOS |
@@ -110,7 +108,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | data-encoding | 2.11.1 | MIT | 全平台 |
 | dbus | 0.9.12 | Apache-2.0/MIT | Linux |
 | dbus-secret-service | 4.1.0 | MIT OR Apache-2.0 | Linux |
-| deflate64 | 0.1.12 | MIT | 全平台 |
 | defmt | 1.2.0 | MIT OR Apache-2.0 | 全平台 |
 | defmt-macros | 1.2.0 | MIT OR Apache-2.0 | 全平台 |
 | defmt-parser | 1.1.0 | MIT OR Apache-2.0 | 全平台 |
@@ -252,7 +249,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | 全平台 |
 | libappindicator | 0.9.0 | Apache-2.0 OR MIT | Linux |
 | libappindicator-sys | 0.9.0 | Apache-2.0 OR MIT | Linux |
-| libbz2-rs-sys | 0.2.5 | bzip2-1.0.6 | 全平台 |
 | libc | 0.2.191 | MIT OR Apache-2.0 | 全平台 |
 | libdbus-sys | 0.2.7 | Apache-2.0/MIT | Linux |
 | libloading | 0.7.4 | ISC | Linux |
@@ -261,7 +257,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | 全平台 |
 | log | 0.4.34 | MIT OR Apache-2.0 | 全平台 |
 | lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib | 全平台 |
-| lzma-rust2 | 0.23.0 | Apache-2.0 | 全平台 |
 | mac-notification-sys | 0.6.15 | MIT/Apache-2.0 | macOS |
 | markup5ever | 0.39.0 | MIT OR Apache-2.0 | 全平台 |
 | matchers | 0.2.0 | MIT | 全平台 |
@@ -334,7 +329,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | polyval | 0.7.3 | Apache-2.0 OR MIT | 全平台 |
 | potential_utf | 0.1.6 | Unicode-3.0 | 全平台 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 | 全平台 |
-| ppmd-rust | 1.5.2 | CC0-1.0 OR MIT-0 | 全平台 |
 | ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 | Linux |
 | precomputed-hash | 0.1.1 | MIT | 全平台 |
 | primefield | 0.14.0 | Apache-2.0 OR MIT | 全平台 |
@@ -564,9 +558,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | zlib-rs | 0.6.8 | Zlib | 全平台 |
 | zmij | 1.0.23 | MIT | 全平台 |
 | zopfli | 0.8.4 | Apache-2.0 | 全平台 |
-| zstd | 0.14.3 | BSD-3-Clause | 全平台 |
-| zstd-safe | 8.2.0 | BSD-3-Clause | 全平台 |
-| zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause | 全平台 |
 | zvariant | 4.2.0 | MIT | Linux |
 | zvariant | 5.15.1 | MIT | Linux |
 | zvariant_derive | 4.2.0 | MIT | Linux |

@@ -1,12 +1,13 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use crate::core::platform::{java_executable, normalize_arch, quiet_command, simplify_verbatim};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JavaInstallation {
     pub path: String,
@@ -14,6 +15,22 @@ pub struct JavaInstallation {
     pub major: u32,
     pub arch: String,
     pub vendor: String,
+}
+
+type InspectCacheMap = HashMap<PathBuf, ((u64, i64), JavaInstallation)>;
+static INSPECT_CACHE: LazyLock<Mutex<InspectCacheMap>> = LazyLock::new(Default::default);
+
+pub(crate) fn file_stamp(path: &Path) -> Option<(u64, i64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |elapsed| elapsed.as_millis() as i64);
+    Some((meta.len(), modified))
 }
 
 pub fn find_all() -> Vec<JavaInstallation> {
@@ -105,8 +122,14 @@ pub fn resolve_binary(path: &Path) -> PathBuf {
 pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
     let resolved = resolve_binary(java_binary);
     let java_binary = resolved.as_path();
-    if !java_binary.is_file() {
-        return None;
+    let stamp = file_stamp(java_binary)?;
+    if let Some((cached_stamp, cached)) = INSPECT_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&resolved)
+        && *cached_stamp == stamp
+    {
+        return Some(cached.clone());
     }
     let mut child = quiet_command(java_binary)
         .args(["-XshowSettings:properties", "-version"])
@@ -120,6 +143,7 @@ pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
     let stdout = child.stdout.take().map(drain);
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now() + Duration::from_secs(4);
+    let mut delay_ms = 2u64;
     let status = loop {
         if let Some(status) = child.try_wait().ok()? {
             break status;
@@ -129,7 +153,8 @@ pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
             let _ = child.wait();
             return None;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        delay_ms = (delay_ms * 2).min(20);
     };
     if !status.success() {
         return None;
@@ -144,7 +169,12 @@ pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
         String::from_utf8_lossy(&collect(stdout)),
         String::from_utf8_lossy(&collect(stderr))
     );
-    parse_properties(java_binary, &text)
+    let found = parse_properties(java_binary, &text)?;
+    INSPECT_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(resolved, (stamp, found.clone()));
+    Some(found)
 }
 
 fn drain(mut stream: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
@@ -356,5 +386,32 @@ mod tests {
         let found = inspect(&java).expect("probe should finish");
         assert_eq!(found.major, 21);
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inspect_caches_unchanged_binary_and_invalidates_on_change() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let java = dir.path().join("java");
+        let counter = dir.path().join("runs");
+        let script = |major: u32| {
+            format!(
+                "#!/bin/sh\necho x >> \"{}\"\nprintf 'java.version = {major}.0.1\\njava.specification.version = {major}\\nos.arch = x86_64\\n' >&2\n",
+                counter.display()
+            )
+        };
+        std::fs::write(&java, script(21)).unwrap();
+        std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        assert_eq!(inspect(&java).unwrap().major, 21);
+        assert_eq!(inspect(&java).unwrap().major, 21);
+        assert_eq!(std::fs::read_to_string(&counter).unwrap().lines().count(), 1);
+
+        // Changing size/content invalidates the cache and probes again.
+        std::fs::write(&java, format!("{}# changed\n", script(17))).unwrap();
+        std::fs::set_permissions(&java, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(inspect(&java).unwrap().major, 17);
+        assert_eq!(std::fs::read_to_string(&counter).unwrap().lines().count(), 2);
     }
 }

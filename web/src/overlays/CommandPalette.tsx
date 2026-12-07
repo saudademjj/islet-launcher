@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { call } from "../api/backend";
@@ -741,13 +741,13 @@ export function CommandPalette() {
 
   let index = -1;
   return (
-    <motion.div className="palette-root" initial="initial" animate="animate" exit="exit">
-      <motion.div
+    <m.div className="palette-root" initial="initial" animate="animate" exit="exit">
+      <m.div
         className="palette-scrim"
         onClick={close}
         variants={{ initial: { opacity: 0 }, animate: { opacity: 1, transition: { duration: 0.16 } }, exit: { opacity: 0, transition: { duration: 0.12 } } }}
       />
-      <motion.div
+      <m.div
         className="palette"
         role="dialog"
         aria-modal
@@ -868,8 +868,8 @@ export function CommandPalette() {
             <span className="palette-key">@ # / &gt;</span>{t(" 服务器 · 模组 · 设置 · 操作", " servers · mods · settings · actions")}
           </span>
         </div>
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 }
 

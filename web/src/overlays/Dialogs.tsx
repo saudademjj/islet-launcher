@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 
 import type { Account, Instance } from "../api/types";
@@ -325,12 +325,12 @@ export function LoginOverlay() {
             {device ? t("在微软登录页输入以下代码。", "Enter the code below on the Microsoft sign-in page.") : t("请在浏览器中完成登录。", "Complete sign-in in your browser.")}
           </p>
           {device && auth.userCode && (
-            <motion.div className="device-code" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
+            <m.div className="device-code" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }}>
               <span className="mono selectable">{auth.userCode}</span>
               <Button size="sm" icon="copy" onClick={() => void s.copy(auth.userCode ?? "", t("设备代码", "Device code"))}>
                 {t("复制代码", "Copy code")}
               </Button>
-            </motion.div>
+            </m.div>
           )}
           <div className="row">
             <Button variant="primary" icon="external" onClick={s.openAuthUrl}>

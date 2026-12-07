@@ -1,4 +1,4 @@
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { AnimatePresence, LazyMotion, MotionConfig, m } from "motion/react";
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { backend } from "./api/backend";
@@ -12,37 +12,48 @@ import { Toasts } from "./components/overlay";
 import { Sidebar, StatusBar, WindowBar } from "./layout/Shell";
 import { pageIn } from "./lib/motion";
 import { isMac } from "./lib/platform";
-import { EnterWorld } from "./overlays/EnterWorld";
-import { DeleteAccount, DeleteInstance, LoginOverlay, LogsPanel, QuitConfirm, RecycleBin, StopGame } from "./overlays/Dialogs";
-import { ShotViewer } from "./overlays/Screenshots";
 import { HomePage } from "./pages/HomePage";
 import { useP2pPolling } from "./lib/p2p";
 import { overlayOpen, usePick, useStore, type Page } from "./store";
 
-// Secondary pages and heavy modals load on demand so first paint only parses
-// the home screen, shell and lightweight core dialogs.
-const InstancesPage = lazy(() => import("./pages/InstancesPage").then((m) => ({ default: m.InstancesPage })));
-const MultiplayerPage = lazy(() => import("./pages/MultiplayerPage").then((m) => ({ default: m.MultiplayerPage })));
-const ServerPage = lazy(() => import("./pages/ServerPage").then((m) => ({ default: m.ServerPage })));
-const AccountsPage = lazy(() => import("./pages/AccountsPage").then((m) => ({ default: m.AccountsPage })));
-const SettingsPage = lazy(() => import("./pages/SettingsPage").then((m) => ({ default: m.SettingsPage })));
+// Load Motion's domMax feature bundle asynchronously so first paint never
+// blocks on layout/drag engine parsing.
+const loadMotionFeatures = () => import("./lib/motionFeatures").then((mod) => mod.default);
 
-const ManageInstance = lazy(() => import("./overlays/ManageInstance").then((m) => ({ default: m.ManageInstance })));
-const CommandPalette = lazy(() => import("./overlays/CommandPalette").then((m) => ({ default: m.CommandPalette })));
-const RemoteServer = lazy(() => import("./overlays/RemoteServer").then((m) => ({ default: m.RemoteServer })));
-const ModpackBrowser = lazy(() => import("./overlays/ModpackBrowser").then((m) => ({ default: m.ModpackBrowser })));
-const CreateInstance = lazy(() => import("./overlays/CreateInstance").then((m) => ({ default: m.CreateInstance })));
-const CrashDialog = lazy(() => import("./overlays/CrashDialog").then((m) => ({ default: m.CrashDialog })));
-const ImportDialog = lazy(() => import("./overlays/ImportDialog").then((m) => ({ default: m.ImportDialog })));
-const ExportPack = lazy(() => import("./overlays/ExportPack").then((m) => ({ default: m.ExportPack })));
-const ExportServer = lazy(() => import("./overlays/ExportServer").then((m) => ({ default: m.ExportServer })));
-const ConfigDialog = lazy(() => import("./overlays/ConfigDialog").then((m) => ({ default: m.ConfigDialog })));
-const SaveDialog = lazy(() => import("./overlays/SaveDialog").then((m) => ({ default: m.SaveDialog })));
-const SkinDialog = lazy(() => import("./overlays/AccountDialogs").then((m) => ({ default: m.SkinDialog })));
-const TunnelDialog = lazy(() => import("./overlays/TunnelDialog").then((m) => ({ default: m.TunnelDialog })));
-const GroupDialog = lazy(() => import("./overlays/GroupDialog").then((m) => ({ default: m.GroupDialog })));
-const ServerModsDialog = lazy(() => import("./overlays/ServerModsDialog").then((m) => ({ default: m.ServerModsDialog })));
-const LicenseDialog = lazy(() => import("./overlays/LicenseDialog").then((m) => ({ default: m.LicenseDialog })));
+// Secondary pages and non-startup modals load on demand so first paint only
+// parses the home screen and shell.
+const InstancesPage = lazy(() => import("./pages/InstancesPage").then((mod) => ({ default: mod.InstancesPage })));
+const MultiplayerPage = lazy(() => import("./pages/MultiplayerPage").then((mod) => ({ default: mod.MultiplayerPage })));
+const ServerPage = lazy(() => import("./pages/ServerPage").then((mod) => ({ default: mod.ServerPage })));
+const AccountsPage = lazy(() => import("./pages/AccountsPage").then((mod) => ({ default: mod.AccountsPage })));
+const SettingsPage = lazy(() => import("./pages/SettingsPage").then((mod) => ({ default: mod.SettingsPage })));
+
+const EnterWorld = lazy(() => import("./overlays/EnterWorld").then((mod) => ({ default: mod.EnterWorld })));
+const ShotViewer = lazy(() => import("./overlays/ShotViewer").then((mod) => ({ default: mod.ShotViewer })));
+const DeleteAccount = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.DeleteAccount })));
+const DeleteInstance = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.DeleteInstance })));
+const LoginOverlay = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.LoginOverlay })));
+const LogsPanel = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.LogsPanel })));
+const QuitConfirm = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.QuitConfirm })));
+const RecycleBin = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.RecycleBin })));
+const StopGame = lazy(() => import("./overlays/Dialogs").then((mod) => ({ default: mod.StopGame })));
+
+const ManageInstance = lazy(() => import("./overlays/ManageInstance").then((mod) => ({ default: mod.ManageInstance })));
+const CommandPalette = lazy(() => import("./overlays/CommandPalette").then((mod) => ({ default: mod.CommandPalette })));
+const RemoteServer = lazy(() => import("./overlays/RemoteServer").then((mod) => ({ default: mod.RemoteServer })));
+const ModpackBrowser = lazy(() => import("./overlays/ModpackBrowser").then((mod) => ({ default: mod.ModpackBrowser })));
+const CreateInstance = lazy(() => import("./overlays/CreateInstance").then((mod) => ({ default: mod.CreateInstance })));
+const CrashDialog = lazy(() => import("./overlays/CrashDialog").then((mod) => ({ default: mod.CrashDialog })));
+const ImportDialog = lazy(() => import("./overlays/ImportDialog").then((mod) => ({ default: mod.ImportDialog })));
+const ExportPack = lazy(() => import("./overlays/ExportPack").then((mod) => ({ default: mod.ExportPack })));
+const ExportServer = lazy(() => import("./overlays/ExportServer").then((mod) => ({ default: mod.ExportServer })));
+const ConfigDialog = lazy(() => import("./overlays/ConfigDialog").then((mod) => ({ default: mod.ConfigDialog })));
+const SaveDialog = lazy(() => import("./overlays/SaveDialog").then((mod) => ({ default: mod.SaveDialog })));
+const SkinDialog = lazy(() => import("./overlays/AccountDialogs").then((mod) => ({ default: mod.SkinDialog })));
+const TunnelDialog = lazy(() => import("./overlays/TunnelDialog").then((mod) => ({ default: mod.TunnelDialog })));
+const GroupDialog = lazy(() => import("./overlays/GroupDialog").then((mod) => ({ default: mod.GroupDialog })));
+const ServerModsDialog = lazy(() => import("./overlays/ServerModsDialog").then((mod) => ({ default: mod.ServerModsDialog })));
+const LicenseDialog = lazy(() => import("./overlays/LicenseDialog").then((mod) => ({ default: mod.LicenseDialog })));
 
 export function App() {
   const page = useStore((s) => s.page);
@@ -72,36 +83,50 @@ export function App() {
     if (worldCount > 0) void migrateFavorites(useStore.getState().instances, useStore.getState().organize);
   }, [worldCount]);
 
+  // Keep EnterWorld unmounted until a launch actually starts so its chunk is
+  // never downloaded or parsed on cold startup.
+  const launchActive = useStore((s) => s.launchPending !== null || s.running !== null);
+  const [mountEnterWorld, setMountEnterWorld] = useState(launchActive);
+  useEffect(() => {
+    if (launchActive) setMountEnterWorld(true);
+  }, [launchActive]);
+
   return (
-    <MotionConfig reducedMotion={reduceMotion ? "always" : "user"}>
-      {/* Behind an open dialog, the app takes no clicks or focus. */}
-      <div className={windows ? "shell win" : "shell"} inert={covered || undefined}>
-        <Sidebar />
-        <main className="main">
-          <div className="page-frame">
-            <motion.div key={page} className="page-anim" {...pageIn(direction)}>
-              <Suspense fallback={null}>
-                {page === "home" && <HomePage />}
-                {page === "instances" && <InstancesPage />}
-                {page === "multiplayer" && <MultiplayerPage />}
-                {page === "server" && <ServerPage />}
-                {page === "accounts" && <AccountsPage />}
-                {page === "settings" && <SettingsPage />}
-              </Suspense>
-            </motion.div>
-          </div>
-          <StatusBar />
-        </main>
-      </div>
-      <Overlays />
-      <EnterWorld />
-      <ContextMenuHost />
-      <Toasts />
-      <FileDrop />
-      <Tooltips />
-      {intro && <Intro onDone={() => setIntro(false)} />}
-      {windows && <WindowBar />}
-    </MotionConfig>
+    <LazyMotion features={loadMotionFeatures} strict>
+      <MotionConfig reducedMotion={reduceMotion ? "always" : "user"}>
+        {/* Behind an open dialog, the app takes no clicks or focus. */}
+        <div className={windows ? "shell win" : "shell"} inert={covered || undefined}>
+          <Sidebar />
+          <main className="main">
+            <div className="page-frame">
+              <m.div key={page} className="page-anim" {...pageIn(direction)}>
+                <Suspense fallback={null}>
+                  {page === "home" && <HomePage />}
+                  {page === "instances" && <InstancesPage />}
+                  {page === "multiplayer" && <MultiplayerPage />}
+                  {page === "server" && <ServerPage />}
+                  {page === "accounts" && <AccountsPage />}
+                  {page === "settings" && <SettingsPage />}
+                </Suspense>
+              </m.div>
+            </div>
+            <StatusBar />
+          </main>
+        </div>
+        <Overlays />
+        {mountEnterWorld && (
+          <Suspense fallback={null}>
+            <EnterWorld />
+          </Suspense>
+        )}
+        <ContextMenuHost />
+        <Toasts />
+        <FileDrop />
+        <Tooltips />
+        {intro && <Intro onDone={() => setIntro(false)} />}
+        {windows && <WindowBar />}
+      </MotionConfig>
+    </LazyMotion>
   );
 }
 

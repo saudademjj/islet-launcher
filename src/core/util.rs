@@ -19,6 +19,17 @@ pub fn now_millis() -> i64 {
 /// then rename over the target. On Unix the file mode is 0600 because settings
 /// and account metadata are private.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    atomic_write_inner(path, bytes, true)
+}
+
+/// Write a regenerable cache file atomically (temp file + rename) without
+/// forcing an `fsync` barrier. On a sudden power loss the cache simply
+/// recomputes on next read, avoiding 4–6 ms disk stalls on cold scans/launches.
+pub fn atomic_write_cache(path: &Path, bytes: &[u8]) -> AppResult<()> {
+    atomic_write_inner(path, bytes, false)
+}
+
+fn atomic_write_inner(path: &Path, bytes: &[u8], durable: bool) -> AppResult<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -27,7 +38,9 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
     {
         let mut file = fs::File::create(&tmp)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        if durable {
+            file.sync_all()?;
+        }
     }
     #[cfg(unix)]
     {

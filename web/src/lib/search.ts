@@ -25,15 +25,27 @@ interface Unit {
   py: string | null;
 }
 
-const unitCache = new Map<string, Unit[]>();
+interface CachedText {
+  list: Unit[];
+  chars: string[];
+  lower: string;
+  hasPinyin: boolean;
+}
 
-function units(text: string): Unit[] {
+const unitCache = new Map<string, CachedText>();
+
+function analyze(text: string): CachedText {
   let cached = unitCache.get(text);
   if (cached) return cached;
-  cached = [...text.toLowerCase()].map((ch) => ({
-    ch,
-    py: pinyinReady && HAN.test(ch) ? TinyPinyin.convertToPinyin(ch, "", true) || null : null,
-  }));
+  const lower = text.toLowerCase();
+  const chars = [...lower];
+  let hasPinyin = false;
+  const list: Unit[] = chars.map((ch) => {
+    const py = pinyinReady && HAN.test(ch) ? TinyPinyin.convertToPinyin(ch, "", true) || null : null;
+    if (py) hasPinyin = true;
+    return { ch, py };
+  });
+  cached = { list, chars, lower, hasPinyin };
   if (unitCache.size > 4000) unitCache.clear();
   unitCache.set(text, cached);
   return cached;
@@ -77,9 +89,7 @@ function pinyinRun(list: Unit[], start: number, query: string): number {
     long keyword list almost any two letters appear in order. */
 export function matchWord(text: string, word: string, loose = true): Match | null {
   if (!word) return { score: 0, marks: [] };
-  const list = units(text);
-  const chars = list.map((u) => u.ch);
-  const lower = chars.join("");
+  const { list, chars, lower, hasPinyin } = analyze(text);
 
   // 1. The characters themselves.
   const at = lower.indexOf(word);
@@ -91,7 +101,7 @@ export function matchWord(text: string, word: string, loose = true): Match | nul
   }
 
   // 2. Pinyin, full or initials, starting at any character.
-  if (pinyinReady && /^[a-z]+$/.test(word) && list.some((u) => u.py)) {
+  if (hasPinyin && /^[a-z]+$/.test(word)) {
     for (let i = 0; i < list.length; i++) {
       if (!list[i].py && list[i].ch !== word[0]) continue;
       const used = pinyinRun(list, i, word);
@@ -150,17 +160,31 @@ export function matchItem(label: string, others: string[], words: string[]): Mat
   return { score: score / words.length, marks: [...marks].sort((a, b) => a - b) };
 }
 
+let indexedMods: { zhLower: string; enLower: string; slug: string; tokens: string[] }[] | null = null;
+const aliasCache = new Map<string, string>();
+
 /** Names a text is also known by: for 机械动力 that is Create and create. A
     world or file named after a mod can then be found by the mod's English
     name, and the other way round. */
 export function aliasesOf(text: string): string {
+  const cached = aliasCache.get(text);
+  if (cached !== undefined) return cached;
+  indexedMods ??= MOD_NAMES.map((mod) => ({
+    zhLower: mod.zh.toLowerCase(),
+    enLower: mod.en.toLowerCase(),
+    slug: mod.slug,
+    tokens: [mod.slug, mod.en, mod.zh, ...(mod.aliases ?? [])],
+  }));
   const lower = text.toLowerCase();
   const found: string[] = [];
-  for (const mod of MOD_NAMES) {
-    if (lower.includes(mod.zh.toLowerCase()) || (mod.slug.length > 3 && lower.includes(mod.slug)) || (mod.en.length > 3 && lower.includes(mod.en.toLowerCase()))) {
-      found.push(mod.slug, mod.en, mod.zh, ...(mod.aliases ?? []));
+  for (const mod of indexedMods) {
+    if (lower.includes(mod.zhLower) || (mod.slug.length > 3 && lower.includes(mod.slug)) || (mod.enLower.length > 3 && lower.includes(mod.enLower))) {
+      found.push(...mod.tokens);
     }
     if (found.length > 24) break;
   }
-  return found.join(" ");
+  const result = found.join(" ");
+  if (aliasCache.size > 1000) aliasCache.clear();
+  aliasCache.set(text, result);
+  return result;
 }

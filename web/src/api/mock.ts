@@ -418,7 +418,13 @@ const commands: Record<string, (args: any) => unknown> = {
   set_unsaved_changes: () => undefined,
   // Nothing to quit in a browser; unsaved edits are still asked about.
   request_quit: ({ unsaved }) => (unsaved ? emit({ type: "quitRequested" }) : undefined),
-  bootstrap: () => snapshot(),
+  bootstrap: () => ({
+    ...snapshot(),
+    quitScheduled: false,
+    loginConfigured: true,
+    systemMemory: { totalMb: 16384, recommendedMb: 4096 },
+    startupLaunch: null,
+  }),
   system_memory: ({ id } = {}) => ({ totalMb: 16384, recommendedMb: id && mods.length > 50 ? 5120 : 4096 }),
   frontend_log: ({ message }) => console.info(message),
   // Packaged releases ship with the Mojang-approved Azure Client ID built in.

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -56,19 +56,19 @@ export function MultiplayerPage() {
         )}
       </Toolbar>
       <div className="content">
-        <motion.div className="page" variants={stagger} initial="initial" animate="animate">
+        <m.div className="page" variants={stagger} initial="initial" animate="animate">
           <AnimatePresence initial={false}>
             {s.error && (
-              <motion.div key="error" variants={item} initial="initial" animate="animate" exit={{ opacity: 0 }} style={{ marginBottom: 16 }}>
+              <m.div key="error" variants={item} initial="initial" animate="animate" exit={{ opacity: 0 }} style={{ marginBottom: 16 }}>
                 <Notice tone="danger" title={t("无法进入房间", "Cannot open room")} actions={<Button size="sm" variant="ghost" icon="close" aria-label={t("关闭", "Dismiss")} onClick={s.clearError} />}>
                   {s.error}
                 </Notice>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
           {live && status ? <RoomView status={status} onNodes={() => setAdvanced(true)} /> : preparing ? <Preparing status={status} /> : <Start downloadSize={s.defaults?.downloadSize ?? null} hasNodes={hasNodes} onNodes={() => setAdvanced(true)} />}
           <Advanced open={advanced} onToggle={setAdvanced} defaults={defaults} customCount={customCount} onCustomCount={setCustomCount} />
-        </motion.div>
+        </m.div>
       </div>
     </>
   );
@@ -119,10 +119,10 @@ function Bridge({ level, left, right }: { level: P2pLevel | "none"; left: ReactN
 
 function RoomHero({ seed, children }: { seed: string; children: ReactNode }) {
   return (
-    <motion.section className="room-hero" variants={item}>
+    <m.section className="room-hero" variants={item}>
       <Landscape seed={seed} unit={PX} cols={90} ground={[1, 3]} sky={7} treesFrom={60} treeChance={0.3} far={[3, 6]} />
       {children}
-    </motion.section>
+    </m.section>
   );
 }
 
@@ -148,7 +148,7 @@ function Start({ downloadSize, hasNodes, onNodes }: { downloadSize: number | nul
         </div>
       </RoomHero>
       {!hasNodes && (
-        <motion.div variants={item} style={{ marginBottom: 16 }}>
+        <m.div variants={item} style={{ marginBottom: 16 }}>
           <Notice
             title={t("未配置联机节点", "No relay node configured")}
             actions={
@@ -162,18 +162,18 @@ function Start({ downloadSize, hasNodes, onNodes }: { downloadSize: number | nul
               "Enter a self-hosted EasyTier node below, or use an SSH tunnel.",
             )}
           </Notice>
-        </motion.div>
+        </m.div>
       )}
-      <motion.div className="room-start" variants={item}>
+      <m.div className="room-start" variants={item}>
         <HostCard name={name} />
         <JoinCard name={name} />
-      </motion.div>
+      </m.div>
       {downloadSize != null && (
-        <motion.div className="col gap-12" variants={item} style={{ marginTop: 16 }}>
+        <m.div className="col gap-12" variants={item} style={{ marginTop: 16 }}>
           <Notice icon="download" title={t(`首次联机需下载 ${formatBytes(downloadSize)} EasyTier 组件`, `First session downloads ${formatBytes(downloadSize)} EasyTier component`)}>
             {null}
           </Notice>
-        </motion.div>
+        </m.div>
       )}
     </>
   );
@@ -412,21 +412,21 @@ function RoomView({ status, onNodes }: { status: P2pStatus; onNodes: () => void 
         </div>
       </RoomHero>
       {!host && status.notice && (
-        <motion.p className="room-hint" variants={item}>
+        <m.p className="room-hint" variants={item}>
           <Icon name="alert" />
           {status.notice}
-        </motion.p>
+        </m.p>
       )}
       {!host && (
-        <motion.p className="room-hint" variants={item}>
+        <m.p className="room-hint" variants={item}>
           <Icon name="info" />
           {t(
             `在游戏「多人游戏」选择${status.world?.motd ? `「${status.world.motd} · P2P」` : "局域网房间"}，或直接连接上方地址。`,
             `Join ${status.world?.motd ? `"${status.world.motd} · P2P"` : "the LAN world"} in Multiplayer, or Direct Connect to the address above.`,
           )}
-        </motion.p>
+        </m.p>
       )}
-      <motion.div className="room-grid" variants={item}>
+      <m.div className="room-grid" variants={item}>
         <section>
           <SectionTitle>{t("网络健康度诊断", "Network health")}</SectionTitle>
           <ul className="checks">
@@ -485,7 +485,7 @@ function RoomView({ status, onNodes }: { status: P2pStatus; onNodes: () => void 
             </div>
           )}
         </section>
-      </motion.div>
+      </m.div>
     </>
   );
 }
@@ -511,7 +511,7 @@ function Advanced({
   const invalid = lines.filter((l) => !validNode(l));
   const activeId = useStore((s) => s.settings.activeInstanceId);
   return (
-    <motion.details className="room-advanced" variants={item} open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
+    <m.details className="room-advanced" variants={item} open={open} onToggle={(e) => onToggle((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         {t("联机节点与自建隧道", "Relay nodes & SSH tunnel")}
         <span className="faint">
@@ -570,6 +570,6 @@ function Advanced({
           </Button>
         </div>
       )}
-    </motion.details>
+    </m.details>
   );
 }

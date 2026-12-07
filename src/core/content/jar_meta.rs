@@ -1,16 +1,26 @@
 //! Mod JAR metadata (Fabric, Quilt, Forge, NeoForge, LiteLoader) and embedded icon reading.
-use std::{fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::BufReader,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
 use crate::core::{error::AppResult, paths::AppPaths};
 
-use super::{FileCache, WORLD_ICON_LIMIT, cached, mods};
+use super::{FileCache, WORLD_ICON_LIMIT, mods_with_stamps};
+
+type FileStamp = (u64, i64);
+type UncachedJar = (String, PathBuf, FileStamp);
+type ScannedJar = (String, PathBuf, FileStamp, ModMeta, Option<String>);
 
 static MOD_ICONS: FileCache<Option<String>> = std::sync::LazyLock::new(Default::default);
 static MOD_META: FileCache<ModMeta> = std::sync::LazyLock::new(Default::default);
 
 /// What a mod's jar says about itself: who it is, and which other mods it
 /// cannot load without.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModMeta {
     pub id: Option<String>,
@@ -26,38 +36,144 @@ pub struct ModMeta {
     pub provides: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct DiskModMeta {
+    bytes: u64,
+    modified_ms: i64,
+    meta: ModMeta,
+}
+
 /// Ids a mod may require that are never files in the mods folder.
 const PLATFORM_IDS: &[&str] = &["minecraft", "java", "fabricloader", "fabric-loader", "quilt_loader", "forge", "neoforge", "mixinextras"];
 
 /// Each mod's metadata by file name, for names, sorting and dependency warnings.
-pub fn mod_meta(paths: &AppPaths, id: &str) -> AppResult<std::collections::BTreeMap<String, ModMeta>> {
+/// Scans uncached JARs in parallel and populates both the metadata and icon
+/// caches from a single archive open, persisting metadata by `(size, mtime)`.
+pub fn mod_meta(paths: &AppPaths, id: &str) -> AppResult<BTreeMap<String, ModMeta>> {
     AppPaths::validate_instance_id(id)?;
     let dir = paths.instance_game_dir(id).join("mods");
-    let mut metas = std::collections::BTreeMap::new();
+    let mut metas = BTreeMap::new();
     if !dir.is_dir() {
         return Ok(metas);
     }
-    for file in mods(paths, id)? {
-        let path = dir.join(&file.name);
-        let meta = cached(&MOD_META, &path, || Ok(read_mod_meta(&path)))?;
-        if meta != ModMeta::default() {
-            metas.insert(file.name, meta);
+    let files = mods_with_stamps(paths, id)?;
+    if files.is_empty() {
+        return Ok(metas);
+    }
+    let cache_path = paths.instance_dir(id).join("mod-meta.json");
+    let disk: BTreeMap<String, DiskModMeta> = fs::read(&cache_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+
+    let mut fresh_disk: BTreeMap<String, DiskModMeta> = BTreeMap::new();
+    let mut uncached: Vec<UncachedJar> = Vec::new();
+    {
+        let mem = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, path, st) in files {
+            if let Some((seen, meta)) = mem.get(&path)
+                && *seen == st
+            {
+                if *meta != ModMeta::default() {
+                    metas.insert(name.clone(), meta.clone());
+                }
+                fresh_disk.insert(name, DiskModMeta { bytes: st.0, modified_ms: st.1, meta: meta.clone() });
+                continue;
+            }
+            if let Some(entry) = disk.get(&name)
+                && entry.bytes == st.0
+                && entry.modified_ms == st.1
+            {
+                if entry.meta != ModMeta::default() {
+                    metas.insert(name.clone(), entry.meta.clone());
+                }
+                fresh_disk.insert(name, entry.clone());
+                continue;
+            }
+            uncached.push((name, path, st));
         }
+    }
+
+    if !uncached.is_empty() {
+        let parsed = scan_jars_parallel(&uncached);
+        let mut mem_meta = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mem_icons = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, path, st, meta, icon) in parsed {
+            mem_meta.insert(path.clone(), (st, meta.clone()));
+            mem_icons.insert(path, (st, icon));
+            fresh_disk.insert(name.clone(), DiskModMeta { bytes: st.0, modified_ms: st.1, meta: meta.clone() });
+            if meta != ModMeta::default() {
+                metas.insert(name, meta);
+            }
+        }
+    }
+
+    if fresh_disk != disk
+        && let Ok(encoded) = serde_json::to_vec(&fresh_disk)
+    {
+        let _ = crate::core::util::atomic_write_cache(&cache_path, &encoded);
     }
     Ok(metas)
 }
 
-fn read_mod_meta(path: &Path) -> ModMeta {
-    let Some(mut archive) = fs::File::open(path).ok().and_then(|file| zip::ZipArchive::new(file).ok()) else {
-        return ModMeta::default();
+fn scan_jars_parallel(items: &[UncachedJar]) -> Vec<ScannedJar> {
+    if items.len() <= 2 {
+        return items
+            .iter()
+            .map(|(name, path, st)| {
+                let (meta, icon) = read_mod_meta_and_icon(path);
+                (name.clone(), path.clone(), *st, meta, icon)
+            })
+            .collect();
+    }
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get().clamp(2, 8))
+        .min(items.len());
+    let next = AtomicUsize::new(0);
+    let buckets: Vec<Vec<ScannedJar>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let next = &next;
+                scope.spawn(move || {
+                    let mut local = Vec::new();
+                    loop {
+                        let idx = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((name, path, st)) = items.get(idx) else {
+                            break;
+                        };
+                        let (meta, icon) = read_mod_meta_and_icon(path);
+                        local.push((name.clone(), path.clone(), *st, meta, icon));
+                    }
+                    local
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("scan_jars_parallel worker panicked"))
+            .collect()
+    });
+    let mut out = Vec::with_capacity(items.len());
+    for bucket in buckets {
+        out.extend(bucket);
+    }
+    out
+}
+
+fn read_mod_meta_and_icon(path: &Path) -> (ModMeta, Option<String>) {
+    let Some(mut archive) = fs::File::open(path)
+        .ok()
+        .and_then(|file| zip::ZipArchive::new(BufReader::with_capacity(16 * 1024, file)).ok())
+    else {
+        return (ModMeta::default(), None);
     };
-    let (mut meta, nested) = jar_meta(&mut archive);
+    let (mut meta, nested, mut icon_candidates) = jar_meta_and_icon_candidates(&mut archive);
     // Loaders ship API modules and libraries as jars inside the jar: a mod
     // that needs one of those is satisfied by this file.
     for name in nested.iter().take(256) {
         let Some(bytes) = zip_bytes(&mut archive, name, 16 * 1024 * 1024) else { continue };
         let Ok(mut inner) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else { continue };
-        let (inner, _) = jar_meta(&mut inner);
+        let (inner, _, _) = jar_meta_and_icon_candidates(&mut inner);
         meta.provides.extend(inner.id.into_iter().chain(inner.provides));
     }
     meta.provides.sort();
@@ -65,13 +181,21 @@ fn read_mod_meta(path: &Path) -> ModMeta {
     let own = |id: &String| meta.id.as_ref() == Some(id) || meta.provides.contains(id);
     let depends = meta.depends.iter().filter(|id| !own(id)).cloned().collect();
     meta.depends = depends;
-    meta
+
+    icon_candidates.push("pack.png".into());
+    let icon = icon_candidates
+        .iter()
+        .find_map(|name| zip_image(&mut archive, name.trim_start_matches("./").trim_start_matches('/')));
+    (meta, icon)
 }
 
-/// The metadata in one jar, and the jars it bundles.
-fn jar_meta<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>) -> (ModMeta, Vec<String>) {
+/// The metadata in one jar, the jars it bundles, and candidate icon paths.
+fn jar_meta_and_icon_candidates<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+) -> (ModMeta, Vec<String>, Vec<String>) {
     let mut meta = ModMeta::default();
     let mut nested = Vec::new();
+    let mut icons = Vec::new();
     let text = |archive: &mut zip::ZipArchive<R>, name: &str| zip_bytes(archive, name, 256 * 1024).and_then(|bytes| String::from_utf8(bytes).ok());
     let json = |text: Option<String>| text.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let string = |value: Option<&serde_json::Value>| value.and_then(|v| v.as_str()).map(str::trim).filter(|v| !v.is_empty()).map(String::from);
@@ -88,19 +212,23 @@ fn jar_meta<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>) 
     let mcmod_json = json(text(archive, "mcmod.info"));
     let litemod_json = json(text(archive, "litemod.json"));
 
-    if fabric_json.is_some() {
+    if let Some(v) = &fabric_json {
         meta.loaders.push("fabric".into());
+        icons.extend(icon_choice(v.get("icon")));
     }
-    if quilt_json.is_some() {
+    if let Some(v) = &quilt_json {
         meta.loaders.push("quilt".into());
+        icons.extend(icon_choice(v.pointer("/quilt_loader/metadata/icon")));
     }
-    if neoforge_toml.is_some() {
+    if let Some(toml) = &neoforge_toml {
         meta.loaders.push("neoforge".into());
+        icons.extend(toml_logo(toml));
     }
     if let Some(toml) = &forge_toml {
         for loader in toml_declared_loaders(toml) {
             meta.loaders.push(loader.into());
         }
+        icons.extend(toml_logo(toml));
     }
     if mcmod_json.is_some() {
         meta.loaders.push("forge".into());
@@ -170,7 +298,7 @@ fn jar_meta<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>) 
     meta.depends.retain(|id| !PLATFORM_IDS.contains(&id.as_str()));
     meta.depends.sort();
     meta.depends.dedup();
-    (meta, nested)
+    (meta, nested, icons)
 }
 
 /// Distinguishes NeoForge 1.20.2–1.20.4 jars (which still use `META-INF/mods.toml`
@@ -312,51 +440,45 @@ fn zip_bytes<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>,
 
 /// Each mod's own icon from inside its jar, by file name, as data URLs.
 /// Mods without a usable one are left out.
-pub fn mod_icons(paths: &AppPaths, id: &str) -> AppResult<std::collections::BTreeMap<String, String>> {
+pub fn mod_icons(paths: &AppPaths, id: &str) -> AppResult<BTreeMap<String, String>> {
     AppPaths::validate_instance_id(id)?;
     let dir = paths.instance_game_dir(id).join("mods");
-    let mut icons = std::collections::BTreeMap::new();
+    let mut icons = BTreeMap::new();
     if !dir.is_dir() {
         return Ok(icons);
     }
-    for file in mods(paths, id)? {
-        let path = dir.join(&file.name);
-        if let Some(icon) = cached(&MOD_ICONS, &path, || Ok(mod_icon(&path)))? {
-            icons.insert(file.name, icon);
+    let files = mods_with_stamps(paths, id)?;
+    if files.is_empty() {
+        return Ok(icons);
+    }
+    let mut uncached: Vec<UncachedJar> = Vec::new();
+    {
+        let mem = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, path, st) in files {
+            if let Some((seen, icon)) = mem.get(&path)
+                && *seen == st
+            {
+                if let Some(icon) = icon {
+                    icons.insert(name, icon.clone());
+                }
+                continue;
+            }
+            uncached.push((name, path, st));
+        }
+    }
+    if !uncached.is_empty() {
+        let parsed = scan_jars_parallel(&uncached);
+        let mut mem_meta = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mem_icons = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
+        for (name, path, st, meta, icon) in parsed {
+            mem_meta.insert(path.clone(), (st, meta));
+            mem_icons.insert(path, (st, icon.clone()));
+            if let Some(icon) = icon {
+                icons.insert(name, icon);
+            }
         }
     }
     Ok(icons)
-}
-
-/// The icon a mod names in its metadata (Fabric, Quilt, Forge, NeoForge),
-/// else a `pack.png` at the root of the jar.
-fn mod_icon(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut archive = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
-    let mut text = |name: &str| -> Option<String> {
-        let entry = archive.by_name(name).ok()?;
-        if entry.size() > 256 * 1024 {
-            return None;
-        }
-        let mut text = String::new();
-        entry.take(256 * 1024).read_to_string(&mut text).ok()?;
-        Some(text)
-    };
-    let json = |text: Option<String>| text.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-    let mut candidates: Vec<String> = Vec::new();
-    if let Some(meta) = json(text("fabric.mod.json")) {
-        candidates.extend(icon_choice(meta.get("icon")));
-    }
-    if let Some(meta) = json(text("quilt.mod.json")) {
-        candidates.extend(icon_choice(meta.pointer("/quilt_loader/metadata/icon")));
-    }
-    for name in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
-        if let Some(toml) = text(name) {
-            candidates.extend(toml_logo(&toml));
-        }
-    }
-    candidates.push("pack.png".into());
-    candidates.iter().find_map(|name| zip_image(&mut archive, name.trim_start_matches("./").trim_start_matches('/')))
 }
 
 /// Fabric's `icon` is a path, or paths by pixel size; take the one nearest
@@ -384,7 +506,7 @@ pub(super) fn toml_logo(text: &str) -> Option<String> {
 }
 
 /// A small PNG or JPEG inside a zip, as a data URL.
-fn zip_image(archive: &mut zip::ZipArchive<fs::File>, name: &str) -> Option<String> {
+fn zip_image<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>, name: &str) -> Option<String> {
     use base64::Engine;
     use std::io::Read;
     let lower = name.to_ascii_lowercase();

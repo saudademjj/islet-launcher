@@ -40,6 +40,24 @@ export const Terrain = memo(function Terrain({ seed, unit, className, cols, minH
 
 type Range = [number, number];
 
+// Bounded caches for deterministic seeded scenery so switching worlds or
+// remounting cards never regenerates identical SVG path strings.
+const LANDSCAPE_CACHE = new Map<string, { far?: PixelArt; near?: PixelArt; ground: PixelArt }>();
+const SKY_CACHE = new Map<string, PixelArt>();
+const MAX_SCENE_CACHE = 48;
+
+function cacheGetOrSet<T>(cache: Map<string, T>, key: string, build: () => T): T {
+  const existing = cache.get(key);
+  if (existing !== undefined) return existing;
+  const value = build();
+  if (cache.size >= MAX_SCENE_CACHE) {
+    const first = cache.keys().next().value;
+    if (first !== undefined) cache.delete(first);
+  }
+  cache.set(key, value);
+  return value;
+}
+
 /** Layered scenery: far hills, near hills, then the ground with trees. Each
     layer is its own SVG, so hovering pans them at different speeds. */
 export const Landscape = memo(function Landscape({
@@ -69,15 +87,17 @@ export const Landscape = memo(function Landscape({
   /** Show stone, ores and a cave below this many blocks of soil. */
   soilDepth?: number;
 }) {
+  const key = `${seed}|${cols}|${ground[0]},${ground[1]}|${sky}|${treesFrom ?? ""}|${treeChance ?? ""}|${far?.[0] ?? ""},${far?.[1] ?? ""}|${near?.[0] ?? ""},${near?.[1] ?? ""}|${biome?.flora ?? ""}|${biome?.strata ? 1 : 0}|${soilDepth ?? ""}`;
   const art = useMemo(
-    () => ({
-      far: far && hills(seed, { cols, minHeight: far[0], maxHeight: far[1], paint: "h1", step: 2 }),
-      near: near && hills(seed, { cols, minHeight: near[0], maxHeight: near[1], paint: "h2", step: 1, bumps: true }),
-      ground: terrain(seed, { cols, minHeight: ground[0], maxHeight: ground[1], sky, trees: true, treesFrom, treeChance, flora: biome?.flora, strata: biome?.strata, soilDepth }),
-    }),
-    // Ranges are literals at the call sites; compare their values.
+    () =>
+      cacheGetOrSet(LANDSCAPE_CACHE, key, () => ({
+        far: far && hills(seed, { cols, minHeight: far[0], maxHeight: far[1], paint: "h1", step: 2 }),
+        near: near && hills(seed, { cols, minHeight: near[0], maxHeight: near[1], paint: "h2", step: 1, bumps: true }),
+        ground: terrain(seed, { cols, minHeight: ground[0], maxHeight: ground[1], sky, trees: true, treesFrom, treeChance, flora: biome?.flora, strata: biome?.strata, soilDepth }),
+      })),
+    // `key` captures every structural input affecting the generated SVG paths.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [seed, cols, sky, treesFrom, treeChance, biome?.flora, biome?.strata, soilDepth, far?.[0], far?.[1], near?.[0], near?.[1], ground[0], ground[1]],
+    [key],
   );
   return (
     <div className="landscape" aria-hidden>
@@ -99,12 +119,14 @@ export const Landscape = memo(function Landscape({
 });
 
 export const Clouds = memo(function Clouds({ seed, cols, rows, unit, className }: { seed: string; cols: number; rows: number; unit: number; className?: string }) {
-  const art = useMemo(() => clouds(seed, cols, rows), [seed, cols, rows]);
+  const key = `c|${seed}|${cols}|${rows}`;
+  const art = useMemo(() => cacheGetOrSet(SKY_CACHE, key, () => clouds(seed, cols, rows)), [key, seed, cols, rows]);
   return <PixelSvg art={art} unit={unit} className={className} />;
 });
 
 export const Stars = memo(function Stars({ seed, cols, rows, unit, className }: { seed: string; cols: number; rows: number; unit: number; className?: string }) {
-  const art = useMemo(() => stars(seed, cols, rows), [seed, cols, rows]);
+  const key = `s|${seed}|${cols}|${rows}`;
+  const art = useMemo(() => cacheGetOrSet(SKY_CACHE, key, () => stars(seed, cols, rows)), [key, seed, cols, rows]);
   return <PixelSvg art={art} unit={unit} className={className} />;
 });
 

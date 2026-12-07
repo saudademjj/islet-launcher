@@ -16,8 +16,12 @@ use crate::core::{
 };
 use std::{
     fs,
-    io::Write,
+    io::{BufReader, BufWriter, Read, Seek, Write},
     path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -114,33 +118,91 @@ fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, String, u32
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
+    let mut files = mods_with_stamps(paths, id)?;
+    files.sort_by_key(|a| a.0.to_lowercase());
     let mut fresh = std::collections::BTreeMap::new();
-    let mut result = Vec::new();
-    for file in mods(paths, id)? {
-        let path = dir.join(&file.name);
-        let modified_ms = fs::metadata(&path)
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|elapsed| elapsed.as_millis() as i64)
-            .unwrap_or(0);
-        let (sha1, fingerprint) = match cached.get(&file.name) {
-            Some(CachedHash { bytes, modified_ms: when, sha1, fingerprint: Some(fingerprint) }) if *bytes == file.bytes && *when == modified_ms => (sha1.clone(), *fingerprint),
-            _ => {
-                let data = fs::read(&path)?;
-                (file_sha1(&data), crate::core::curseforge::fingerprint(&data))
+    let mut result: Vec<Option<(String, String, u32)>> = vec![None; files.len()];
+    let mut uncached: Vec<(usize, String, PathBuf, u64, i64)> = Vec::new();
+    for (idx, (name, path, (file_bytes, modified_ms))) in files.into_iter().enumerate() {
+        match cached.get(&name) {
+            Some(CachedHash { bytes, modified_ms: when, sha1, fingerprint: Some(fingerprint) })
+                if *bytes == file_bytes && *when == modified_ms =>
+            {
+                result[idx] = Some((name.clone(), sha1.clone(), *fingerprint));
+                fresh.insert(
+                    name,
+                    CachedHash {
+                        bytes: file_bytes,
+                        modified_ms,
+                        sha1: sha1.clone(),
+                        fingerprint: Some(*fingerprint),
+                    },
+                );
             }
+            _ => uncached.push((idx, name, path, file_bytes, modified_ms)),
+        }
+    }
+    if !uncached.is_empty() {
+        type ComputedHash = (usize, String, u64, i64, String, u32);
+        let computed: Vec<ComputedHash> = if uncached.len() <= 2 {
+            let mut out = Vec::with_capacity(uncached.len());
+            for (idx, name, path, bytes, modified_ms) in uncached {
+                let data = fs::read(&path)?;
+                let sha1 = file_sha1(&data);
+                let fp = crate::core::curseforge::fingerprint(&data);
+                out.push((idx, name, bytes, modified_ms, sha1, fp));
+            }
+            out
+        } else {
+            let workers = std::thread::available_parallelism()
+                .map_or(4, |n| n.get().clamp(2, 8))
+                .min(uncached.len());
+            let next = AtomicUsize::new(0);
+            let buckets: Vec<AppResult<Vec<ComputedHash>>> =
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = (0..workers)
+                        .map(|_| {
+                            let uncached = &uncached;
+                            let next = &next;
+                            scope.spawn(move || -> AppResult<Vec<ComputedHash>> {
+                                let mut local = Vec::new();
+                                loop {
+                                    let pos = next.fetch_add(1, Ordering::Relaxed);
+                                    let Some((idx, name, path, bytes, modified_ms)) = uncached.get(pos) else {
+                                        break;
+                                    };
+                                    let data = fs::read(path)?;
+                                    let sha1 = file_sha1(&data);
+                                    let fp = crate::core::curseforge::fingerprint(&data);
+                                    local.push((*idx, name.clone(), *bytes, *modified_ms, sha1, fp));
+                                }
+                                Ok(local)
+                            })
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("hashed_mods worker panicked"))
+                        .collect()
+                });
+            let mut out = Vec::with_capacity(uncached.len());
+            for chunk in buckets {
+                out.extend(chunk?);
+            }
+            out
         };
-        result.push((file.name.clone(), sha1.clone(), fingerprint));
-        fresh.insert(
-            file.name,
-            CachedHash {
-                bytes: file.bytes,
-                modified_ms,
-                sha1,
-                fingerprint: Some(fingerprint),
-            },
-        );
+        for (idx, name, bytes, modified_ms, sha1, fingerprint) in computed {
+            result[idx] = Some((name.clone(), sha1.clone(), fingerprint));
+            fresh.insert(
+                name,
+                CachedHash {
+                    bytes,
+                    modified_ms,
+                    sha1,
+                    fingerprint: Some(fingerprint),
+                },
+            );
+        }
     }
     // The cache only saves work; failing to write it is not an error.
     let unchanged = fresh.len() == cached.len()
@@ -149,14 +211,14 @@ fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, String, u32
             .all(|(name, entry)| cached.get(name).is_some_and(|old| old.sha1 == entry.sha1 && old.modified_ms == entry.modified_ms && old.fingerprint == entry.fingerprint));
     if !unchanged
         && let Ok(encoded) = serde_json::to_vec(&fresh) {
-            let _ = crate::core::util::atomic_write(&cache_path, &encoded);
+            let _ = crate::core::util::atomic_write_cache(&cache_path, &encoded);
         }
-    Ok(result)
+    Ok(result.into_iter().flatten().collect())
 }
 
 /// A file's size and modification time: when both are unchanged, so is
 /// anything read from it.
-fn stamp(path: &Path) -> Option<(u64, i64)> {
+pub(super) fn stamp(path: &Path) -> Option<(u64, i64)> {
     let meta = fs::metadata(path).ok()?;
     let modified = meta
         .modified()
@@ -204,6 +266,30 @@ pub(super) fn stream_sha1(path: &Path) -> AppResult<String> {
     Ok(hex::encode(hasher.finalize()))
 }
 
+pub(super) type ModStamp = (String, PathBuf, (u64, i64));
+
+pub(super) fn mods_with_stamps(paths: &AppPaths, id: &str) -> AppResult<Vec<ModStamp>> {
+    AppPaths::validate_instance_id(id)?;
+    let dir = paths.instance_game_dir(id).join("mods");
+    let mut result = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type()?.is_file()
+            && (name.ends_with(".jar") || name.ends_with(".jar.disabled") || name.ends_with(".litemod") || name.ends_with(".litemod.disabled"))
+        {
+            let meta = entry.metadata()?;
+            let modified = meta
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |elapsed| elapsed.as_millis() as i64);
+            result.push((name, entry.path(), (meta.len(), modified)));
+        }
+    }
+    Ok(result)
+}
+
 pub fn mods(paths: &AppPaths, id: &str) -> AppResult<Vec<ModFile>> {
     AppPaths::validate_instance_id(id)?;
     let mut result = Vec::new();
@@ -247,13 +333,18 @@ pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
     let Ok(entries) = fs::read_dir(&saves) else {
         return Ok(Vec::new());
     };
-    let mut result = Vec::new();
-    for entry in entries.flatten() {
-        let dir = entry.path();
-        // Only real folders that hold a world; symlinks are not followed.
-        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || !dir.join("level.dat").is_file() {
-            continue;
-        }
+    let candidates: Vec<(String, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let dir = entry.path();
+            // Only real folders that hold a world; symlinks are not followed.
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || !dir.join("level.dat").is_file() {
+                return None;
+            }
+            Some((entry.file_name().to_string_lossy().into_owned(), dir))
+        })
+        .collect();
+    let inspect_world = |(folder, dir): &(String, PathBuf)| {
         let modified_ms = fs::metadata(dir.join("level.dat"))
             .and_then(|meta| meta.modified())
             .ok()
@@ -271,14 +362,37 @@ pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
                     base64::engine::general_purpose::STANDARD.encode(bytes)
                 )
             });
-        result.push(WorldInfo {
-            folder: entry.file_name().to_string_lossy().into_owned(),
-            name: crate::core::manage::level_name(&dir),
-            bytes: tree_size(&dir),
+        WorldInfo {
+            folder: folder.clone(),
+            name: crate::core::manage::level_name(dir),
+            bytes: tree_size(dir),
             modified_ms,
             icon,
+        }
+    };
+    let mut result = if candidates.len() <= 1 {
+        candidates.iter().map(inspect_world).collect()
+    } else {
+        let workers = std::thread::available_parallelism()
+            .map_or(4, |n| n.get().clamp(2, 6))
+            .min(candidates.len());
+        let next = AtomicUsize::new(0);
+        let out = Mutex::new(Vec::with_capacity(candidates.len()));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = candidates.get(idx) else {
+                        break;
+                    };
+                    out.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(inspect_world(item));
+                });
+            }
         });
-    }
+        out.into_inner().unwrap_or_else(|e| e.into_inner())
+    };
     result.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| a.folder.cmp(&b.folder)));
     Ok(result)
 }
@@ -327,14 +441,36 @@ pub(crate) fn tree_size(dir: &Path) -> u64 {
 /// left alone. Returns how many changed.
 pub fn set_mods_enabled(paths: &AppPaths, id: &str, names: &[String], enabled: bool) -> AppResult<usize> {
     let current = mods(paths, id)?;
+    let by_name: std::collections::HashMap<&str, bool> = current
+        .iter()
+        .map(|item| (item.name.as_str(), item.enabled))
+        .collect();
+    let root = paths.instance_game_dir(id).join("mods");
     let mut changed = 0;
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = std::collections::HashSet::with_capacity(names.len());
     for name in names {
-        if !seen.insert(name) { continue; }
-        if current.iter().any(|item| &item.name == name && item.enabled != enabled) {
-            toggle_mod(paths, id, name)?;
-            changed += 1;
+        if !seen.insert(name.as_str()) {
+            continue;
         }
+        let Some(&is_enabled) = by_name.get(name.as_str()) else {
+            continue;
+        };
+        if is_enabled == enabled {
+            continue;
+        }
+        let new_name = if is_enabled {
+            format!("{name}.disabled")
+        } else {
+            name.trim_end_matches(".disabled").to_string()
+        };
+        if root.join(&new_name).exists() {
+            return Err(AppError::new(
+                "mod_exists",
+                crate::core::i18n::pick("目标文件已存在，请先检查模组目录。", "The target file already exists; check the mods folder first."),
+            ));
+        }
+        fs::rename(root.join(name), root.join(new_name))?;
+        changed += 1;
     }
     Ok(changed)
 }
@@ -398,7 +534,7 @@ pub fn backup(paths: &AppPaths, instance: &Instance) -> AppResult<PathBuf> {
     ));
     let temporary = output.with_extension("zip.part");
     let result = (|| -> AppResult<()> {
-        let mut zip = zip::ZipWriter::new(fs::File::create(&temporary)?);
+        let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, fs::File::create(&temporary)?));
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         zip.start_file("instance.json", options)
@@ -409,7 +545,11 @@ pub fn backup(paths: &AppPaths, instance: &Instance) -> AppResult<PathBuf> {
             &paths.instance_game_dir(&instance.id),
             Path::new("minecraft"),
         )?;
-        zip.finish().map_err(zip_error)?.sync_all()?;
+        let writer = zip.finish().map_err(zip_error)?;
+        writer
+            .into_inner()
+            .map_err(|e| e.into_error())?
+            .sync_all()?;
         fs::rename(&temporary, &output)?;
         Ok(())
     })();
@@ -419,9 +559,34 @@ pub fn backup(paths: &AppPaths, instance: &Instance) -> AppResult<PathBuf> {
     result.map(|_| output)
 }
 
-pub(crate) fn archive_tree(zip: &mut zip::ZipWriter<fs::File>, dir: &Path, prefix: &Path) -> AppResult<()> {
-    let options = zip::write::SimpleFileOptions::default()
+/// Formats whose payloads are already compressed (including Minecraft Anvil
+/// `.mca`/`.mcr` chunk regions, JAR/ZIP archives, and media assets); storing
+/// them directly avoids wasting CPU on redundant deflate passes.
+fn is_precompressed(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "mca" | "mcr" | "jar" | "zip" | "png" | "jpg" | "jpeg" | "webp" | "ogg" | "mp3" | "gz" | "xz" | "zst" | "bz2" | "7z" | "rar" | "mrpack"
+    )
+}
+
+pub(crate) fn archive_tree<W: Write + Seek>(zip: &mut zip::ZipWriter<W>, dir: &Path, prefix: &Path) -> AppResult<()> {
+    let mut buf = vec![0u8; 128 * 1024];
+    archive_tree_with_buf(zip, dir, prefix, &mut buf)
+}
+
+fn archive_tree_with_buf<W: Write + Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    dir: &Path,
+    prefix: &Path,
+    buf: &mut [u8],
+) -> AppResult<()> {
+    let deflated = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
+    let stored = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored);
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let ty = entry.file_type()?;
@@ -434,19 +599,28 @@ pub(crate) fn archive_tree(zip: &mut zip::ZipWriter<fs::File>, dir: &Path, prefi
         let relative = prefix.join(entry.file_name());
         let name = relative.to_string_lossy().replace('\\', "/");
         if ty.is_dir() {
-            zip.add_directory(format!("{name}/"), options)
+            zip.add_directory(format!("{name}/"), stored)
                 .map_err(zip_error)?;
-            archive_tree(zip, &entry.path(), &relative)?;
+            archive_tree_with_buf(zip, &entry.path(), &relative, buf)?;
         } else if ty.is_file() {
+            let path = entry.path();
+            let options = if is_precompressed(&path) { stored } else { deflated };
             zip.start_file(name, options).map_err(zip_error)?;
-            std::io::copy(&mut fs::File::open(entry.path())?, zip)?;
+            let mut src = fs::File::open(path)?;
+            loop {
+                let n = src.read(buf)?;
+                if n == 0 {
+                    break;
+                }
+                zip.write_all(&buf[..n])?;
+            }
         }
     }
     Ok(())
 }
 
 pub fn restore_backup(paths: &AppPaths, instance: &Instance, source: &Path) -> AppResult<PathBuf> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(source)?).map_err(zip_error)?;
+    let mut zip = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, fs::File::open(source)?)).map_err(zip_error)?;
     let metadata: Instance =
         serde_json::from_reader(zip.by_name("instance.json").map_err(zip_error)?)?;
     if metadata.version_id != instance.version_id || metadata.loader != instance.loader {
@@ -483,7 +657,9 @@ pub fn restore_backup(paths: &AppPaths, instance: &Instance, source: &Path) -> A
                 if let Some(parent) = dest.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                std::io::copy(&mut entry, &mut fs::File::create(dest)?)?;
+                let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(dest)?);
+                std::io::copy(&mut entry, &mut out)?;
+                out.flush()?;
             }
         }
         Ok(())

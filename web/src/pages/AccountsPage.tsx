@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 
 import type { Account } from "../api/types";
 import { Icon, type IconName } from "../components/Icon";
@@ -48,12 +48,12 @@ export function AccountsPage() {
     <>
       <Toolbar title={t("账号", "Accounts")} meta={active ? t(`${s.accounts.length} 个账号 · 正在使用 ${active.username}`, `${s.accounts.length} accounts · using ${active.username}`) : t(`${s.accounts.length} 个账号`, `${s.accounts.length} accounts`)} />
       <div className="content">
-        <motion.div className="page" variants={stagger} initial="initial" animate="animate">
+        <m.div className="page" variants={stagger} initial="initial" animate="animate">
           <div className="page-split">
             <div className="page-main">
               {active && <Profile account={active} />}
               {!s.loginConfigured && (
-                <motion.div variants={item}>
+                <m.div variants={item}>
                   <Notice
                     tone="warn"
                     title={t("未配置微软登录", "Microsoft sign-in not configured")}
@@ -65,11 +65,11 @@ export function AccountsPage() {
                   >
                     {t("请在设置中填写 Azure Client ID。", "Enter an Azure Client ID in Settings.")}
                   </Notice>
-                </motion.div>
+                </m.div>
               )}
 
               {s.accounts.length > 0 && (
-                <motion.section variants={item}>
+                <m.section variants={item}>
                   <SectionTitle>{t("已添加", "Added")}</SectionTitle>
                   <div className="col gap-12">
                     <AnimatePresence initial={false}>
@@ -78,12 +78,12 @@ export function AccountsPage() {
                       ))}
                     </AnimatePresence>
                   </div>
-                </motion.section>
+                </m.section>
               )}
             </div>
 
             {/* Adding an account is the side task here: a column of ways to sign in. */}
-            <motion.aside className="page-aside" variants={item}>
+            <m.aside className="page-aside" variants={item}>
               <section>
                 <SectionTitle>{t("添加账号", "Add account")}</SectionTitle>
                 <div className="options">
@@ -101,9 +101,9 @@ export function AccountsPage() {
                   ))}
                 </div>
               </section>
-            </motion.aside>
+            </m.aside>
           </div>
-        </motion.div>
+        </m.div>
       </div>
     </>
   );
@@ -112,7 +112,7 @@ export function AccountsPage() {
 function AccountCard({ account, active }: { account: Account; active: boolean }) {
   const s = usePick((s) => ({ mutate: s.mutate, openModal: s.openModal, copy: s.copy }));
   return (
-    <motion.div
+    <m.div
       layout="position"
       className={`account-card${active ? " active" : ""}`}
       data-drop-account={account.id}
@@ -146,7 +146,7 @@ function AccountCard({ account, active }: { account: Account; active: boolean })
         </Button>
       )}
       <Button size="sm" variant="ghost" icon="trash" aria-label={t("删除账号", "Remove account")} title={t("删除账号", "Remove account")} onClick={() => s.openModal({ kind: "deleteAccount", account })} />
-    </motion.div>
+    </m.div>
   );
 }
 
@@ -154,7 +154,7 @@ function AccountCard({ account, active }: { account: Account; active: boolean })
 function Profile({ account }: { account: Account }) {
   const biome = useBiome(account.uuid);
   return (
-    <motion.section className="profile" variants={item} style={biomeStyle(biome)}>
+    <m.section className="profile" variants={item} style={biomeStyle(biome)}>
       <Landscape seed={account.uuid} unit={PX} cols={80} ground={[1, 3]} sky={8} treesFrom={40} treeChance={0.35} far={[4, 7]} biome={biome} />
       {/* The whole skin standing on the land when there is one; else the face. */}
       <span className="profile-figure">{account.skinUrl ? <SkinFront account={account} px={4} /> : null}</span>
@@ -171,6 +171,6 @@ function Profile({ account }: { account: Account }) {
           </Button>
         </div>
       </div>
-    </motion.section>
+    </m.section>
   );
 }

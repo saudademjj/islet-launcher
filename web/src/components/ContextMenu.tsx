@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 
@@ -79,7 +79,7 @@ export function ContextMenuHost() {
   return (
     <AnimatePresence>
       {menu && (
-        <motion.div
+        <m.div
           ref={ref}
           className="context-menu"
           role="menu"
@@ -112,7 +112,7 @@ export function ContextMenuHost() {
               </button>
             );
           })}
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

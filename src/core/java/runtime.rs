@@ -28,17 +28,53 @@ pub async fn ensure_java(
     ensure_java_with_source(client, paths, major, override_path, arch, cancel, report, DownloadSource::Bmclapi).await
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn ensure_java_with_source(
-    client: &reqwest::Client,
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RuntimeStamp {
+    relative: PathBuf,
+    bytes: u64,
+    modified_ms: i64,
+    java: JavaInstallation,
+}
+
+fn read_runtime_stamp(root: &Path) -> Option<JavaInstallation> {
+    let raw = std::fs::read(root.join(".complete")).ok()?;
+    let mut stamp: RuntimeStamp = serde_json::from_slice(&raw).ok()?;
+    let binary = root.join(&stamp.relative);
+    let (bytes, modified_ms) = detect::file_stamp(&binary)?;
+    if bytes != stamp.bytes || modified_ms != stamp.modified_ms {
+        return None;
+    }
+    stamp.java.path = binary.to_string_lossy().into_owned();
+    Some(stamp.java)
+}
+
+fn write_runtime_stamp(root: &Path, relative: &Path, java: &JavaInstallation) -> AppResult<()> {
+    let binary = root.join(relative);
+    if let Some((bytes, modified_ms)) = detect::file_stamp(&binary) {
+        let stamp = RuntimeStamp {
+            relative: relative.to_path_buf(),
+            bytes,
+            modified_ms,
+            java: java.clone(),
+        };
+        if let Ok(encoded) = serde_json::to_vec(&stamp) {
+            std::fs::write(root.join(".complete"), encoded)?;
+            return Ok(());
+        }
+    }
+    std::fs::write(root.join(".complete"), b"1")?;
+    Ok(())
+}
+
+/// Checks for an already-installed Java (explicit override, launcher-managed
+/// runtime, or system installation) without creating an HTTP client.
+pub async fn find_installed_java(
     paths: &AppPaths,
     major: u32,
     override_path: Option<&str>,
     arch: &str,
     cancel: &CancellationToken,
-    report: Option<JavaProgress>,
-    source: DownloadSource,
-) -> AppResult<JavaInstallation> {
+) -> AppResult<Option<JavaInstallation>> {
     check_cancel(cancel)?;
     if !platform::can_run_arch(arch) {
         let message = if cfg!(target_os = "macos") {
@@ -70,26 +106,58 @@ pub async fn ensure_java_with_source(
         // a newer major that still satisfies the game's minimum. Automatic
         // runtime selection below keeps the exact-match rule.
         validate_explicit_for(&java, major, &arch)?;
-        return Ok(java);
+        return Ok(Some(java));
     }
     let root = paths.java_dir("adoptium", major, platform::adoptium_arch_for(&arch));
-    if root.join(".complete").is_file()
-        && let Some(binary) = find_java_binary(&root) {
-            let java = tokio::task::spawn_blocking(move || detect::inspect(&binary))
-                .await
-                .ok()
-                .flatten();
-            if let Some(java) = java.filter(|j| validate_for(j, major, &arch).is_ok()) {
-                return Ok(java);
+    if root.join(".complete").is_file() {
+        let root_check = root.clone();
+        let wanted_arch = arch.clone();
+        let cached = tokio::task::spawn_blocking(move || {
+            if let Some(java) = read_runtime_stamp(&root_check)
+                && validate_for(&java, major, &wanted_arch).is_ok()
+            {
+                return Some(java);
             }
+            let binary = find_java_binary(&root_check)?;
+            let java = detect::inspect(&binary)?;
+            if validate_for(&java, major, &wanted_arch).is_ok() {
+                if let Ok(rel) = binary.strip_prefix(&root_check) {
+                    let _ = write_runtime_stamp(&root_check, rel, &java);
+                }
+                return Some(java);
+            }
+            None
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(java) = cached {
+            return Ok(Some(java));
         }
+    }
     let wanted = arch.clone();
     let detected = tokio::task::spawn_blocking(move || detect::find_for_major(major, &wanted))
         .await
         .map_err(|err| AppError::detail("java_detect", crate::core::i18n::pick("检测 Java 失败。", "Couldn't check Java."), err.to_string()))?;
-    if let Some(java) = detected {
+    Ok(detected)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn ensure_java_with_source(
+    client: &reqwest::Client,
+    paths: &AppPaths,
+    major: u32,
+    override_path: Option<&str>,
+    arch: &str,
+    cancel: &CancellationToken,
+    report: Option<JavaProgress>,
+    source: DownloadSource,
+) -> AppResult<JavaInstallation> {
+    if let Some(java) = find_installed_java(paths, major, override_path, arch, cancel).await? {
         return Ok(java);
     }
+    let arch = platform::normalize_arch(arch).to_string();
+    let root = paths.java_dir("adoptium", major, platform::adoptium_arch_for(&arch));
     if let Some(report) = &report {
         report(crate::core::i18n::pick("查询运行时", "Looking up the runtime"), 0, 0);
     }
@@ -132,7 +200,7 @@ pub async fn ensure_java_with_source(
             .strip_prefix(&stage)
             .map_err(|_| AppError::new("java_path", crate::core::i18n::pick("Java 路径异常。", "Unexpected Java path.")))?
             .to_path_buf();
-        std::fs::write(stage.join(".complete"), b"1")?;
+        write_runtime_stamp(&stage, &relative, &java)?;
         Ok(relative)
     })();
     let relative = match prepared {
@@ -306,8 +374,9 @@ pub fn safe_archive_path(name: &str) -> AppResult<PathBuf> {
 }
 
 fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> AppResult<()> {
+    use std::io::{BufReader, BufWriter, Write};
     std::fs::create_dir_all(dest)?;
-    let file = std::fs::File::open(archive)?;
+    let file = BufReader::with_capacity(64 * 1024, std::fs::File::open(archive)?);
     if archive.extension().is_some_and(|ext| ext == "zip") {
         let mut zip = zip::ZipArchive::new(file).map_err(|e| {
             AppError::detail("java_extract", crate::core::i18n::pick("无法读取 ZIP 运行时。", "Couldn't read the ZIP runtime."), e.to_string())
@@ -331,8 +400,9 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> A
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let mut output = std::fs::File::create(&target)?;
+            let mut output = BufWriter::with_capacity(64 * 1024, std::fs::File::create(&target)?);
             std::io::copy(&mut entry, &mut output)?;
+            output.flush()?;
         }
     } else {
         let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));

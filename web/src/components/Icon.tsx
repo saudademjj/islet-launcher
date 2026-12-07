@@ -21,18 +21,24 @@ function runs(rows: string[], ch: string) {
   return d;
 }
 
-const PATHS = Object.fromEntries(
-  Object.entries(GLYPHS).map(([name, art]) => {
-    const rows = art.split("\n").map((row) => row.trim()).filter(Boolean);
-    return [name, { ink: runs(rows, "#"), tone: runs(rows, "+") }];
-  }),
-) as Record<keyof typeof GLYPHS, { ink: string; tone: string }>;
+const PATHS = new Map<keyof typeof GLYPHS, { ink: string; tone: string }>();
+
+function glyphPaths(key: keyof typeof GLYPHS): { ink: string; tone: string } {
+  let cached = PATHS.get(key);
+  if (!cached) {
+    const rows = GLYPHS[key].split("\n").map((row) => row.trim()).filter(Boolean);
+    cached = { ink: runs(rows, "#"), tone: runs(rows, "+") };
+    PATHS.set(key, cached);
+  }
+  return cached;
+}
 
 /** A 16x16 pixel icon at one of three sizes: 16 beside text (one pixel per
     pixel-font pixel), 32 in tiles and empty states, 48 at the scenery pixel.
     Each is snapped to whole device pixels. */
 export function Icon({ name, size = 16, className }: { name: IconName; size?: 16 | 32 | 48; className?: string }) {
-  const glyph = PATHS[name in GLYPH_ALIASES ? GLYPH_ALIASES[name as keyof typeof GLYPH_ALIASES] : (name as keyof typeof GLYPHS)];
+  const key = name in GLYPH_ALIASES ? GLYPH_ALIASES[name as keyof typeof GLYPH_ALIASES] : (name as keyof typeof GLYPHS);
+  const glyph = glyphPaths(key);
   const px = 16 * (size === 16 ? TYPE_PX : size === 32 ? SMALL_PX : SCENE_PX);
   return (
     <svg

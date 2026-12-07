@@ -1,5 +1,5 @@
-import { motion } from "motion/react";
-import { useState } from "react";
+import { m } from "motion/react";
+import { useEffect, useState } from "react";
 
 import { call, toError } from "../../api/backend";
 import type { ContentKind, Instance, PackFile } from "../../api/types";
@@ -27,6 +27,9 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
     installOptifine: s.installOptifine,
     busy: s.fileBusy || s.runningIds.includes(instance.id) || s.launchPending === instance.id,
   }));
+  useEffect(() => {
+    if (s.packs === null) void useStore.getState().reloadPacks();
+  }, [instance.id, s.packs]);
   // Enabled resource packs, winning one first, as the game orders them.
   const order = (s.packs?.resourcepacks ?? []).filter((p) => p.active != null).sort((a, b) => a.active! - b.active!).map((p) => p.name);
   const [reordering, setReordering] = useState(false);
@@ -182,7 +185,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
                 {visible.map((pack, index) => {
                   const info = insights[`${section.kind}:${pack.name}`];
                   return (
-                    <motion.div
+                    <m.div
                       key={pack.name}
                       className="pack-tile"
                       title={pack.name}
@@ -231,7 +234,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
                         title={t("移入回收站", "Move to recycle bin")}
                         onClick={() => void s.fileOperation(instance.id, { kind: "recycle", item: section.kind === "shader" ? "shader" : "resourcePack", name: pack.name }, true)}
                       />
-                    </motion.div>
+                    </m.div>
                   );
                 })}
               </div>

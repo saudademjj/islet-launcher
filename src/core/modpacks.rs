@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::Read,
+    io::{BufReader, BufWriter, Read, Seek, Write},
     path::Path,
 };
 
@@ -127,7 +127,7 @@ fn pack_loader(dependencies: &std::collections::HashMap<String, String>) -> (&'s
     ("vanilla", None)
 }
 
-fn read_index(zip: &mut zip::ZipArchive<fs::File>) -> AppResult<Index> {
+fn read_index<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> AppResult<Index> {
     let entry = zip.by_name("modrinth.index.json").map_err(zip_error)?;
     if entry.size() > 8 * 1024 * 1024 {
         return Err(AppError::new("modpack", crate::core::i18n::pick("整合包索引过大。", "The modpack index is too large.")));
@@ -139,9 +139,12 @@ fn read_index(zip: &mut zip::ZipArchive<fs::File>) -> AppResult<Index> {
 
 /// Copies a pack's override folders into `dest`; later prefixes win, so
 /// client overrides beat common ones regardless of ZIP entry order.
-fn extract_overrides(zip: &mut zip::ZipArchive<fs::File>, dest_root: &Path, prefixes: &[String]) -> AppResult<()> {
+fn extract_overrides<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, dest_root: &Path, prefixes: &[String]) -> AppResult<()> {
     const MAX_OVERRIDE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
     fs::create_dir_all(dest_root)?;
+    let mut created_dirs: HashSet<std::path::PathBuf> = HashSet::new();
+    created_dirs.insert(dest_root.to_path_buf());
+    let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     for prefix in prefixes {
         let prefix = format!("{}/", prefix.trim_end_matches('/'));
@@ -162,14 +165,28 @@ fn extract_overrides(zip: &mut zip::ZipArchive<fs::File>, dest_root: &Path, pref
             }
             let dest = dest_root.join(relative);
             if entry.is_dir() {
-                fs::create_dir_all(dest)?;
+                if created_dirs.insert(dest.clone()) {
+                    fs::create_dir_all(&dest)?;
+                }
             } else {
-                if let Some(parent) = dest.parent() {
+                if let Some(parent) = dest.parent()
+                    && created_dirs.insert(parent.to_path_buf())
+                {
                     fs::create_dir_all(parent)?;
                 }
                 let remaining = MAX_OVERRIDE_BYTES.saturating_sub(total);
                 let mut limited = entry.take(remaining.saturating_add(1));
-                let copied = std::io::copy(&mut limited, &mut fs::File::create(&dest)?)?;
+                let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(&dest)?);
+                let mut copied = 0u64;
+                loop {
+                    let n = limited.read(&mut buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    out.write_all(&buf[..n])?;
+                    copied = copied.saturating_add(n as u64);
+                }
+                out.flush()?;
                 total = total.saturating_add(copied);
                 if total > MAX_OVERRIDE_BYTES {
                     let _ = fs::remove_file(&dest);
@@ -256,7 +273,7 @@ pub async fn download_online(client: &reqwest::Client, curseforge_key: &str, pat
 
 /// Imports a Modrinth pack (.mrpack).
 pub fn import(paths: &AppPaths, store: &InstanceStore, source: &Path) -> AppResult<Instance> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(source)?).map_err(zip_error)?;
+    let mut zip = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, fs::File::open(source)?)).map_err(zip_error)?;
     let index = read_index(&mut zip)?;
     import_index(paths, store, &mut zip, index, &MRPACK_OVERRIDES.map(String::from))
 }
@@ -270,7 +287,7 @@ pub fn import_curseforge(
     files: Vec<crate::core::curseforge::ResolvedFile>,
 ) -> AppResult<Instance> {
     let index = curseforge_index(manifest, files)?;
-    let mut zip = zip::ZipArchive::new(fs::File::open(source)?).map_err(zip_error)?;
+    let mut zip = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, fs::File::open(source)?)).map_err(zip_error)?;
     import_index(paths, store, &mut zip, index, std::slice::from_ref(&manifest.overrides))
 }
 
@@ -309,7 +326,7 @@ fn curseforge_index(manifest: &crate::core::curseforge::PackManifest, files: Vec
     Ok(index)
 }
 
-fn import_index(paths: &AppPaths, store: &InstanceStore, zip: &mut zip::ZipArchive<fs::File>, index: Index, prefixes: &[String]) -> AppResult<Instance> {
+fn import_index<R: Read + Seek>(paths: &AppPaths, store: &InstanceStore, zip: &mut zip::ZipArchive<R>, index: Index, prefixes: &[String]) -> AppResult<Instance> {
     let id = uuid::Uuid::new_v4().to_string();
     let stage = paths.instances.join(format!(".import-{id}"));
     let prepared = (|| -> AppResult<Instance> {
@@ -402,21 +419,59 @@ pub struct Candidate {
 
 pub fn export_candidates(paths: &AppPaths, id: &str) -> AppResult<Vec<Candidate>> {
     use sha1::Digest;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let game = paths.instance_game_dir(id);
-    let mut list = Vec::new();
+    let mut items: Vec<(String, std::path::PathBuf)> = Vec::new();
     for (folder, extension) in [("mods", ".jar"), ("resourcepacks", ".zip"), ("shaderpacks", ".zip")] {
         for entry in fs::read_dir(game.join(folder)).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if !entry.file_type().is_ok_and(|t| t.is_file()) || !name.to_lowercase().ends_with(extension) {
                 continue;
             }
-            let bytes = fs::read(entry.path())?;
-            list.push(Candidate {
-                path: format!("{folder}/{name}"),
-                sha1: hex::encode(sha1::Sha1::digest(&bytes)),
-                fingerprint: crate::core::curseforge::fingerprint(&bytes),
-            });
+            items.push((format!("{folder}/{name}"), entry.path()));
         }
+    }
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .min(items.len())
+        .clamp(1, 8);
+    let next = AtomicUsize::new(0);
+    let results: Vec<AppResult<Vec<Candidate>>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let items = &items;
+                let next = &next;
+                scope.spawn(move || -> AppResult<Vec<Candidate>> {
+                    let mut local = Vec::new();
+                    loop {
+                        let idx = next.fetch_add(1, Ordering::Relaxed);
+                        if idx >= items.len() {
+                            break;
+                        }
+                        let (rel, path) = &items[idx];
+                        let bytes = fs::read(path)?;
+                        local.push(Candidate {
+                            path: rel.clone(),
+                            sha1: hex::encode(sha1::Sha1::digest(&bytes)),
+                            fingerprint: crate::core::curseforge::fingerprint(&bytes),
+                        });
+                    }
+                    Ok(local)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("export_candidates worker panicked"))
+            .collect()
+    });
+    let mut list = Vec::with_capacity(items.len());
+    for chunk in results {
+        list.extend(chunk?);
     }
     Ok(list)
 }
@@ -449,7 +504,6 @@ pub fn export(
     options: &ExportOptions,
     destination: &Path,
 ) -> AppResult<(usize, usize)> {
-    use std::io::Write;
     let loader_version = if instance.loader == "vanilla" {
         None
     } else {
@@ -534,8 +588,10 @@ pub fn export(
     );
     let temporary = destination.with_file_name(temp_name);
     let result = (|| -> AppResult<()> {
-        let mut zip = zip::ZipWriter::new(fs::File::create(&temporary)?);
+        let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, fs::File::create(&temporary)?));
         let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let mut copy_buf = vec![0u8; 128 * 1024];
         zip.start_file(manifest_name, deflate).map_err(zip_error)?;
         zip.write_all(&manifest)?;
         let mut add = |relative: &str| -> AppResult<()> {
@@ -543,8 +599,24 @@ pub fn export(
             if path.is_dir() {
                 crate::core::content::archive_tree(&mut zip, &path, &Path::new("overrides").join(relative))?;
             } else if path.is_file() {
-                zip.start_file(format!("overrides/{relative}"), deflate).map_err(zip_error)?;
-                std::io::copy(&mut fs::File::open(&path)?, &mut zip)?;
+                let precompressed = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                    e.eq_ignore_ascii_case("jar")
+                        || e.eq_ignore_ascii_case("zip")
+                        || e.eq_ignore_ascii_case("png")
+                        || e.eq_ignore_ascii_case("mca")
+                        || e.eq_ignore_ascii_case("mcr")
+                        || e.eq_ignore_ascii_case("gz")
+                });
+                zip.start_file(format!("overrides/{relative}"), if precompressed { stored } else { deflate })
+                    .map_err(zip_error)?;
+                let mut reader = fs::File::open(&path)?;
+                loop {
+                    let n = reader.read(&mut copy_buf)?;
+                    if n == 0 {
+                        break;
+                    }
+                    zip.write_all(&copy_buf[..n])?;
+                }
             }
             Ok(())
         };
@@ -569,7 +641,11 @@ pub fn export(
             zip.start_file(format!("overrides/{path}"), deflate).map_err(zip_error)?;
             zip.write_all(bytes)?;
         }
-        zip.finish().map_err(zip_error)?.sync_all()?;
+        let writer = zip.finish().map_err(zip_error)?;
+        writer
+            .into_inner()
+            .map_err(|e| e.into_error())?
+            .sync_all()?;
         Ok(())
     })();
     match result {
@@ -608,7 +684,7 @@ pub fn update(
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .ok_or_else(|| AppError::new("modpack", crate::core::i18n::pick("这个世界不是从整合包导入的，无法按整合包更新。", "This world wasn't imported from a modpack, so it can't be updated as one.")))?;
-    let mut zip = zip::ZipArchive::new(fs::File::open(source)?).map_err(zip_error)?;
+    let mut zip = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, fs::File::open(source)?)).map_err(zip_error)?;
     let (index, prefixes) = match curseforge {
         Some((manifest, files)) => (curseforge_index(manifest, files)?, vec![manifest.overrides.clone()]),
         None => (read_index(&mut zip)?, MRPACK_OVERRIDES.map(String::from).to_vec()),

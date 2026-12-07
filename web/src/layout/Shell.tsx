@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 
 import { backend, type WindowAction } from "../api/backend";
 import { Icon, type IconName } from "../components/Icon";
@@ -25,7 +25,7 @@ const NAV: { page: Page; label: string; icon: IconName; key: string }[] = [
 /** The current page's mark: one block that slides between whichever
     destination is current, in the list or at the foot. */
 function NavHighlight() {
-  return <motion.span layoutId="nav-highlight" className="nav-highlight" transition={glide} />;
+  return <m.span layoutId="nav-highlight" className="nav-highlight" transition={glide} />;
 }
 
 export function Sidebar() {
@@ -172,7 +172,7 @@ function CurrentWorld() {
             ? { icon: "close" as const, label: t("取消排队", "Leave queue") }
             : null;
   return (
-    <motion.div
+    <m.div
       className="now"
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0, transition: { duration: 0.22, ease: [0.2, 0.8, 0.2, 1] } }}
@@ -203,7 +203,7 @@ function CurrentWorld() {
           <ProgressBar ratio={ratio} height={3} />
         </div>
       )}
-    </motion.div>
+    </m.div>
   );
 }
 

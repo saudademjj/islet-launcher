@@ -1,12 +1,20 @@
 //! Resource pack and shader pack discovery, icon reading, ordering, and hashing.
-use std::{fs, path::Path};
+use std::{
+    fs,
+    io::BufReader,
+    path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 use crate::core::{
     error::{AppError, AppResult},
     paths::AppPaths,
 };
 
-use super::{ContentKind, FileCache, WORLD_ICON_LIMIT, cached, stream_sha1, tree_size};
+use super::{ContentKind, FileCache, WORLD_ICON_LIMIT, cached, stamp, stream_sha1, tree_size};
 
 static PACK_HASHES: FileCache<String> = std::sync::LazyLock::new(Default::default);
 static PACK_ICONS: FileCache<Option<String>> = std::sync::LazyLock::new(Default::default);
@@ -161,7 +169,7 @@ fn read_pack_icon(path: &Path, folder: bool) -> Option<String> {
         }
         fs::read(icon).ok()?
     } else {
-        let mut archive = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
+        let mut archive = zip::ZipArchive::new(BufReader::with_capacity(16 * 1024, fs::File::open(path).ok()?)).ok()?;
         let entry = archive.by_name("pack.png").ok()?;
         if entry.size() > WORLD_ICON_LIMIT {
             return None;
@@ -182,7 +190,11 @@ pub fn packs(paths: &AppPaths, id: &str, kind: ContentKind) -> AppResult<Vec<Pac
     };
     let enabled = enabled_packs(&game_dir, kind);
     let active = |name: &str| enabled.iter().position(|n| n == name).map(|i| i as u32 + 1);
-    let mut result = Vec::new();
+    enum Candidate {
+        Folder { name: String, path: PathBuf, active: Option<u32> },
+        Zip { name: String, path: PathBuf, bytes: u64, active: Option<u32> },
+    }
+    let mut candidates = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Ok(file_type) = entry.file_type() else {
@@ -192,23 +204,59 @@ pub fn packs(paths: &AppPaths, id: &str, kind: ContentKind) -> AppResult<Vec<Pac
             continue;
         }
         if file_type.is_dir() {
-            result.push(PackFile {
-                bytes: tree_size(&entry.path()),
-                icon: pack_icon(&entry.path(), true),
+            candidates.push(Candidate::Folder {
                 active: active(&name),
+                path: entry.path(),
                 name,
-                folder: true,
             });
         } else if file_type.is_file() && name.to_ascii_lowercase().ends_with(".zip") {
-            result.push(PackFile {
-                bytes: entry.metadata().map(|meta| meta.len()).unwrap_or(0),
-                icon: pack_icon(&entry.path(), false),
+            candidates.push(Candidate::Zip {
                 active: active(&name),
+                bytes: entry.metadata().map(|meta| meta.len()).unwrap_or(0),
+                path: entry.path(),
                 name,
-                folder: false,
             });
         }
     }
+    let build = |item: &Candidate| match item {
+        Candidate::Folder { name, path, active } => PackFile {
+            bytes: tree_size(path),
+            icon: pack_icon(path, true),
+            active: *active,
+            name: name.clone(),
+            folder: true,
+        },
+        Candidate::Zip { name, path, bytes, active } => PackFile {
+            bytes: *bytes,
+            icon: pack_icon(path, false),
+            active: *active,
+            name: name.clone(),
+            folder: false,
+        },
+    };
+    let mut result = if candidates.len() <= 2 {
+        candidates.iter().map(build).collect()
+    } else {
+        let workers = std::thread::available_parallelism()
+            .map_or(4, |n| n.get().clamp(2, 6))
+            .min(candidates.len());
+        let next = AtomicUsize::new(0);
+        let out = Mutex::new(Vec::with_capacity(candidates.len()));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| loop {
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = candidates.get(idx) else {
+                        break;
+                    };
+                    out.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(build(item));
+                });
+            }
+        });
+        out.into_inner().unwrap_or_else(|e| e.into_inner())
+    };
     // Enabled packs first, in the game's order; the rest by name.
     result.sort_by(|a, b| {
         a.active
@@ -219,22 +267,91 @@ pub fn packs(paths: &AppPaths, id: &str, kind: ContentKind) -> AppResult<Vec<Pac
     Ok(result)
 }
 
+type PackEntry = (ContentKind, String, PathBuf, Option<(u64, i64)>);
+type HashedPack = (ContentKind, String, PathBuf, Option<(u64, i64)>, String);
+
 /// Zipped resource packs and shader packs with their SHA-1, for Modrinth to
 /// identify. Folders cannot be identified and are left out.
 pub fn pack_hashes(paths: &AppPaths, id: &str) -> AppResult<Vec<(ContentKind, String, String)>> {
     AppPaths::validate_instance_id(id)?;
     let mut result = Vec::new();
-    for kind in [ContentKind::ResourcePack, ContentKind::Shader] {
-        let Ok(entries) = fs::read_dir(paths.instance_game_dir(id).join(kind.folder())) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !name.to_ascii_lowercase().ends_with(".zip") || !entry.file_type().is_ok_and(|t| t.is_file()) {
+    let mut uncached: Vec<PackEntry> = Vec::new();
+    {
+        let mem = PACK_HASHES.lock().unwrap_or_else(|e| e.into_inner());
+        for kind in [ContentKind::ResourcePack, ContentKind::Shader] {
+            let Ok(entries) = fs::read_dir(paths.instance_game_dir(id).join(kind.folder())) else {
                 continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.to_ascii_lowercase().ends_with(".zip") || !entry.file_type().is_ok_and(|t| t.is_file()) {
+                    continue;
+                }
+                let path = entry.path();
+                let st = stamp(&path);
+                if let Some(st) = st
+                    && let Some((seen, sha1)) = mem.get(&path)
+                    && *seen == st
+                {
+                    result.push((kind, name, sha1.clone()));
+                    continue;
+                }
+                uncached.push((kind, name, path, st));
             }
-            let path = entry.path();
-            let sha1 = cached(&PACK_HASHES, &path, || stream_sha1(&path))?;
+        }
+    }
+    if !uncached.is_empty() {
+        let computed: Vec<HashedPack> = if uncached.len() <= 1 {
+            let mut out = Vec::with_capacity(uncached.len());
+            for (kind, name, path, st) in uncached {
+                let sha1 = stream_sha1(&path)?;
+                out.push((kind, name, path, st, sha1));
+            }
+            out
+        } else {
+            let workers = std::thread::available_parallelism()
+                .map_or(4, |n| n.get().clamp(2, 6))
+                .min(uncached.len());
+            let next = AtomicUsize::new(0);
+            let out = Mutex::new(Vec::with_capacity(uncached.len()));
+            let first_err: Mutex<Option<AppError>> = Mutex::new(None);
+            std::thread::scope(|scope| {
+                for _ in 0..workers {
+                    scope.spawn(|| loop {
+                        if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                            break;
+                        }
+                        let idx = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((kind, name, path, st)) = uncached.get(idx) else {
+                            break;
+                        };
+                        match stream_sha1(path) {
+                            Ok(sha1) => {
+                                out.lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .push((*kind, name.clone(), path.clone(), *st, sha1));
+                            }
+                            Err(err) => {
+                                let mut slot = first_err.lock().unwrap_or_else(|e| e.into_inner());
+                                if slot.is_none() {
+                                    *slot = Some(err);
+                                }
+                                break;
+                            }
+                        }
+                    });
+                }
+            });
+            if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
+                return Err(err);
+            }
+            out.into_inner().unwrap_or_else(|e| e.into_inner())
+        };
+        let mut mem = PACK_HASHES.lock().unwrap_or_else(|e| e.into_inner());
+        for (kind, name, path, st, sha1) in computed {
+            if let Some(st) = st {
+                mem.insert(path, (st, sha1.clone()));
+            }
             result.push((kind, name, sha1));
         }
     }

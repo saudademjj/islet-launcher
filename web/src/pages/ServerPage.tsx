@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -442,7 +442,7 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
       {bar && createPortal(
       <AnimatePresence>
         {dirty && (
-          <motion.div
+          <m.div
             className="save-bar"
             role="region"
             aria-label={t("未保存的更改", "Unsaved changes")}
@@ -466,7 +466,7 @@ function ProjectView({ project, bar }: { project: Instance; bar: HTMLDivElement 
                 </Button>
               </>
             )}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>,
       bar,

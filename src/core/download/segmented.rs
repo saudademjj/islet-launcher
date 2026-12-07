@@ -1,12 +1,12 @@
 //! Multi-range parallel downloading for large files with clean rollback on failure.
-use std::path::{Path, PathBuf};
+//! Writes directly at each segment's byte offset in a pre-allocated target file,
+//! eliminating intermediate `.seg` files and the 2x stitch-copy write.
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use futures::StreamExt;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
-use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::error::{AppError, AppResult};
@@ -18,6 +18,9 @@ use super::{DownloadProgress, DownloadTask, FileBytes, Partial, cancelled_error,
 /// HTTP Range streams when the server answers 206 Partial Content.
 pub(super) const RANGE_SPLIT_THRESHOLD: u64 = 8 * 1024 * 1024;
 pub(super) const PARALLEL_PARTS: usize = 4;
+/// Buffer segment writes into 256 KiB blocks before handing them off to a
+/// positional write on the blocking pool.
+const WRITE_BUFFER_BYTES: usize = 256 * 1024;
 
 pub(super) enum SegmentedOutcome {
     Completed(AppResult<()>),
@@ -77,22 +80,31 @@ pub(super) async fn attempt_segmented(
         return SegmentedOutcome::RetrySingle;
     }
 
-    let part_paths: Vec<PathBuf> = (0..ranges.len())
-        .map(|i| {
-            let mut os = partial.path.as_os_str().to_os_string();
-            os.push(format!(".seg{i}"));
-            PathBuf::from(os)
-        })
-        .collect();
-    struct SegCleanup(Vec<PathBuf>);
-    impl Drop for SegCleanup {
-        fn drop(&mut self) {
-            for p in &self.0 {
-                let _ = std::fs::remove_file(p);
-            }
+    // Pre-allocate the target partial file once; each range writes lock-free
+    // directly into its own disjoint byte range via pwrite / seek_write.
+    partial.touched = true;
+    let target_path = partial.path.clone();
+    let shared_file = match tokio::task::spawn_blocking(move || -> std::io::Result<Arc<std::fs::File>> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&target_path)?;
+        file.set_len(total)?;
+        Ok(Arc::new(file))
+    })
+    .await
+    {
+        Ok(Ok(file)) => file,
+        Ok(Err(err)) => return SegmentedOutcome::Completed(Err(AppError::from(err))),
+        Err(err) => {
+            return SegmentedOutcome::Completed(Err(AppError::detail(
+                "download",
+                crate::tr!("创建 {} 临时文件失败。", "Couldn't create temporary file for {}.", task.label),
+                err.to_string(),
+            )));
         }
-    }
-    let _seg_cleanup = SegCleanup(part_paths.clone());
+    };
 
     // Rolls back segment bytes even if this future is dropped mid-download by a
     // failing sibling task in `download_all`.
@@ -127,15 +139,16 @@ pub(super) async fn attempt_segmented(
     let mut futures_vec: Vec<std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<()>> + Send + '_>>> =
         Vec::with_capacity(ranges.len());
 
-    let p0 = part_paths[0].clone();
+    let f0 = shared_file.clone();
     let added0 = added.clone();
     let progress_ref = accounting.progress;
     let unknown = accounting.unknown;
     let sc0 = sub_cancel.clone();
     futures_vec.push(Box::pin(async move {
-        stream_range_body(
+        stream_range_at(
             first_resp,
-            &p0,
+            f0,
+            first_start,
             first_end - first_start + 1,
             &sc0,
             per_part_floor,
@@ -147,8 +160,8 @@ pub(super) async fn attempt_segmented(
         .await
     }));
 
-    for (idx, &(start, end)) in ranges.iter().enumerate().skip(1) {
-        let path = part_paths[idx].clone();
+    for &(start, end) in ranges.iter().skip(1) {
+        let file = shared_file.clone();
         let added_i = added.clone();
         let sc = sub_cancel.clone();
         futures_vec.push(Box::pin(async move {
@@ -165,9 +178,10 @@ pub(super) async fn attempt_segmented(
             {
                 return Err(AppError::new("download_range", "range rejected"));
             }
-            stream_range_body(
+            stream_range_at(
                 resp,
-                &path,
+                file,
+                start,
                 end - start + 1,
                 &sc,
                 per_part_floor,
@@ -181,6 +195,7 @@ pub(super) async fn attempt_segmented(
     }
 
     let joined = futures::future::try_join_all(futures_vec).await;
+    drop(shared_file);
     seg_bytes.transferred = true;
     accounting.added += added.load(Ordering::Relaxed);
     if let Err(err) = joined {
@@ -194,40 +209,37 @@ pub(super) async fn attempt_segmented(
         return SegmentedOutcome::RetrySingle;
     }
 
-    // Stitch the verified segments sequentially into `partial.path` on a blocking
-    // thread while updating SHA-1/SHA-256, keeping disk+hash CPU off the reactor.
-    let stitch_path = partial.path.clone();
-    let stitch_parts = part_paths.clone();
+    // All segments are already in place in `partial.path`; hash sequentially
+    // once from the OS page cache without rewriting the file.
+    let hash_path = partial.path.clone();
+    let with_sha1 = partial.sha1.is_some();
     let with_sha256 = partial.sha256.is_some();
-    let stitch = tokio::task::spawn_blocking(move || -> AppResult<(u64, Sha1, Option<Sha256>)> {
-        use std::io::{Read, Write};
-        let mut out = std::fs::File::create(&stitch_path)?;
-        let mut buf = [0u8; 64 * 1024];
+    let hashed = tokio::task::spawn_blocking(move || -> AppResult<(u64, Option<Sha1>, Option<Sha256>)> {
+        use std::io::Read;
+        let mut file = std::fs::File::open(&hash_path)?;
+        let mut buf = [0u8; 128 * 1024];
         let mut len = 0u64;
-        let mut sha1 = Sha1::new();
+        let mut sha1 = with_sha1.then(Sha1::new);
         let mut sha256 = with_sha256.then(Sha256::new);
-        for seg in &stitch_parts {
-            let mut f = std::fs::File::open(seg)?;
-            loop {
-                let n = f.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                out.write_all(&buf[..n])?;
-                sha1.update(&buf[..n]);
-                if let Some(h) = &mut sha256 {
-                    h.update(&buf[..n]);
-                }
-                len += n as u64;
+        loop {
+            let n = file.read(&mut buf)?;
+            if n == 0 {
+                break;
             }
+            if let Some(h) = &mut sha1 {
+                h.update(&buf[..n]);
+            }
+            if let Some(h) = &mut sha256 {
+                h.update(&buf[..n]);
+            }
+            len += n as u64;
         }
-        out.flush()?;
         Ok((len, sha1, sha256))
     })
     .await
-    .map_err(|e| AppError::detail("download", crate::tr!("合并 {} 失败。", "Combining {} failed.", task.label), e.to_string()))
+    .map_err(|e| AppError::detail("download", crate::tr!("校验 {} 失败。", "Verifying {} failed.", task.label), e.to_string()))
     .and_then(|res| res);
-    match stitch {
+    match hashed {
         Ok((len, sha1, sha256)) => {
             partial.len = len;
             partial.sha1 = sha1;
@@ -242,10 +254,54 @@ pub(super) async fn attempt_segmented(
     SegmentedOutcome::Completed(verify_and_commit(task, partial, accounting))
 }
 
+#[cfg(unix)]
+fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::Result<()> {
+    use std::os::unix::fs::FileExt;
+    file.write_all_at(buf, offset)
+}
+
+#[cfg(windows)]
+fn write_all_at(file: &std::fs::File, mut buf: &[u8], mut offset: u64) -> std::io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        let written = file.seek_write(buf, offset)?;
+        if written == 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "failed to write segment bytes",
+            ));
+        }
+        buf = &buf[written..];
+        offset += written as u64;
+    }
+    Ok(())
+}
+
+async fn flush_block(file: &Arc<std::fs::File>, buf: &mut Vec<u8>, offset: &mut u64) -> AppResult<()> {
+    if buf.is_empty() {
+        return Ok(());
+    }
+    let write_offset = *offset;
+    let block = std::mem::take(buf);
+    let len = block.len() as u64;
+    let file = file.clone();
+    let returned = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
+        write_all_at(&file, &block, write_offset)?;
+        Ok(block)
+    })
+    .await
+    .map_err(|err| AppError::detail("download", crate::core::i18n::pick("写入下载分片失败。", "Failed to write download segment."), err.to_string()))??;
+    *buf = returned;
+    buf.clear();
+    *offset += len;
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
-async fn stream_range_body(
+async fn stream_range_at(
     response: reqwest::Response,
-    dest: &Path,
+    file: Arc<std::fs::File>,
+    start_offset: u64,
     expected_len: u64,
     cancel: &CancellationToken,
     floor: Option<u64>,
@@ -254,8 +310,9 @@ async fn stream_range_body(
     unknown_total: bool,
     added: &AtomicU64,
 ) -> AppResult<()> {
-    let mut file = tokio::fs::File::create(dest).await?;
     let mut stream = response.bytes_stream();
+    let mut buf = Vec::with_capacity(WRITE_BUFFER_BYTES);
+    let mut write_offset = start_offset;
     let mut written = 0u64;
     let mut speed = SpeedWindow::new();
     let mut check = tokio::time::interval(SLOW_WINDOW / 10);
@@ -274,7 +331,10 @@ async fn stream_range_body(
                         if written.saturating_add(n) > expected_len {
                             return Err(AppError::new("download_size", crate::tr!("{label} 超出预期大小。", "{label} is larger than expected.")));
                         }
-                        file.write_all(&bytes).await?;
+                        buf.extend_from_slice(&bytes);
+                        if buf.len() >= WRITE_BUFFER_BYTES {
+                            flush_block(&file, &mut buf, &mut write_offset).await?;
+                        }
                         written += n;
                         progress.add_bytes(n, unknown_total);
                         added.fetch_add(n, Ordering::Relaxed);
@@ -289,6 +349,6 @@ async fn stream_range_body(
     if written != expected_len {
         return Err(AppError::new("download_size", crate::tr!("{label} 分片不完整。", "A segment of {label} was cut short.")));
     }
-    file.flush().await?;
+    flush_block(&file, &mut buf, &mut write_offset).await?;
     Ok(())
 }

@@ -94,9 +94,50 @@ pub fn request_quit(app: AppHandle, unsaved: bool) {
     crate::request_quit(&app);
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapSnapshot {
+    #[serde(flatten)]
+    pub snapshot: LocalSnapshot,
+    pub quit_scheduled: bool,
+    pub login_configured: bool,
+    pub system_memory: SystemMemory,
+    pub startup_launch: Option<String>,
+}
+
 #[tauri::command]
-pub async fn bootstrap(state: State<'_, LauncherState>) -> CmdResult<LocalSnapshot> {
-    Ok(state.services().snapshot())
+pub async fn bootstrap(
+    state: State<'_, LauncherState>,
+    english: Option<bool>,
+    startup: Option<bool>,
+) -> CmdResult<BootstrapSnapshot> {
+    if let Some(en) = english {
+        islet::core::i18n::set_english(en);
+    }
+    let is_startup = startup.unwrap_or(false);
+    if is_startup {
+        crate::set_unsaved_changes(false);
+    }
+    let services = state.services();
+    let snapshot = services.snapshot();
+    let login_configured = !snapshot.settings.effective_client_id().trim().is_empty();
+    let total_mb = platform::total_memory_mb();
+    let system_memory = SystemMemory {
+        total_mb,
+        recommended_mb: platform::recommended_memory_mb(total_mb, 0),
+    };
+    let startup_launch = if is_startup {
+        crate::shortcut::take_startup_launch()
+    } else {
+        None
+    };
+    Ok(BootstrapSnapshot {
+        snapshot,
+        quit_scheduled: crate::quit_is_scheduled(),
+        login_configured,
+        system_memory,
+        startup_launch,
+    })
 }
 
 #[derive(Debug, Clone, serde::Serialize)]

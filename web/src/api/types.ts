@@ -223,6 +223,13 @@ export interface Snapshot {
   appInfo: AppInfo;
 }
 
+export interface BootstrapSnapshot extends Snapshot {
+  quitScheduled?: boolean;
+  loginConfigured?: boolean;
+  systemMemory?: SystemMemory;
+  startupLaunch?: string | null;
+}
+
 export interface VersionSummary {
   id: string;
   versionType: string;

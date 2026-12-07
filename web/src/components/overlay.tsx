@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useIsPresent } from "motion/react";
+import { AnimatePresence, m, useIsPresent } from "motion/react";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type UIEvent } from "react";
 
 import { restoreFocus, trapTab } from "../lib/focus";
@@ -49,20 +49,20 @@ export function Modal({
   return (
     // While it fades out, clicks go through to the app behind instead of
     // landing on the fading scrim.
-    <motion.div className="overlay-root" initial="initial" animate="animate" exit="exit" style={present ? undefined : { pointerEvents: "none" }}>
-      <motion.div
+    <m.div className="overlay-root" initial="initial" animate="animate" exit="exit" style={present ? undefined : { pointerEvents: "none" }}>
+      <m.div
         className="scrim"
         onClick={onClose}
         variants={{ initial: { opacity: 0 }, animate: { opacity: 1, transition: { duration: 0.2 } }, exit: { opacity: 0, transition: { duration: 0.16 } } }}
       />
-      <motion.div ref={panel} className={`modal${wide ? " wide" : ""}`} variants={panelIn} role="dialog" aria-modal tabIndex={-1} onKeyDown={(e) => trapTab(e, panel.current)}>
+      <m.div ref={panel} className={`modal${wide ? " wide" : ""}`} variants={panelIn} role="dialog" aria-modal tabIndex={-1} onKeyDown={(e) => trapTab(e, panel.current)}>
         {/* A dialog with no world of its own still opens onto one: a low
             strip of land, the same family as the world dialogs. */}
         {scene ?? <SceneHeader seed={typeof title === "string" ? title : "launcher"} title={title} meta={subtitle} aside={icon} onClose={onClose} className="plain" />}
         <div className={bodyClass ?? "modal-body"}>{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 }
 
@@ -99,7 +99,7 @@ function ToastItem({ toast }: { toast: Toast }) {
     };
   }, [held, toast.id, dismiss]);
   return (
-    <motion.div
+    <m.div
       layout
       className={`toast ${toast.kind}`}
       role={toast.kind === "error" ? "alert" : "status"}
@@ -133,7 +133,7 @@ function ToastItem({ toast }: { toast: Toast }) {
       <button type="button" className="toast-close" aria-label={t("关闭", "Close")} title={t("关闭", "Close")} onClick={() => dismiss(toast.id)}>
         <Icon name="close" />
       </button>
-    </motion.div>
+    </m.div>
   );
 }
 

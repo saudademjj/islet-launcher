@@ -325,3 +325,62 @@ fn restore_keeps_pre_restore_data_as_a_backup() {
     .unwrap();
     assert_eq!(data, b"new world");
 }
+
+#[test]
+fn set_mods_enabled_batches_renames_and_skips_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path()).unwrap();
+    let store = crate::core::instances::InstanceStore::load(paths.clone()).unwrap();
+    let instance = store.create("批量", "1.21", "release").unwrap();
+    let mods_dir = paths.instance_game_dir(&instance.id).join("mods");
+    fs::create_dir_all(&mods_dir).unwrap();
+    fs::write(mods_dir.join("a.jar"), b"a").unwrap();
+    fs::write(mods_dir.join("b.jar"), b"b").unwrap();
+    fs::write(mods_dir.join("c.jar.disabled"), b"c").unwrap();
+
+    let changed = set_mods_enabled(
+        &paths,
+        &instance.id,
+        &["a.jar".into(), "a.jar".into(), "b.jar".into(), "c.jar.disabled".into(), "missing.jar".into()],
+        false,
+    )
+    .unwrap();
+    assert_eq!(changed, 2);
+    assert!(mods_dir.join("a.jar.disabled").is_file());
+    assert!(mods_dir.join("b.jar.disabled").is_file());
+    assert!(mods_dir.join("c.jar.disabled").is_file());
+
+    let reenabled = set_mods_enabled(
+        &paths,
+        &instance.id,
+        &["a.jar.disabled".into(), "c.jar.disabled".into()],
+        true,
+    )
+    .unwrap();
+    assert_eq!(reenabled, 2);
+    assert!(mods_dir.join("a.jar").is_file());
+    assert!(mods_dir.join("c.jar").is_file());
+}
+
+#[test]
+fn backup_stores_precompressed_region_files_and_deflates_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = AppPaths::from_root(dir.path()).unwrap();
+    let store = crate::core::instances::InstanceStore::load(paths.clone()).unwrap();
+    let instance = store.create("备份", "1.21", "release").unwrap();
+    let game = paths.instance_game_dir(&instance.id);
+    fs::create_dir_all(game.join("saves/w/region")).unwrap();
+    fs::write(game.join("saves/w/region/r.0.0.mca"), b"already-compressed-chunks").unwrap();
+    fs::write(game.join("options.txt"), b"fov:0.0\nrenderDistance:12\n").unwrap();
+
+    let saved = backup(&paths, &instance).unwrap();
+    let mut zip = zip::ZipArchive::new(fs::File::open(&saved).unwrap()).unwrap();
+    assert_eq!(
+        zip.by_name("minecraft/saves/w/region/r.0.0.mca").unwrap().compression(),
+        zip::CompressionMethod::Stored
+    );
+    assert_eq!(
+        zip.by_name("minecraft/options.txt").unwrap().compression(),
+        zip::CompressionMethod::Deflated
+    );
+}

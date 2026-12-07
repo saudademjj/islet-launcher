@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useRef } from "react";
 
 import type { ContentKind } from "../api/types";
@@ -113,7 +113,7 @@ export function ManageInstance({ id, tab }: { id: string; tab: ManageTab }) {
         </div>
       )}
       <AnimatePresence mode="wait" initial={false}>
-        <motion.div
+        <m.div
           key={tab}
           className="manage-pane"
           initial={{ opacity: 0, x: 8 }}
@@ -129,7 +129,7 @@ export function ManageInstance({ id, tab }: { id: string; tab: ManageTab }) {
           {tab === "options" && <OptionsTab instance={s.instance} busy={s.busy} />}
           {tab === "servers" && <ServersTab instance={s.instance} busy={s.busy} />}
           {tab === "shots" && <ScreenshotsTab instance={s.instance} />}
-        </motion.div>
+        </m.div>
       </AnimatePresence>
       {s.leaving && <LeaveBar quitting={s.leaving === "quit"} onAnswer={(save) => void s.leave(save)} />}
     </Modal>

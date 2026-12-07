@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::copy;
+use std::io::{BufReader, BufWriter, Write, copy};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use crate::core::auth::MinecraftSession;
 use crate::core::error::{AppError, AppResult};
@@ -113,11 +114,10 @@ pub fn build_spec(
     let arch = if options.arch.is_empty() { std::env::consts::ARCH } else { options.arch.as_str() };
     let env = RuleEnv { arch, custom_resolution: options.window.is_some() };
     paths.ensure_instance_dirs(&instance.id)?;
-    validate_files(paths, instance, version, env)?;
+    let classpath = validate_and_classpath(paths, instance, version, env)?;
     prepare_natives(paths, &instance.id, version, env)?;
     let (width, height) = options.window.unwrap_or((854, 480));
 
-    let classpath = classpath(paths, instance, version, env);
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath_string = classpath.join(separator);
     let game_dir = paths.instance_game_dir(&instance.id);
@@ -190,7 +190,7 @@ pub fn build_spec(
         .any(|arg| arg == "-cp" || arg == "-classpath" || arg == "--class-path")
     {
         jvm_args.push("-cp".to_string());
-        jvm_args.push(classpath.join(separator));
+        jvm_args.push(placeholders["classpath"].clone());
     }
     if !jvm_args
         .iter()
@@ -305,11 +305,31 @@ fn push_arguments(
 }
 
 fn fill_placeholders(value: &str, placeholders: &HashMap<&str, String>) -> String {
-    let mut result = value.to_string();
-    for (key, replacement) in placeholders {
-        result = result.replace(&format!("${{{key}}}"), replacement);
+    if !value.contains("${") {
+        return value.to_string();
     }
-    result
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find('}')
+            && !after[..end].contains("${")
+        {
+            let key = &after[..end];
+            if let Some(replacement) = placeholders.get(key) {
+                out.push_str(replacement);
+            } else {
+                out.push_str(&rest[start..start + 2 + end + 1]);
+            }
+            rest = &after[end + 1..];
+        } else {
+            out.push_str("${");
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn adapt_client_ignore_list(args: &mut [String], version: &str) {
@@ -434,44 +454,35 @@ fn offload_classpath_argfile(
     }
     let argfile = natives_dir.join("classpath.args");
     let content = format!("-cp {}\n", format_argfile_token(cp));
-    crate::core::util::atomic_write(&argfile, content.as_bytes())?;
+    crate::core::util::atomic_write_cache(&argfile, content.as_bytes())?;
     jvm_args.splice(pos..=pos + 1, [format!("@{}", argfile.to_string_lossy())]);
     Ok(true)
 }
 
-fn classpath(paths: &AppPaths, instance: &Instance, version: &VersionJson, env: RuleEnv) -> Vec<String> {
-    let mut entries = Vec::new();
-    let mut seen = HashSet::new();
+fn validate_and_classpath(
+    paths: &AppPaths,
+    instance: &Instance,
+    version: &VersionJson,
+    env: RuleEnv,
+) -> AppResult<Vec<String>> {
+    let client = paths.client_jar(&instance.version_id);
+    if !client.exists() {
+        return Err(not_ready());
+    }
+    let mut entries = Vec::with_capacity(version.libraries.len() + 1);
+    let mut seen = HashSet::with_capacity(version.libraries.len() + 1);
     for library in &version.libraries {
         if !rules_allow_in(&library.rules, env) {
             continue;
         }
         if let Some(relative) = classpath_artifact(library) {
             let path = paths.library_path(&relative);
-            if path.exists() && seen.insert(path.clone()) {
+            if !path.exists() {
+                return Err(not_ready());
+            }
+            if seen.insert(path.clone()) {
                 entries.push(path.to_string_lossy().to_string());
             }
-        }
-    }
-    let client = paths.client_jar(&instance.version_id);
-    if seen.insert(client.clone()) {
-        entries.push(client.to_string_lossy().to_string());
-    }
-    entries
-}
-
-fn validate_files(paths: &AppPaths, instance: &Instance, version: &VersionJson, env: RuleEnv) -> AppResult<()> {
-    if !paths.client_jar(&instance.version_id).exists() {
-        return Err(not_ready());
-    }
-    for library in &version.libraries {
-        if !rules_allow_in(&library.rules, env) {
-            continue;
-        }
-        if let Some(relative) = classpath_artifact(library)
-            && !paths.library_path(&relative).exists()
-        {
-            return Err(not_ready());
         }
     }
     if let Some(index) = &version.asset_index
@@ -479,7 +490,10 @@ fn validate_files(paths: &AppPaths, instance: &Instance, version: &VersionJson, 
     {
         return Err(not_ready());
     }
-    Ok(())
+    if seen.insert(client.clone()) {
+        entries.push(client.to_string_lossy().to_string());
+    }
+    Ok(entries)
 }
 
 /// Native-only libraries (jinput-platform and similar in pre-1.13 versions)
@@ -501,17 +515,21 @@ fn not_ready() -> AppError {
     AppError::new("instance_not_ready", crate::core::i18n::pick("世界文件不完整，请先下载或修复。", "The world's files are incomplete; install or repair it first."))
 }
 
+#[derive(serde::Serialize)]
+struct NativeStampEntry {
+    relative: String,
+    bytes: u64,
+    modified_ms: i64,
+    exclude: Vec<String>,
+}
+
+const NATIVES_SUBDIRS: &[&str] = &["java", "jna", "lwjgl", "netty"];
+const NATIVES_STAMP_FILE: &str = ".natives-stamp.json";
+
 fn prepare_natives(paths: &AppPaths, instance_id: &str, version: &VersionJson, env: RuleEnv) -> AppResult<()> {
     let natives_dir = paths.instance_natives_dir(instance_id);
-    if natives_dir.exists() {
-        fs::remove_dir_all(&natives_dir)?;
-    }
-    fs::create_dir_all(&natives_dir)?;
-    // Modern versions point java.library.path / jna / lwjgl / netty at
-    // subdirectories of the instance natives directory.
-    for subdir in ["java", "jna", "lwjgl", "netty"] {
-        fs::create_dir_all(natives_dir.join(subdir))?;
-    }
+    let mut jars: Vec<(PathBuf, Vec<String>)> = Vec::new();
+    let mut stamp_entries: Vec<NativeStampEntry> = Vec::new();
 
     for library in &version.libraries {
         if !rules_allow_in(&library.rules, env) || library.natives.is_none() {
@@ -527,15 +545,52 @@ fn prepare_natives(paths: &AppPaths, instance_id: &str, version: &VersionJson, e
             continue;
         };
         let jar = paths.library_path(&relative);
-        if !jar.exists() {
+        let Ok(meta) = fs::metadata(&jar) else {
             return Err(not_ready());
-        }
+        };
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |elapsed| elapsed.as_millis() as i64);
         let exclude = library
             .extract
             .as_ref()
             .and_then(|extract| extract.exclude.clone())
             .unwrap_or_default();
-        extract_native_jar(&jar, &natives_dir, &exclude)?;
+        stamp_entries.push(NativeStampEntry {
+            relative,
+            bytes: meta.len(),
+            modified_ms,
+            exclude: exclude.clone(),
+        });
+        jars.push((jar, exclude));
+    }
+
+    let expected_stamp = serde_json::to_vec(&stamp_entries).ok();
+    let stamp_path = natives_dir.join(NATIVES_STAMP_FILE);
+    if let Some(expected) = expected_stamp.as_deref()
+        && NATIVES_SUBDIRS.iter().all(|subdir| natives_dir.join(subdir).is_dir())
+        && fs::read(&stamp_path).ok().as_deref() == Some(expected)
+    {
+        return Ok(());
+    }
+
+    if natives_dir.exists() {
+        fs::remove_dir_all(&natives_dir)?;
+    }
+    fs::create_dir_all(&natives_dir)?;
+    // Modern versions point java.library.path / jna / lwjgl / netty at
+    // subdirectories of the instance natives directory.
+    for subdir in NATIVES_SUBDIRS {
+        fs::create_dir_all(natives_dir.join(subdir))?;
+    }
+
+    for (jar, exclude) in &jars {
+        extract_native_jar(jar, &natives_dir, exclude)?;
+    }
+    if let Some(expected) = expected_stamp {
+        let _ = crate::core::util::atomic_write_cache(&stamp_path, &expected);
     }
     Ok(())
 }
@@ -548,7 +603,7 @@ fn extract_native_jar(jar: &Path, natives_dir: &Path, exclude: &[String]) -> App
             err.to_string(),
         )
     })?;
-    let mut archive = zip::ZipArchive::new(file)
+    let mut archive = zip::ZipArchive::new(BufReader::with_capacity(32 * 1024, file))
         .map_err(|err| AppError::detail("natives", crate::core::i18n::pick("读取本地库压缩包失败。", "Couldn't read a native library archive."), err.to_string()))?;
     for index in 0..archive.len() {
         let mut entry = archive
@@ -574,10 +629,32 @@ fn extract_native_jar(jar: &Path, natives_dir: &Path, exclude: &[String]) -> App
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut output = fs::File::create(&dest)?;
+        let mut output = BufWriter::with_capacity(64 * 1024, fs::File::create(&dest)?);
         copy(&mut entry, &mut output)?;
+        output.flush()?;
     }
     Ok(())
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    let Some((&first, rest)) = needle.split_first() else {
+        return true;
+    };
+    let mut pos = 0;
+    while pos + needle.len() <= haystack.len() {
+        let Some(offset) = haystack[pos..].iter().position(|&b| b == first) else {
+            return false;
+        };
+        let idx = pos + offset;
+        if idx + needle.len() > haystack.len() {
+            return false;
+        }
+        if &haystack[idx + 1..idx + needle.len()] == rest {
+            return true;
+        }
+        pos = idx + 1;
+    }
+    false
 }
 
 /// Minecraft 1.7.2 and older read assets by name, not by hash: 1.6–1.7.2
@@ -589,6 +666,11 @@ fn legacy_assets(paths: &AppPaths, game_dir: &std::path::Path, index_id: &str) -
     let Ok(bytes) = fs::read(paths.asset_index(index_id)) else {
         return Ok(paths.assets.clone());
     };
+    // Modern asset indexes (1.13+) have thousands of hashed objects and neither
+    // legacy flag; skip deserializing the entire JSON map on the fast path.
+    if !contains_bytes(&bytes, b"\"virtual\"") && !contains_bytes(&bytes, b"\"map_to_resources\"") {
+        return Ok(paths.assets.clone());
+    }
     let index: crate::core::mojang::version::AssetIndexJson = serde_json::from_slice(&bytes)?;
     let root = if index.map_to_resources {
         game_dir.join("resources")
@@ -745,5 +827,57 @@ mod tests {
         let mut cn_args = vec!["-cp".into(), cn_cp];
         assert!(!offload_classpath_argfile(&mut cn_args, dir.path(), true).unwrap());
         assert_eq!(cn_args.len(), 2);
+    }
+
+    #[test]
+    fn fill_placeholders_replaces_known_keys_in_single_pass() {
+        let map = HashMap::from([("a", "1".to_string()), ("b", "${a}".to_string())]);
+        assert_eq!(fill_placeholders("plain-arg", &map), "plain-arg");
+        assert_eq!(fill_placeholders("-D${a}=${b}-${unknown}", &map), "-D1=${a}-${unknown}");
+        assert_eq!(fill_placeholders("${open${a}", &map), "${open1");
+    }
+
+    #[test]
+    fn prepare_natives_reuses_stamp_and_reextracts_on_jar_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path()).unwrap();
+        let jar_rel = "org/lwjgl/lwjgl-natives.jar";
+        let jar_path = paths.library_path(jar_rel);
+        fs::create_dir_all(jar_path.parent().unwrap()).unwrap();
+        let write_jar = |payload: &[u8]| {
+            let mut z = zip::ZipWriter::new(fs::File::create(&jar_path).unwrap());
+            z.start_file("liblwjgl.so", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(payload).unwrap();
+            z.finish().unwrap();
+        };
+        write_jar(b"v1");
+        let version: VersionJson = serde_json::from_str(&format!(
+            r#"{{
+                "id":"1.21",
+                "type":"release",
+                "mainClass":"net.minecraft.client.main.Main",
+                "libraries":[{{
+                    "name":"org.lwjgl:lwjgl:3.3",
+                    "downloads":{{"classifiers":{{"natives-linux":{{"path":"{jar_rel}","sha1":"0","size":1,"url":"https://e/n.jar"}},"natives-osx":{{"path":"{jar_rel}","sha1":"0","size":1,"url":"https://e/n.jar"}},"natives-windows":{{"path":"{jar_rel}","sha1":"0","size":1,"url":"https://e/n.jar"}}}}}},
+                    "natives":{{"linux":"natives-linux","osx":"natives-osx","windows":"natives-windows"}}
+                }}]
+            }}"#
+        ))
+        .unwrap();
+        let env = RuleEnv { arch: std::env::consts::ARCH, custom_resolution: false };
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        prepare_natives(&paths, id, &version, env).unwrap();
+        let extracted = paths.instance_natives_dir(id).join("liblwjgl.so");
+        assert_eq!(fs::read(&extracted).unwrap(), b"v1");
+
+        // Warm launch: stamp matches, so existing extracted file is left untouched.
+        fs::write(&extracted, b"sentinel").unwrap();
+        prepare_natives(&paths, id, &version, env).unwrap();
+        assert_eq!(fs::read(&extracted).unwrap(), b"sentinel");
+
+        // Changing jar size/contents invalidates stamp and re-extracts fresh copy.
+        write_jar(b"version-2-updated");
+        prepare_natives(&paths, id, &version, env).unwrap();
+        assert_eq!(fs::read(&extracted).unwrap(), b"version-2-updated");
     }
 }

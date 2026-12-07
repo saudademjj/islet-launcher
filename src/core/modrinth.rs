@@ -488,6 +488,19 @@ pub async fn install(
         Ok(_) => {}
         Err(error) => tracing::warn!(%error, "could not hash local mods"),
     }
+    let mut prefetched: HashMap<String, ModVersion> = if version_ids.len() > 1 {
+        let mut unique: Vec<&str> = version_ids.iter().map(String::as_str).collect();
+        unique.sort_unstable();
+        unique.dedup();
+        fetch_versions_chunked(client, &unique)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|v| (v.id.clone(), v))
+            .collect()
+    } else {
+        HashMap::new()
+    };
     let mut pending: Vec<(Option<String>, Option<String>)> =
         version_ids.iter().map(|id| (None, Some(id.clone()))).collect();
     let mut chosen: BTreeMap<String, ModVersion> = BTreeMap::new();
@@ -507,7 +520,11 @@ pub async fn install(
             if !seen.insert(id.clone()) {
                 continue;
             }
-            get::<ModVersion>(client, &format!("/version/{id}"), &[]).await?
+            if let Some(version) = prefetched.remove(&id) {
+                version
+            } else {
+                get::<ModVersion>(client, &format!("/version/{id}"), &[]).await?
+            }
         } else {
             versions(
                 client,
@@ -594,7 +611,7 @@ pub async fn install(
             tasks.push(task);
         }
         let progress = Arc::new(DownloadProgress::new(&tasks));
-        download::download_all(tasks, client.clone(), 4, cancel.clone(), progress).await?;
+        download::download_all(tasks, client.clone(), 8, cancel.clone(), progress).await?;
         if cancel.is_cancelled() {
             return Err(AppError::new("cancelled", crate::core::i18n::pick("模组下载已取消。", "Mod download cancelled.")));
         }
@@ -844,6 +861,20 @@ pub async fn files_by_hash(client: &reqwest::Client, hashes: &[String]) -> AppRe
         .collect())
 }
 
+/// Fetches `/versions?ids=...` in chunks so batch installs ("update all") make
+/// one request instead of one per mod.
+async fn fetch_versions_chunked(
+    client: &reqwest::Client,
+    ids: &[&str],
+) -> AppResult<Vec<ModVersion>> {
+    let mut out = Vec::with_capacity(ids.len());
+    for chunk in ids.chunks(100) {
+        let batch: Vec<ModVersion> = get(client, "/versions", &[("ids", serde_json::json!(chunk).to_string())]).await?;
+        out.extend(batch);
+    }
+    Ok(out)
+}
+
 /// Fetches `/projects?ids=...` in chunks so large modpacks do not exceed URL
 /// length limits on Modrinth's CDN.
 async fn fetch_projects_chunked<T: serde::de::DeserializeOwned>(
@@ -968,31 +999,32 @@ pub async fn inspect(
         .map(|(_, hash)| hash.as_str())
         .filter(|hash| current.contains_key(*hash))
         .collect();
-    // Names and updates are extras: without them the list still shows.
-    let latest: HashMap<String, ModVersion> = post(
-        client,
-        "/version_files/update",
-        &serde_json::json!({
-            "hashes": known,
-            "algorithm": "sha1",
-            "loaders": mod_loaders(&instance.loader),
-            "game_versions": [instance.version_id],
-        }),
-    )
-    .await
-    .unwrap_or_else(|error| {
-        tracing::warn!(%error, "mod update check failed");
-        HashMap::new()
-    });
     let mut ids: Vec<&str> = current.values().map(|v| v.project_id.as_str()).collect();
     ids.sort_unstable();
     ids.dedup();
-    let projects: Vec<ProjectInfo> = fetch_projects_chunked(client, &ids)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "mod project lookup failed");
-            Vec::new()
-        });
+    // Names and updates are independent extras: run them concurrently so mod
+    // inspection pays one network round-trip instead of two.
+    let update_body = serde_json::json!({
+        "hashes": known,
+        "algorithm": "sha1",
+        "loaders": mod_loaders(&instance.loader),
+        "game_versions": [instance.version_id],
+    });
+    let updates_fut = post::<HashMap<String, ModVersion>>(
+        client,
+        "/version_files/update",
+        &update_body,
+    );
+    let projects_fut = fetch_projects_chunked::<ProjectInfo>(client, &ids);
+    let (latest_res, projects_res) = tokio::join!(updates_fut, projects_fut);
+    let latest = latest_res.unwrap_or_else(|error| {
+        tracing::warn!(%error, "mod update check failed");
+        HashMap::new()
+    });
+    let projects = projects_res.unwrap_or_else(|error| {
+        tracing::warn!(%error, "mod project lookup failed");
+        Vec::new()
+    });
     Ok(assemble(&hashes, &current, &latest, &projects))
 }
 

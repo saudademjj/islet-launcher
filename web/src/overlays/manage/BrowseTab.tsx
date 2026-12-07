@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useState } from "react";
 
 import type { ContentKind, Instance, ModProject } from "../../api/types";
@@ -80,6 +80,11 @@ export function BrowseTab({ instance, busy }: { instance: Instance; busy: boolea
   const curseforge = source === "curseforge";
   const needsKey = curseforge && !s.curseforgeConfigured;
   const packInsights = usePackInsights(instance.id, s.packs);
+  useEffect(() => {
+    if ((s.search.kind === "resourcepack" || s.search.kind === "shader") && s.packs === null) {
+      void useStore.getState().reloadPacks();
+    }
+  }, [instance.id, s.search.kind, s.packs]);
   const [chinese, setChinese] = useState<ChineseResolution | null>(null);
   const [noChineseMatch, setNoChineseMatch] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ModName | null>(null);
@@ -499,13 +504,13 @@ export function BrowseTab({ instance, busy }: { instance: Instance; busy: boolea
               </div>
               <AnimatePresence mode="wait">
                 {!s.versions.project && (
-                  <motion.div key="hint" className="browse-versions browse-placeholder" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: normal }} exit={{ opacity: 0 }}>
+                  <m.div key="hint" className="browse-versions browse-placeholder" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: normal }} exit={{ opacity: 0 }}>
                     <Icon name={kind === "mod" ? "block" : KIND_GLYPH[kind]} size={32} />
                     <span>{t("选择左侧项目以查看适配 ", "Select a result to view versions for ")}{instance.versionId}{t(" 的版本", "")}</span>
-                  </motion.div>
+                  </m.div>
                 )}
                 {s.versions.project && (
-                  <motion.div key={s.versions.project} className="browse-versions card" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0, transition: normal }} exit={{ opacity: 0 }}>
+                  <m.div key={s.versions.project} className="browse-versions card" initial={{ opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0, transition: normal }} exit={{ opacity: 0 }}>
                     <div className="card-header browse-versions-head">
                       <ModIcon src={project?.icon_url} seed={s.versions.project} size={24} glyph={KIND_GLYPH[kind]} />
                       <span className="card-title truncate" style={{ flex: 1 }}>{project?.title ?? s.versions.project}</span>
@@ -562,7 +567,7 @@ export function BrowseTab({ instance, busy }: { instance: Instance; busy: boolea
                               : t(`将安装到${kind === "shader" ? "光影包" : "资源包"}列表`, `Installs to ${kind === "shader" ? "shader packs" : "resource packs"}`)}
                       </span>
                     </div>
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </div>

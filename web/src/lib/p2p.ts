@@ -126,7 +126,10 @@ export const useP2p = create<P2pStore>()((set, get) => {
       if (polling) return;
       polling = true;
       try {
-        set({ status: await call<P2pStatus>("p2p_status") });
+        const next = await call<P2pStatus>("p2p_status");
+        const prev = get().status;
+        if (!next.active && !next.preparing && !prev?.active && !prev?.preparing) return;
+        set({ status: next });
       } catch {
         /* the next poll tries again */
       } finally {
@@ -165,7 +168,9 @@ export function useP2pPolling() {
   const live = useP2p(roomLive);
   const setting = useP2p((s) => s.busy || !!s.status?.preparing);
   useEffect(() => {
-    void useP2p.getState().refresh();
+    const delay = import.meta.env.MODE === "test" ? 0 : 500;
+    const timer = window.setTimeout(() => void useP2p.getState().refresh(), delay);
+    return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
     if (!live) return;

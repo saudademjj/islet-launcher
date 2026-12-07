@@ -153,7 +153,7 @@ fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
 
     // 6. A mixin that no longer matches the game or loader classes.
     let mut conflicted = HashSet::new();
-    for id in mixin_conflicts(text) {
+    for id in mixin_conflicts(&lower, text) {
         if conflicted.insert(id.clone()) {
             diagnoses.push(Diagnosis {
                 kind: "mixinConflict".to_string(),
@@ -181,7 +181,7 @@ fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
 
     // 6c. Corrupted NightConfig / TOML / JSON mod configuration file.
     if is_corrupt_config(&lower) {
-        let file = config_file_name(text);
+        let file = config_file_name(&lower, text);
         let title = match file {
             Some(ref name) => crate::tr!("配置文件 {name} 已损坏", "Config file {name} is corrupted"),
             None => crate::core::i18n::pick("模组配置文件已损坏", "A mod config file is corrupted").to_string(),
@@ -201,10 +201,9 @@ fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
     // 7. The driver cannot provide the OpenGL context the game needs.
     if lower.contains("glfw error 65542")
         || lower.contains("pixel format not accelerated")
-        || text.lines().any(|line| {
-            let line = line.to_ascii_lowercase();
-            line.contains("opengl") && line.contains("not supported")
-        })
+        || (lower.contains("opengl")
+            && lower.contains("not supported")
+            && lower.lines().any(|line| line.contains("opengl") && line.contains("not supported")))
     {
         diagnoses.push(Diagnosis {
             kind: "graphics".to_string(),
@@ -279,7 +278,7 @@ fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
 
     // 10. Keep early JVM failures visible even when no rule recognises them.
     if diagnoses.is_empty()
-        && let Some(line) = first_exception_line(text)
+        && let Some(line) = first_exception_line(&lower, text)
     {
         diagnoses.push(Diagnosis {
             kind: "unknown".to_string(),
@@ -438,17 +437,16 @@ fn fabric_missing(lower: &str, text: &str) -> Vec<String> {
     }
 
     let mut ids = Vec::new();
-    for line in text.lines() {
-        let line_lower = line.to_ascii_lowercase();
+    for (line_lower, line) in lower.lines().zip(text.lines()) {
         if line_lower.contains("requires") && line_lower.contains("which is missing")
             && let Some(id) = missing_after_requires(line) {
                 ids.push(id);
             }
     }
-    for line in text.lines() {
-        let trimmed = line.trim_start_matches(|c: char| c == '-' || c.is_whitespace());
-        let lower_trimmed = trimmed.to_ascii_lowercase();
+    for (line_lower, line) in lower.lines().zip(text.lines()) {
+        let lower_trimmed = line_lower.trim_start_matches(|c: char| c == '-' || c.is_whitespace());
         if lower_trimmed.starts_with("install ") {
+            let trimmed = line.trim_start_matches(|c: char| c == '-' || c.is_whitespace());
             let rest = &trimmed["install ".len()..];
             if let Some(id) = parenthesized_id(rest)
                 .or_else(|| first_quoted(rest))
@@ -597,8 +595,7 @@ fn fabric_conflicts(lower: &str, text: &str) -> Vec<String> {
         return Vec::new();
     }
     let mut ids = Vec::new();
-    for line in text.lines() {
-        let line_lower = line.to_ascii_lowercase();
+    for (line_lower, line) in lower.lines().zip(text.lines()) {
         let marker = if line_lower.contains("breaks with") && line_lower.contains("which is present") {
             "breaks with"
         } else if line_lower.contains("incompatible with") && line_lower.contains("which is present") {
@@ -637,8 +634,7 @@ fn fabric_version_mismatches(lower: &str, text: &str) -> Vec<String> {
         return Vec::new();
     }
     let mut ids = Vec::new();
-    for line in text.lines() {
-        let line_lower = line.to_ascii_lowercase();
+    for (line_lower, line) in lower.lines().zip(text.lines()) {
         if line_lower.contains("requires") && line_lower.contains("only the wrong version is present") {
             let start = match find_ci(line, "requires") {
                 Some(i) => i + "requires".len(),
@@ -665,8 +661,9 @@ fn fabric_version_mismatches(lower: &str, text: &str) -> Vec<String> {
             }
             continue;
         }
-        let trimmed = line.trim_start_matches(|c: char| c == '-' || c.is_whitespace());
-        if trimmed.to_ascii_lowercase().starts_with("replace ") {
+        let lower_trimmed = line_lower.trim_start_matches(|c: char| c == '-' || c.is_whitespace());
+        if lower_trimmed.starts_with("replace ") {
+            let trimmed = line.trim_start_matches(|c: char| c == '-' || c.is_whitespace());
             let rest = &trimmed["replace ".len()..];
             if let Some(id) = parenthesized_id(rest)
                 .or_else(|| first_quoted(rest))
@@ -680,6 +677,9 @@ fn fabric_version_mismatches(lower: &str, text: &str) -> Vec<String> {
 }
 
 fn has_optifine_render_conflict(lower: &str) -> bool {
+    if !lower.contains("optifine") && !lower.contains("optifabric") {
+        return false;
+    }
     let mut explicit_conflict = false;
     let mut optifine_present = false;
     for line in lower.lines() {
@@ -750,14 +750,13 @@ fn is_corrupt_config(lower: &str) -> bool {
         || lower.contains("failed loading config file")
 }
 
-fn config_file_name(text: &str) -> Option<String> {
-    for line in text.lines() {
-        let lower = line.to_ascii_lowercase();
-        if !lower.contains("config") && !lower.contains("nightconfig") && !lower.contains("parsingexception") {
+fn config_file_name(lower: &str, text: &str) -> Option<String> {
+    for (line_lower, line) in lower.lines().zip(text.lines()) {
+        if !line_lower.contains("config") && !line_lower.contains("nightconfig") && !line_lower.contains("parsingexception") {
             continue;
         }
         for ext in [".toml", ".json5", ".json", ".cfg", ".yaml", ".yml"] {
-            if let Some(end) = lower.find(ext) {
+            if let Some(end) = line_lower.find(ext) {
                 let bytes = line.as_bytes();
                 let mut start = end;
                 while start > 0
@@ -795,10 +794,12 @@ fn contains_word(haystack: &str, word: &str) -> bool {
     false
 }
 
-fn mixin_conflicts(text: &str) -> Vec<String> {
+fn mixin_conflicts(lower: &str, text: &str) -> Vec<String> {
+    if !lower.contains("mixin") && !lower.contains("injection") {
+        return Vec::new();
+    }
     let mut ids = Vec::new();
-    for line in text.lines() {
-        let line_lower = line.to_ascii_lowercase();
+    for (line_lower, line) in lower.lines().zip(text.lines()) {
         // Fabric prints "Mixin apply for mod X failed", then the exception on
         // the next line, so either line can start the rule.
         let failed = line_lower.contains("mixin apply failed")
@@ -954,10 +955,14 @@ fn problematic_frame(text: &str) -> Option<String> {
     (!inner.is_empty()).then(|| inner.chars().take(120).collect())
 }
 
-fn first_exception_line(text: &str) -> Option<String> {
-    let line = text
+fn first_exception_line(lower: &str, text: &str) -> Option<String> {
+    if !lower.contains("exception") {
+        return None;
+    }
+    let line = lower
         .lines()
-        .find(|line| line.to_ascii_lowercase().contains("exception"))?
+        .zip(text.lines())
+        .find_map(|(l, orig)| l.contains("exception").then_some(orig))?
         .trim();
     if line.is_empty() {
         return None;

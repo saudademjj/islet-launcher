@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { useEffect, useRef } from "react";
 
 import type { Theme } from "../../api/types";
@@ -128,11 +128,11 @@ export function LeaveQuestion({ count }: { count: number }) {
 
 export function Section({ id, icon, title, text, children }: { id: string; icon: IconName; title: string; text?: string; children: React.ReactNode }) {
   return (
-    <motion.section id={`set-${id}`} className="card settings-section" variants={item}>
+    <m.section id={`set-${id}`} className="card settings-section" variants={item}>
       <CardHeader icon={icon} title={title} text={text} />
       <div className="card-body col gap-20">
         {children}
       </div>
-    </motion.section>
+    </m.section>
   );
 }

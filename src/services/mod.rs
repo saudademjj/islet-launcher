@@ -277,8 +277,10 @@ impl AppServices {
         if let Err(error) = crate::core::net::configure(&settings.get()) {
             tracing::warn!(error = %error, "the saved proxy is invalid; using the system's");
         }
+        let workers = std::thread::available_parallelism()
+            .map_or(2, |n| n.get().clamp(2, 4));
         let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
+            .worker_threads(workers)
             .thread_name("islet-worker")
             .enable_all()
             .build()
@@ -329,6 +331,8 @@ impl AppServices {
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .pool_idle_timeout(Duration::from_secs(60))
+            .pool_max_idle_per_host(32)
+            .tcp_nodelay(true)
             .http2_adaptive_window(true)
             .build()
             .map_err(|err| AppError::detail("http", crate::core::i18n::pick("初始化网络客户端失败。", "Couldn't set up the network client."), err.to_string()))?;

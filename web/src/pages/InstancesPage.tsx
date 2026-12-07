@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 
 import type { Instance } from "../api/types";
@@ -88,7 +88,7 @@ export function InstancesPage() {
         </Button>
       </Toolbar>
       <div className="content">
-        <motion.div className="page" variants={stagger} initial="initial" animate="animate">
+        <m.div className="page" variants={stagger} initial="initial" animate="animate">
           {s.instances.length === 0 ? (
             <Empty
               art={<BrandMark size={56} />}
@@ -107,7 +107,7 @@ export function InstancesPage() {
               {(s.instances.length > 1 || starred > 0 || groups.length > 0) && (
                 // One row: which worlds (shelf, then kind) on the left, how
                 // they're shown on the right. Only one chip says "all".
-                <motion.div className="world-filters" variants={item}>
+                <m.div className="world-filters" variants={item}>
                   <div className="filter-chips" role="group" aria-label={t("分组", "Groups")}>
                     <button
                       type="button"
@@ -178,28 +178,28 @@ export function InstancesPage() {
                       </div>
                     </div>
                   )}
-                </motion.div>
+                </m.div>
               )}
-              <motion.div className={`worlds${view === "list" ? " as-list" : ""}`} variants={item}>
+              <m.div className={`worlds${view === "list" ? " as-list" : ""}`} variants={item}>
                 <AnimatePresence initial={false}>
                   {shown.map((instance) => (
                     <InstanceCard key={instance.id} instance={instance} active={instance.id === s.activeId} />
                   ))}
                 </AnimatePresence>
                 {!q && kind === "all" && shelf.kind === "all" && (
-                  <motion.button layout="position" type="button" className="world-new" onClick={s.openCreate}>
+                  <m.button layout="position" type="button" className="world-new" onClick={s.openCreate}>
                     <span className="world-new-icon">
                       <Icon name="plus" />
                     </span>
                     <span className="world-new-title">{t("新建世界", "New world")}</span>
-                  </motion.button>
+                  </m.button>
                 )}
-              </motion.div>
+              </m.div>
               {shown.length === 0 && <div className="faint" style={{ padding: "24px 4px" }}>{t("无匹配世界", "No matching worlds")}</div>}
               <PlayStats instances={s.instances} />
             </>
           )}
-        </motion.div>
+        </m.div>
       </div>
     </>
   );
@@ -212,7 +212,7 @@ function PlayStats({ instances }: { instances: Instance[] }) {
   const total = played.reduce((sum, i) => sum + i.playSeconds, 0);
   const top = played[0].playSeconds;
   return (
-    <motion.section variants={item} className="play-stats">
+    <m.section variants={item} className="play-stats">
       <div className="section-label">
         {t("游玩统计", "Play time")}
         <span className="mono faint">
@@ -230,7 +230,7 @@ function PlayStats({ instances }: { instances: Instance[] }) {
           </div>
         ))}
       </div>
-    </motion.section>
+    </m.section>
   );
 }
 

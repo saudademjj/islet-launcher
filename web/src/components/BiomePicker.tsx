@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { BIOME_IDS, BIOMES, biomeFor, biomeStyle, useBiomeChoices, useCover, useCovers, type BiomeId } from "../lib/biome";
 import { shotTime, shotUrl, useShots } from "../lib/screenshots";
-import { dayLabel } from "../overlays/Screenshots";
+import { dayLabel } from "./ShotTile";
 import { Landscape, PX } from "./Pixel";
 import { t } from "../lib/i18n";
 

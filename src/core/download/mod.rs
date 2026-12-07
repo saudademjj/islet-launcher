@@ -5,15 +5,16 @@ mod tests;
 
 pub use speed::fastest_first;
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures::StreamExt;
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncWriteExt, BufWriter};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -132,8 +133,48 @@ pub async fn download_all(
     if tasks.is_empty() {
         return Ok(());
     }
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
+    // Pre-verify existing files in parallel on a bounded worker pool and
+    // pre-create unique parent directories once instead of spawning thousands
+    // of per-file blocking tasks and redundant create_dir_all calls.
+    let cancel_verify = cancel.clone();
+    let progress_verify = progress.clone();
+    let mut pending = tokio::task::spawn_blocking(move || -> AppResult<Vec<DownloadTask>> {
+        let verified = verify_batch(&tasks, &cancel_verify);
+        if cancel_verify.is_cancelled() {
+            return Err(cancelled_error());
+        }
+        let mut pending = Vec::new();
+        let mut parents = HashSet::new();
+        for (task, ok) in tasks.into_iter().zip(verified) {
+            if ok {
+                progress_verify.file_done(task.size.unwrap_or(0));
+            } else {
+                if let Some(parent) = task.dest.parent() {
+                    parents.insert(parent.to_path_buf());
+                }
+                pending.push(task);
+            }
+        }
+        for parent in parents {
+            std::fs::create_dir_all(parent)?;
+        }
+        Ok(pending)
+    })
+    .await
+    .map_err(|err| AppError::detail("download", crate::core::i18n::pick("校验本地文件失败。", "Couldn't verify local files."), err.to_string()))??;
+
+    if pending.is_empty() {
+        return Ok(());
+    }
+    // Start largest files first (LPT) so big archives overlap with small assets
+    // instead of becoming tail stragglers at the end of a batch.
+    pending.sort_by_key(|a| std::cmp::Reverse(a.size.unwrap_or(0)));
+
     let mirror = Arc::new(MirrorHealth::default());
-    let stream = futures::stream::iter(tasks.into_iter().map(|task| {
+    let stream = futures::stream::iter(pending.into_iter().map(|task| {
         let client = client.clone();
         let cancel = cancel.clone();
         let progress = progress.clone();
@@ -145,6 +186,41 @@ pub async fn download_all(
         result?;
     }
     Ok(())
+}
+
+fn verify_batch(tasks: &[DownloadTask], cancel: &CancellationToken) -> Vec<bool> {
+    if tasks.len() <= 2 {
+        return tasks
+            .iter()
+            .map(|task| !cancel.is_cancelled() && verify_existing_sync(task))
+            .collect();
+    }
+    // Schedule largest files first (LPT) so multi-megabyte archives hash in
+    // parallel with hundreds of tiny assets instead of tailing at the end.
+    let mut order: Vec<usize> = (0..tasks.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(tasks[i].size.unwrap_or(0)));
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get().clamp(2, 8))
+        .min(tasks.len());
+    let results: Vec<AtomicBool> = (0..tasks.len()).map(|_| AtomicBool::new(false)).collect();
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let pos = next.fetch_add(1, Ordering::Relaxed);
+                let Some(&idx) = order.get(pos) else {
+                    break;
+                };
+                if verify_existing_sync(&tasks[idx]) {
+                    results[idx].store(true, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    results.into_iter().map(AtomicBool::into_inner).collect()
 }
 
 /// Mirror nodes fail in bulk (for example a node serving a certificate for the
@@ -183,11 +259,6 @@ async fn download_one(
     progress: Arc<DownloadProgress>,
     mirror: &MirrorHealth,
 ) -> AppResult<()> {
-    if verify_existing(&task).await {
-        progress.file_done(task.size.unwrap_or(0));
-        return Ok(());
-    }
-
     // With fallbacks, the primary URL is a mirror: try it once and move on
     // immediately, keeping the retries for the authoritative source.
     let has_fallback = !task.fallback_urls.is_empty();
@@ -207,8 +278,8 @@ async fn download_one(
 
     // One partial file per task, kept across attempts and sources: a dropped
     // connection resumes with a Range request instead of starting over.
-    let mut partial = Partial::new(&task.dest, task.sha256.is_some());
-    let _cleanup = PartialFile(partial.path.clone());
+    let mut partial = Partial::for_task(&task);
+    let mut cleanup = PartialFile::new(partial.path.clone());
     let mut accounting = FileBytes {
         progress: &progress,
         added: 0,
@@ -226,13 +297,14 @@ async fn download_one(
             if cancel.is_cancelled() {
                 return Err(cancelled_error());
             }
-            match attempt_download(&client, &url, &task, &cancel, &mut partial, &mut accounting, floor)
+            match attempt_download(&client, &url, &task, &cancel, &mut partial, &mut accounting, floor, true)
                 .await
             {
                 Ok(()) => {
                     if is_mirror {
                         mirror.record(true);
                     }
+                    cleanup.disarm();
                     accounting.committed = true;
                     progress.file_done(0);
                     return Ok(());
@@ -284,47 +356,26 @@ async fn download_one(
     ))
 }
 
-/// Verifies an existing file on disk in a single blocking task using a stack
-/// buffer, keeping SHA-1/SHA-256 CPU work off the async worker threads.
-async fn verify_existing(task: &DownloadTask) -> bool {
-    let dest = task.dest.clone();
-    let expected_size = task.size;
-    let expected_sha256 = task.sha256.clone();
-    let expected_sha1 = task.sha1.clone();
-    tokio::task::spawn_blocking(move || {
-        use std::io::Read;
-        let Ok(metadata) = std::fs::metadata(&dest) else {
-            return false;
-        };
-        if let Some(size) = expected_size
-            && metadata.len() != size
-        {
+fn verify_existing_sync(task: &DownloadTask) -> bool {
+    use std::io::Read;
+    let Ok(metadata) = std::fs::metadata(&task.dest) else {
+        return false;
+    };
+    if let Some(size) = task.size
+        && metadata.len() != size
+    {
+        return false;
+    }
+    let mut buf = [0u8; 64 * 1024];
+    if let Some(expected) = &task.sha256 {
+        let mut expected_bytes = [0u8; 32];
+        if hex::decode_to_slice(expected, &mut expected_bytes).is_err() {
             return false;
         }
-        let mut buf = [0u8; 32 * 1024];
-        if let Some(expected) = expected_sha256 {
-            let Ok(mut file) = std::fs::File::open(&dest) else {
-                return false;
-            };
-            let mut hasher = Sha256::new();
-            loop {
-                match file.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => hasher.update(&buf[..n]),
-                    Err(_) => return false,
-                }
-            }
-            return hex::encode(hasher.finalize()).eq_ignore_ascii_case(&expected);
-        }
-        let Some(expected) = expected_sha1 else {
-            // Without a hash, an existing file with the expected size is the best
-            // signal we have. Metadata entries always include a SHA-1.
-            return expected_size.is_some() || metadata.len() > 0;
-        };
-        let Ok(mut file) = std::fs::File::open(&dest) else {
+        let Ok(mut file) = std::fs::File::open(&task.dest) else {
             return false;
         };
-        let mut hasher = Sha1::new();
+        let mut hasher = Sha256::new();
         loop {
             match file.read(&mut buf) {
                 Ok(0) => break,
@@ -332,12 +383,42 @@ async fn verify_existing(task: &DownloadTask) -> bool {
                 Err(_) => return false,
             }
         }
-        hex::encode(hasher.finalize()).eq_ignore_ascii_case(&expected)
-    })
-    .await
-    .unwrap_or(false)
+        return hasher.finalize().as_slice() == expected_bytes;
+    }
+    let Some(expected) = &task.sha1 else {
+        // Without a hash, an existing file with the expected size is the best
+        // signal we have. Metadata entries always include a SHA-1.
+        return task.size.is_some() || metadata.len() > 0;
+    };
+    let mut expected_bytes = [0u8; 20];
+    if hex::decode_to_slice(expected, &mut expected_bytes).is_err() {
+        return false;
+    }
+    let Ok(mut file) = std::fs::File::open(&task.dest) else {
+        return false;
+    };
+    let mut hasher = Sha1::new();
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => hasher.update(&buf[..n]),
+            Err(_) => return false,
+        }
+    }
+    hasher.finalize().as_slice() == expected_bytes
 }
 
+/// Verifies an existing file on disk in a single blocking task using a stack
+/// buffer, keeping SHA-1/SHA-256 CPU work off the async worker threads.
+#[cfg(test)]
+async fn verify_existing(task: &DownloadTask) -> bool {
+    let task = task.clone();
+    tokio::task::spawn_blocking(move || verify_existing_sync(&task))
+        .await
+        .unwrap_or(false)
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn attempt_download(
     client: &reqwest::Client,
     url: &str,
@@ -346,8 +427,9 @@ async fn attempt_download(
     partial: &mut Partial,
     accounting: &mut FileBytes<'_>,
     floor: Option<u64>,
+    parent_ready: bool,
 ) -> AppResult<()> {
-    attempt_download_with_threshold(
+    attempt_download_inner(
         client,
         url,
         task,
@@ -356,10 +438,12 @@ async fn attempt_download(
         accounting,
         floor,
         RANGE_SPLIT_THRESHOLD,
+        parent_ready,
     )
     .await
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 async fn attempt_download_with_threshold(
     client: &reqwest::Client,
@@ -371,7 +455,35 @@ async fn attempt_download_with_threshold(
     floor: Option<u64>,
     split_threshold: u64,
 ) -> AppResult<()> {
-    if let Some(parent) = task.dest.parent() {
+    attempt_download_inner(
+        client,
+        url,
+        task,
+        cancel,
+        partial,
+        accounting,
+        floor,
+        split_threshold,
+        false,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn attempt_download_inner(
+    client: &reqwest::Client,
+    url: &str,
+    task: &DownloadTask,
+    cancel: &CancellationToken,
+    partial: &mut Partial,
+    accounting: &mut FileBytes<'_>,
+    floor: Option<u64>,
+    split_threshold: u64,
+    parent_ready: bool,
+) -> AppResult<()> {
+    if !parent_ready
+        && let Some(parent) = task.dest.parent()
+    {
         tokio::fs::create_dir_all(parent).await?;
     }
     // A failed write can leave more on disk than was hashed; only resume
@@ -427,6 +539,12 @@ async fn attempt_download_with_threshold(
     finish_single_stream(response, resumed, task, cancel, partial, accounting, floor).await
 }
 
+/// Files up to this size are buffered in memory, verified before touching the
+/// filesystem, and committed in a single blocking write+rename hop — skipping
+/// per-file 128 KiB BufWriter allocations, interval timers and async file hops
+/// across thousands of tiny Minecraft assets.
+const SMALL_FILE_FAST_PATH: u64 = 256 * 1024;
+
 async fn finish_single_stream(
     response: reqwest::Response,
     resumed: bool,
@@ -436,15 +554,79 @@ async fn finish_single_stream(
     accounting: &mut FileBytes<'_>,
     floor: Option<u64>,
 ) -> AppResult<()> {
-    let mut file = if resumed {
+    if !resumed
+        && partial.len == 0
+        && floor.is_none()
+        && let Some(expected) = task.size.filter(|&s| s <= SMALL_FILE_FAST_PATH)
+        && response.content_length().is_none_or(|c| c <= SMALL_FILE_FAST_PATH)
+    {
+        let mut body = Vec::with_capacity(expected as usize);
+        let mut stream = response.bytes_stream();
+        loop {
+            tokio::select! {
+                _ = cancel.cancelled() => return Err(cancelled_error()),
+                chunk = stream.next() => match chunk {
+                    Some(Ok(bytes)) => {
+                        if (body.len() as u64).saturating_add(bytes.len() as u64) > expected {
+                            partial.restart(accounting);
+                            return Err(AppError::new("download_size", crate::tr!("{} 超出预期大小。", "{} is larger than expected.", task.label)));
+                        }
+                        body.extend_from_slice(&bytes);
+                        partial.update(&bytes);
+                        accounting.add(bytes.len() as u64);
+                    }
+                    Some(Err(err)) => {
+                        // Persist received bytes so the retry can resume via Range.
+                        if !body.is_empty() {
+                            partial.touched = true;
+                            let tmp = partial.path.clone();
+                            let _ = tokio::task::spawn_blocking(move || std::fs::write(&tmp, &body)).await;
+                        }
+                        return Err(AppError::from(err));
+                    }
+                    None => break,
+                }
+            }
+        }
+        if body.len() as u64 != expected {
+            partial.restart(accounting);
+            return Err(AppError::new(
+                "download_size",
+                crate::tr!("{} 的大小校验失败。", "{} failed the size check.", task.label),
+            ));
+        }
+        verify_hashes(task, partial, accounting)?;
+        let tmp = partial.path.clone();
+        let dest = task.dest.clone();
+        let sync = task.sha1.is_none() && task.sha256.is_none();
+        tokio::task::spawn_blocking(move || -> AppResult<()> {
+            use std::io::Write;
+            {
+                let mut file = std::fs::File::create(&tmp)?;
+                file.write_all(&body)?;
+                if sync {
+                    file.sync_all()?;
+                }
+            }
+            crate::core::util::replace_file(&tmp, &dest)
+        })
+        .await
+        .map_err(|err| AppError::detail("download", crate::tr!("保存 {} 失败。", "Couldn't save {}.", task.label), err.to_string()))??;
+        return Ok(());
+    }
+
+    let raw_file = if resumed {
         tokio::fs::OpenOptions::new()
             .append(true)
             .open(&partial.path)
             .await?
     } else {
         partial.restart(accounting);
+        partial.touched = true;
         tokio::fs::File::create(&partial.path).await?
     };
+    let buf_cap = task.size.map_or(128 * 1024, |s| (s as usize).clamp(8 * 1024, 128 * 1024));
+    let mut file = BufWriter::with_capacity(buf_cap, raw_file);
     let mut stream = response.bytes_stream();
     // A stalled stream sends no chunks, so the speed is checked on a timer.
     let mut speed = SpeedWindow::new();
@@ -488,11 +670,44 @@ async fn finish_single_stream(
     // full-disk flush (F_FULLFSYNC on macOS) that dominates small-file
     // downloads; only files without a hash are synced before they are used.
     if task.sha1.is_none() && task.sha256.is_none() {
-        file.sync_all().await?;
+        file.into_inner().sync_all().await?;
+    } else {
+        drop(file);
     }
-    drop(file);
 
     verify_and_commit(task, partial, accounting)
+}
+
+fn verify_hashes(
+    task: &DownloadTask,
+    partial: &mut Partial,
+    accounting: &mut FileBytes<'_>,
+) -> AppResult<()> {
+    if let (Some(expected_hash), Some(sha1)) = (&task.sha1, &partial.sha1) {
+        let mut expected_bytes = [0u8; 20];
+        let matched = hex::decode_to_slice(expected_hash, &mut expected_bytes).is_ok()
+            && sha1.clone().finalize().as_slice() == expected_bytes;
+        if !matched {
+            partial.restart(accounting);
+            return Err(AppError::new(
+                "download_hash",
+                crate::tr!("{} 的 SHA-1 校验失败，镜像文件可能已损坏。", "{} failed its SHA-1 check; the mirror's copy may be damaged.", task.label),
+            ));
+        }
+    }
+    if let (Some(expected), Some(sha256)) = (&task.sha256, &partial.sha256) {
+        let mut expected_bytes = [0u8; 32];
+        let matched = hex::decode_to_slice(expected, &mut expected_bytes).is_ok()
+            && sha256.clone().finalize().as_slice() == expected_bytes;
+        if !matched {
+            partial.restart(accounting);
+            return Err(AppError::new(
+                "download_hash",
+                crate::tr!("{} 的 SHA-256 校验失败。", "{} failed its SHA-256 check.", task.label),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn verify_and_commit(
@@ -509,25 +724,7 @@ pub(super) fn verify_and_commit(
             crate::tr!("{} 的大小校验失败。", "{} failed the size check.", task.label),
         ));
     }
-    if let Some(expected_hash) = &task.sha1 {
-        let actual = hex::encode(partial.sha1.clone().finalize());
-        if !actual.eq_ignore_ascii_case(expected_hash) {
-            partial.restart(accounting);
-            return Err(AppError::new(
-                "download_hash",
-                crate::tr!("{} 的 SHA-1 校验失败，镜像文件可能已损坏。", "{} failed its SHA-1 check; the mirror's copy may be damaged.", task.label),
-            ));
-        }
-    }
-    if let (Some(expected), Some(sha256)) = (&task.sha256, &partial.sha256)
-        && !hex::encode(sha256.clone().finalize()).eq_ignore_ascii_case(expected)
-    {
-        partial.restart(accounting);
-        return Err(AppError::new(
-            "download_hash",
-            crate::tr!("{} 的 SHA-256 校验失败。", "{} failed its SHA-256 check.", task.label),
-        ));
-    }
+    verify_hashes(task, partial, accounting)?;
     crate::core::util::replace_file(&partial.path, &task.dest)?;
     Ok(())
 }
@@ -537,12 +734,22 @@ pub(super) fn verify_and_commit(
 pub(super) struct Partial {
     pub(super) path: PathBuf,
     pub(super) len: u64,
-    pub(super) sha1: Sha1,
+    pub(super) touched: bool,
+    pub(super) sha1: Option<Sha1>,
     pub(super) sha256: Option<Sha256>,
 }
 
 impl Partial {
+    fn for_task(task: &DownloadTask) -> Self {
+        Self::with_hashers(&task.dest, task.sha1.is_some(), task.sha256.is_some())
+    }
+
+    #[cfg(test)]
     fn new(dest: &Path, with_sha256: bool) -> Self {
+        Self::with_hashers(dest, true, with_sha256)
+    }
+
+    fn with_hashers(dest: &Path, with_sha1: bool, with_sha256: bool) -> Self {
         let file_name = dest
             .file_name()
             .and_then(|name| name.to_str())
@@ -550,13 +757,16 @@ impl Partial {
         Self {
             path: dest.with_file_name(format!(".{file_name}.part-{}", Uuid::new_v4().simple())),
             len: 0,
-            sha1: Sha1::new(),
+            touched: false,
+            sha1: with_sha1.then(Sha1::new),
             sha256: with_sha256.then(Sha256::new),
         }
     }
 
     fn update(&mut self, bytes: &[u8]) {
-        self.sha1.update(bytes);
+        if let Some(sha1) = &mut self.sha1 {
+            sha1.update(bytes);
+        }
         if let Some(sha256) = &mut self.sha256 {
             sha256.update(bytes);
         }
@@ -567,11 +777,16 @@ impl Partial {
     pub(super) fn restart(&mut self, accounting: &mut FileBytes<'_>) {
         accounting.remove(self.len);
         self.len = 0;
-        self.sha1 = Sha1::new();
+        if let Some(sha1) = &mut self.sha1 {
+            *sha1 = Sha1::new();
+        }
         if let Some(sha256) = &mut self.sha256 {
             *sha256 = Sha256::new();
         }
-        let _ = std::fs::remove_file(&self.path);
+        if self.touched {
+            let _ = std::fs::remove_file(&self.path);
+            self.touched = false;
+        }
     }
 }
 
@@ -614,9 +829,22 @@ impl Drop for FileBytes<'_> {
     }
 }
 
-struct PartialFile(PathBuf);
+struct PartialFile {
+    path: PathBuf,
+    active: bool,
+}
+impl PartialFile {
+    fn new(path: PathBuf) -> Self {
+        Self { path, active: true }
+    }
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
 impl Drop for PartialFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if self.active {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }

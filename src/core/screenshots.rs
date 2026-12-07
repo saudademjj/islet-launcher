@@ -128,7 +128,7 @@ pub fn thumbnail(paths: &AppPaths, id: &str, name: &str) -> AppResult<(Vec<u8>, 
 fn render_thumbnail(source: &Path) -> AppResult<Vec<u8>> {
     let fail = |detail: String| AppError::detail("thumbnail", crate::core::i18n::pick("无法读取截图。", "Couldn't read the screenshot."), detail);
     let mut decoder = png::Decoder::new_with_limits(
-        BufReader::new(fs::File::open(source)?),
+        BufReader::with_capacity(64 * 1024, fs::File::open(source)?),
         png::Limits { bytes: MAX_FRAME_BYTES },
     );
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -141,41 +141,162 @@ fn render_thumbnail(source: &Path) -> AppResult<Vec<u8>> {
         .output_buffer_size()
         .filter(|size| *size <= MAX_FRAME_BYTES)
         .ok_or_else(|| fail("image too large".into()))?;
-    // Ask for the memory rather than abort the process when it is not there.
-    let mut buffer = Vec::new();
-    buffer.try_reserve_exact(size).map_err(|error| fail(error.to_string()))?;
-    buffer.resize(size, 0);
-    let frame = reader.next_frame(&mut buffer).map_err(|error| fail(error.to_string()))?;
-    let channels = match frame.color_type {
+    let (color_type, _) = reader.output_color_type();
+    let channels = match color_type {
         png::ColorType::Grayscale => 1,
         png::ColorType::GrayscaleAlpha => 2,
         png::ColorType::Rgb => 3,
         png::ColorType::Rgba => 4,
         png::ColorType::Indexed => return Err(fail("indexed output".into())),
     };
-    let (out_w, out_h, pixels) = downscale(
-        &buffer,
-        frame.width as usize,
-        frame.height as usize,
-        frame.line_size,
-        channels,
-        THUMB_WIDTH,
-    );
+    let (out_w, out_h, pixels) = if !reader.info().interlaced {
+        // Stream one scanline at a time directly into the box filter so a
+        // 1080p/4K screenshot never allocates or page-faults an 8–33 MiB frame.
+        downscale_streaming(&mut reader, width as usize, height as usize, channels, THUMB_WIDTH)
+            .map_err(|error| fail(error.to_string()))?
+    } else {
+        // Ask for the memory rather than abort the process when it is not there.
+        let mut buffer = Vec::new();
+        buffer.try_reserve_exact(size).map_err(|error| fail(error.to_string()))?;
+        buffer.resize(size, 0);
+        let frame = reader.next_frame(&mut buffer).map_err(|error| fail(error.to_string()))?;
+        downscale(
+            &buffer,
+            frame.width as usize,
+            frame.height as usize,
+            frame.line_size,
+            channels,
+            THUMB_WIDTH,
+        )
+    };
     let mut bytes = Vec::with_capacity(pixels.len() / 3);
     {
         let mut encoder = png::Encoder::new(&mut bytes, out_w as u32, out_h as u32);
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::Fast);
+        encoder.set_filter(png::Filter::Paeth);
         let mut writer = encoder.write_header().map_err(|error| fail(error.to_string()))?;
         writer.write_image_data(&pixels).map_err(|error| fail(error.to_string()))?;
     }
     Ok(bytes)
 }
 
+#[inline]
+fn accumulate_row(row: &[u8], channels: usize, x_spans: &[(usize, usize)], sums: &mut [[u32; 3]]) {
+    match channels {
+        4 => {
+            for (sum, &(x0, x1)) in sums.iter_mut().zip(x_spans) {
+                let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+                for px in row[x0 * 4..x1 * 4].as_chunks::<4>().0 {
+                    r += px[0] as u32;
+                    g += px[1] as u32;
+                    b += px[2] as u32;
+                }
+                sum[0] += r;
+                sum[1] += g;
+                sum[2] += b;
+            }
+        }
+        3 => {
+            for (sum, &(x0, x1)) in sums.iter_mut().zip(x_spans) {
+                let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
+                for px in row[x0 * 3..x1 * 3].as_chunks::<3>().0 {
+                    r += px[0] as u32;
+                    g += px[1] as u32;
+                    b += px[2] as u32;
+                }
+                sum[0] += r;
+                sum[1] += g;
+                sum[2] += b;
+            }
+        }
+        _ => {
+            for (sum, &(x0, x1)) in sums.iter_mut().zip(x_spans) {
+                let mut v = 0u32;
+                for x in x0..x1 {
+                    v += row[x * channels] as u32;
+                }
+                sum[0] += v;
+                sum[1] += v;
+                sum[2] += v;
+            }
+        }
+    }
+}
+
+fn downscale_streaming<R: std::io::BufRead + std::io::Seek>(
+    reader: &mut png::Reader<R>,
+    width: usize,
+    height: usize,
+    channels: usize,
+    max_width: usize,
+) -> Result<(usize, usize, Vec<u8>), png::DecodingError> {
+    let out_w = max_width.min(width).max(1);
+    let out_h = ((height * out_w + width / 2) / width.max(1)).max(1);
+    let mut out = vec![0u8; out_w * out_h * 3];
+    let x_spans: Vec<(usize, usize)> = (0..out_w)
+        .map(|ox| {
+            let x0 = ox * width / out_w;
+            let x1 = ((ox + 1) * width / out_w).max(x0 + 1).min(width);
+            (x0, x1)
+        })
+        .collect();
+    let mut sums = vec![[0u32; 3]; out_w];
+    let mut cur_y = 0usize;
+    let mut last_row: Vec<u8> = Vec::new();
+    for oy in 0..out_h {
+        let y0 = oy * height / out_h;
+        let y1 = ((oy + 1) * height / out_h).max(y0 + 1).min(height);
+        let rows = (y1 - y0) as u32;
+        sums.fill([0u32; 3]);
+        // When `out_h == height` or y-spans touch, `y0` is always `>= cur_y`
+        // except when `height < out_h` (never happens since `out_w <= width`).
+        while cur_y < y0 {
+            let Some(row) = reader.next_row()? else {
+                return Err(png::DecodingError::IoError(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "truncated png",
+                )));
+            };
+            last_row.clear();
+            last_row.extend_from_slice(row.data());
+            cur_y += 1;
+        }
+        for y in y0..y1 {
+            if y < cur_y {
+                accumulate_row(&last_row, channels, &x_spans, &mut sums);
+            } else {
+                let Some(row) = reader.next_row()? else {
+                    return Err(png::DecodingError::IoError(std::io::Error::new(
+                        std::io::ErrorKind::UnexpectedEof,
+                        "truncated png",
+                    )));
+                };
+                let data = row.data();
+                accumulate_row(data, channels, &x_spans, &mut sums);
+                if y + 1 == y1 && oy + 1 < out_h && (oy + 1) * height / out_h < y1 {
+                    last_row.clear();
+                    last_row.extend_from_slice(data);
+                }
+                cur_y += 1;
+            }
+        }
+        let dst_row = &mut out[oy * out_w * 3..(oy + 1) * out_w * 3];
+        for (ox, (&sum, &(x0, x1))) in sums.iter().zip(&x_spans).enumerate() {
+            let count = (rows * (x1 - x0) as u32).max(1);
+            let at = ox * 3;
+            dst_row[at] = (sum[0] / count) as u8;
+            dst_row[at + 1] = (sum[1] / count) as u8;
+            dst_row[at + 2] = (sum[2] / count) as u8;
+        }
+    }
+    Ok((out_w, out_h, out))
+}
+
 /// Box filter to at most `max_width`: each output pixel averages the source
 /// pixels it covers. Returns RGB rows; alpha is dropped (screenshots are
-/// opaque).
+/// opaque). Traverses source rows sequentially for CPU cache locality.
 fn downscale(
     data: &[u8],
     width: usize,
@@ -187,34 +308,29 @@ fn downscale(
     let out_w = max_width.min(width).max(1);
     let out_h = ((height * out_w + width / 2) / width.max(1)).max(1);
     let mut out = vec![0u8; out_w * out_h * 3];
+    let x_spans: Vec<(usize, usize)> = (0..out_w)
+        .map(|ox| {
+            let x0 = ox * width / out_w;
+            let x1 = ((ox + 1) * width / out_w).max(x0 + 1).min(width);
+            (x0, x1)
+        })
+        .collect();
+    let mut sums = vec![[0u32; 3]; out_w];
     for oy in 0..out_h {
         let y0 = oy * height / out_h;
         let y1 = ((oy + 1) * height / out_h).max(y0 + 1).min(height);
-        for ox in 0..out_w {
-            let x0 = ox * width / out_w;
-            let x1 = ((ox + 1) * width / out_w).max(x0 + 1).min(width);
-            let mut sum = [0u32; 3];
-            let mut count = 0u32;
-            for y in y0..y1 {
-                let row = &data[y * line..];
-                for x in x0..x1 {
-                    let pixel = &row[x * channels..];
-                    let (r, g, b) = if channels >= 3 {
-                        (pixel[0], pixel[1], pixel[2])
-                    } else {
-                        (pixel[0], pixel[0], pixel[0])
-                    };
-                    sum[0] += r as u32;
-                    sum[1] += g as u32;
-                    sum[2] += b as u32;
-                    count += 1;
-                }
-            }
-            let at = (oy * out_w + ox) * 3;
-            let count = count.max(1);
-            out[at] = (sum[0] / count) as u8;
-            out[at + 1] = (sum[1] / count) as u8;
-            out[at + 2] = (sum[2] / count) as u8;
+        let rows = (y1 - y0) as u32;
+        sums.fill([0u32; 3]);
+        for y in y0..y1 {
+            accumulate_row(&data[y * line..], channels, &x_spans, &mut sums);
+        }
+        let dst_row = &mut out[oy * out_w * 3..(oy + 1) * out_w * 3];
+        for (ox, (&sum, &(x0, x1))) in sums.iter().zip(&x_spans).enumerate() {
+            let count = (rows * (x1 - x0) as u32).max(1);
+            let at = ox * 3;
+            dst_row[at] = (sum[0] / count) as u8;
+            dst_row[at + 1] = (sum[1] / count) as u8;
+            dst_row[at + 2] = (sum[2] / count) as u8;
         }
     }
     (out_w, out_h, out)

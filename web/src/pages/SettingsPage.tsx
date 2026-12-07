@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { DownloadSource, LaunchConfig, Settings, Theme } from "../api/types";
@@ -291,7 +291,7 @@ export function SettingsPage() {
       {/* Unsaved edits get a bar that cannot be missed; the toolbar stays quiet. */}
       <AnimatePresence>
         {dirty && (
-          <motion.div
+          <m.div
             className="save-bar"
             role="region"
             aria-label={t("未保存的更改", "Unsaved changes")}
@@ -315,7 +315,7 @@ export function SettingsPage() {
                 </Button>
               </>
             )}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
       <div className={`content${hits ? " settings-searching" : ""}`} ref={scroller} onScroll={onScroll}>
@@ -330,14 +330,14 @@ export function SettingsPage() {
                 disabled={hits ? !hits[sec.id] : false}
                 onClick={() => jump(sec.id)}
               >
-                {current === sec.id && <motion.span layoutId="settings-index" className="index-highlight" transition={glide} />}
+                {current === sec.id && <m.span layoutId="settings-index" className="index-highlight" transition={glide} />}
                 <Icon name={sec.icon} />
                 {sec.title}
                 {hits && hits[sec.id] > 0 && <span className="index-count">{hits[sec.id]}</span>}
               </button>
             ))}
           </nav>
-        <motion.div className="settings" variants={stagger} initial="initial" animate="animate">
+        <m.div className="settings" variants={stagger} initial="initial" animate="animate">
           {hits && found === 0 && (
             <div className="settings-none">
               {t(`没有找到和「${query.trim()}」有关的设置`, `No settings match "${query.trim()}"`)}
@@ -663,7 +663,7 @@ export function SettingsPage() {
                 </Field>
                 <AnimatePresence initial={false}>
                   {s.showAzureHelp && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1, transition: normal }} exit={{ height: 0, opacity: 0 }} style={{ overflow: "hidden" }}>
+                    <m.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1, transition: normal }} exit={{ height: 0, opacity: 0 }} style={{ overflow: "hidden" }}>
                       <ol className="help-steps">
                         <li>{t("打开 Microsoft Entra ID → 应用注册 → 新注册。", "Open Microsoft Entra ID → App registrations → New registration.")}</li>
                         <li>{t("选择「仅个人 Microsoft 帐户」。", "Select \"Personal Microsoft accounts only\".")}</li>
@@ -676,7 +676,7 @@ export function SettingsPage() {
                       <Button size="sm" icon="external" onClick={() => void s.openUrl(AZURE_PORTAL)}>
                         {t("打开 Azure Portal", "Open Azure Portal")}
                       </Button>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </>
@@ -710,7 +710,7 @@ export function SettingsPage() {
             </div>
             <UpdateRows />
           </Section>
-        </motion.div>
+        </m.div>
         </div>
       </div>
     </>

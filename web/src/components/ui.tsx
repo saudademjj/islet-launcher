@@ -1,4 +1,4 @@
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { Fragment, createContext, forwardRef, useContext, useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 
 import { identiconEmblem } from "../lib/identicon";
@@ -109,7 +109,7 @@ export function Segmented<T extends string>({ value, options, onChange, disabled
     <div className="segmented" role="group" aria-labelledby={field?.labelId}>
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} disabled={disabled} onClick={() => onChange(o.value)}>
-          {o.value === value && <motion.span layoutId={`${id}-thumb`} className="segmented-thumb" transition={glide} />}
+          {o.value === value && <m.span layoutId={`${id}-thumb`} className="segmented-thumb" transition={glide} />}
           {o.label}
         </button>
       ))}
@@ -135,7 +135,7 @@ export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; ta
             buttons?.[tabs.indexOf(next)]?.focus();
           }}>
             {tab.label}
-            {tab.value === value && <motion.span layoutId={`${id}-tab`} className="tab-indicator" transition={glide} />}
+            {tab.value === value && <m.span layoutId={`${id}-tab`} className="tab-indicator" transition={glide} />}
           </button>
         </Fragment>
       ))}
@@ -158,7 +158,7 @@ export function Slider({ value, min, max, step = 1, onChange, disabled, label }:
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label} className="switch" onClick={() => onChange(!checked)}>
-      <motion.span className="switch-knob" animate={{ x: checked ? 14 : 0 }} transition={glide} />
+      <m.span className="switch-knob" animate={{ x: checked ? 14 : 0 }} transition={glide} />
     </button>
   );
 }
@@ -232,7 +232,7 @@ export function Identicon({ seed, size = 36, accent, hero, build }: { seed: stri
   const art = 12 * scale;
   const radius = size >= 40 ? 6 : size >= 28 ? 4 : 3;
   const svg = build ? (
-    <motion.svg
+    <m.svg
       key={emblem.id}
       className="pixel identicon-art"
       width={art}
@@ -247,7 +247,7 @@ export function Identicon({ seed, size = 36, accent, hero, build }: { seed: stri
       {emblem.paths.map((layer) => (
         <path key={layer.fill} fill={layer.fill} d={layer.d} />
       ))}
-    </motion.svg>
+    </m.svg>
   ) : (
     <svg className="pixel identicon-art" width={art} height={art} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden>
       {emblem.paths.map((layer) => (

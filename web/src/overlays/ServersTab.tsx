@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 
 import { toError } from "../api/backend";
@@ -88,9 +88,9 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
 
       <AnimatePresence initial={false}>
         {draft?.index == null && draft && (
-          <motion.div key="new" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto", transition: normal }} exit={{ opacity: 0, height: 0, transition: { duration: 0.12 } }} style={{ overflow: "hidden", flex: "none" }}>
+          <m.div key="new" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto", transition: normal }} exit={{ opacity: 0, height: 0, transition: { duration: 0.12 } }} style={{ overflow: "hidden", flex: "none" }}>
             {form("new")}
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -120,7 +120,7 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
             draft?.index === server.index ? (
               form(`edit-${server.index}`)
             ) : (
-              <motion.div key={`${server.index}:${server.address}`} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { ...normal, delay: Math.min(i, 8) * 0.03 } }}>
+              <m.div key={`${server.index}:${server.address}`} layout="position" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { ...normal, delay: Math.min(i, 8) * 0.03 } }}>
                 <ServerCard
                   instance={instance}
                   server={server}
@@ -154,7 +154,7 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
                     </div>
                   }
                 />
-              </motion.div>
+              </m.div>
             ),
           )}
         </div>

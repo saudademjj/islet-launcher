@@ -2,8 +2,9 @@ import { useEffect } from "react";
 import { create } from "zustand";
 
 import { call } from "../api/backend";
-import type { Instance, LocalMod, WorldList } from "../api/types";
+import type { Instance, LocalMod } from "../api/types";
 import { useStore } from "../store";
+import { loadWorlds } from "./worlds";
 
 // How much is in a world, for its card: saves, and mods when it loads any.
 // Both are local reads; they refresh after each session, and when the
@@ -23,7 +24,7 @@ const useStats = create<{ stats: Record<string, WorldStats & { key: string }>; l
   async load(instance, key) {
     const seq = (loadSeq[instance.id] = (loadSeq[instance.id] ?? 0) + 1);
     const [saves, mods] = await Promise.all([
-      call<WorldList>("list_worlds", { id: instance.id }).then((list) => list.worlds.length).catch(() => 0),
+      loadWorlds(instance.id).then((list) => list.worlds.length),
       instance.loader === "vanilla" ? Promise.resolve(null) : call<LocalMod[]>("list_mods", { id: instance.id }).catch(() => null),
     ]);
     if (loadSeq[instance.id] !== seq) return;
@@ -40,14 +41,15 @@ useStore.subscribe((state, previous) => {
   if (instance?.installed && known) void useStats.getState().load(instance, known.key);
 });
 
-/** Null until read, and for worlds that are not installed. */
-export function useWorldStats(instance: Instance): WorldStats | null {
+/** Null until read, and for worlds that are not installed. Pass `enabled = false`
+    to skip reading (e.g. vanilla worlds where only saves are shown from `useWorlds`). */
+export function useWorldStats(instance: Instance, enabled = true): WorldStats | null {
   const key = `${instance.installed}:${instance.lastLaunchedAt ?? 0}:${instance.playSeconds}:${instance.loader}`;
   const stats = useStats((s) => s.stats[instance.id]);
   useEffect(() => {
-    if (instance.installed && stats?.key !== key) void useStats.getState().load(instance, key);
+    if (enabled && instance.installed && stats?.key !== key) void useStats.getState().load(instance, key);
     // The key captures every change that matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instance.id, key]);
-  return instance.installed && stats ? stats : null;
+  }, [enabled, instance.id, key]);
+  return enabled && instance.installed && stats ? stats : null;
 }

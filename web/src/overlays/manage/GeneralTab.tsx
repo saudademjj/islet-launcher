@@ -41,6 +41,8 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
   const launchOk = launchProblem(launch) === null;
   useEffect(() => {
     if (!s.versionsLoaded) s.loadVersions();
+    const store = useStore.getState();
+    if (store.javaRuntimes.length === 0) store.scanJava();
   }, []);
   const target = s.versions.find((v) => v.id === targetVersion.trim()) ?? null;
   const [memory, setMemory] = useState(instance.memoryMb ? String(instance.memoryMb) : "");
