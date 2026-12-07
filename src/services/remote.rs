@@ -266,7 +266,7 @@ impl AppServices {
                 host_uuid: None,
             };
             let (summary, pack) = self.export_server(id, &build, server_options, cancel)?;
-            std::fs::write(build.join("islet.sh"), remote::SCRIPT)?;
+            std::fs::write(build.join("islet.sh"), remote::script())?;
             let pack = match pack {
                 Some(file) => {
                     let dir = pack_dir(self, id);

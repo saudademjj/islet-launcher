@@ -107,7 +107,7 @@ impl AppServices {
         let runtime = tokio::runtime::Handle::current();
         let http = self.http()?;
         let source = self.settings.get().download_source;
-        std::fs::write(destination.join("islet.sh"), crate::core::remote::SCRIPT)?;
+        std::fs::write(destination.join("islet.sh"), crate::core::remote::script())?;
         std::fs::create_dir_all(destination.join(".islet"))?;
         for arch in ["x86_64", "aarch64"] {
             match runtime.block_on(crate::core::java::runtime::linux_runtime(&http, java_major, arch, source, cancel)) {

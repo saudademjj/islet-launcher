@@ -19,6 +19,17 @@ use crate::core::paths::AppPaths;
 /// The control script, uploaded beside the server.
 pub const SCRIPT: &str = include_str!("remote/islet.sh");
 
+/// Normalizes a Unix shell script so it always uses LF (`\n`) line endings.
+fn normalize_unix_script(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
+}
+
+/// The control script with Unix (`\n`) line endings, even if built from a
+/// Windows checkout that converted `islet.sh` to CRLF.
+pub fn script() -> String {
+    normalize_unix_script(SCRIPT)
+}
+
 /// Where a world's server lives and how it is kept.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -558,5 +569,14 @@ mod tests {
         assert_eq!(names(false), ["mods/a.jar", "server.properties", "start.sh", "world/level.dat"]);
         assert_eq!(names(true), ["mods/a.jar", "start.sh"]);
         assert!(unpack_script("islet/survival", false).starts_with("cd \"$HOME\" && mkdir -p 'islet/survival' && cd 'islet/survival'"));
+    }
+
+    #[test]
+    fn control_script_uses_unix_line_endings() {
+        let s = script();
+        assert!(s.starts_with("#!/bin/sh\n"), "islet.sh should start with a Unix shebang");
+        assert!(!s.contains('\r'), "islet.sh must not contain CR bytes");
+        assert_eq!(normalize_unix_script("#!/bin/sh\r\necho ok\r\n"), "#!/bin/sh\necho ok\n");
+        assert_eq!(normalize_unix_script("a\rb\r\nc\n"), "a\nb\nc\n");
     }
 }
