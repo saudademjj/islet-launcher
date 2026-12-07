@@ -72,6 +72,7 @@ pub async fn server_versions(state: State<'_, LauncherState>, loader: String) ->
 pub async fn delete_instance(state: State<'_, LauncherState>, id: String) -> CmdResult<LocalSnapshot> {
     let services = state.services();
     services.delete_instance(&id).map_err(fail)?;
+    crate::tray::wake_watcher();
     Ok(services.snapshot())
 }
 
@@ -82,6 +83,7 @@ pub async fn set_active_instance(
 ) -> CmdResult<LocalSnapshot> {
     let services = state.services();
     services.set_active_instance(id).map_err(fail)?;
+    crate::tray::wake_watcher();
     Ok(services.snapshot())
 }
 
@@ -103,6 +105,7 @@ pub async fn configure_instance(
         .instances
         .configure_loader_version(&id, loader_version)
         .map_err(fail)?;
+    crate::tray::wake_watcher();
     Ok(services.snapshot())
 }
 
@@ -253,7 +256,9 @@ pub async fn known_game_dirs() -> CmdResult<Vec<(String, String)>> {
 
 #[tauri::command]
 pub async fn install_instance(state: State<'_, LauncherState>, id: String) -> CmdResult<String> {
-    state.services().install_instance(&id).map_err(fail)
+    let task = state.services().install_instance(&id).map_err(fail)?;
+    crate::tray::wake_watcher();
+    Ok(task)
 }
 
 #[tauri::command]
@@ -269,7 +274,9 @@ pub async fn launch_instance(
     world: Option<String>,
     server: Option<String>,
 ) -> CmdResult<()> {
-    state.services().launch_instance(&id, world, server).map_err(fail)
+    state.services().launch_instance(&id, world, server).map_err(fail)?;
+    crate::tray::wake_watcher();
+    Ok(())
 }
 
 #[tauri::command]

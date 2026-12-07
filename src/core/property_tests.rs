@@ -893,4 +893,12 @@ fn prop_microsoft_unowned_account_blocked_and_restore_save_rejects_traversal() {
             "restore_save must reject bad id {bad_id:?}"
         );
     }
+
+    // 3. `valid_mc_version` accepts all official Mojang IDs (including spaces) and blocks traversal/reserved names.
+    for good_v in ["1.21.4", "1.14 Pre-Release 1", "1.14.2 Pre-Release 4", "3D Shareware v1.34", "24w14potato"] {
+        assert!(crate::core::instances::valid_mc_version(good_v), "must accept official {good_v:?}");
+    }
+    for bad_v in ["", " ", ".", "..", "../1.21", "1.21/a", "1.21\\a", "CON", " 1.21", "1.21 ", "1.21."] {
+        assert!(!crate::core::instances::valid_mc_version(bad_v), "must reject {bad_v:?}");
+    }
 }

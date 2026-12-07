@@ -127,7 +127,10 @@ function useAllSaves(instances: Instance[]): Record<string, WorldList> {
   useEffect(() => {
     let live = true;
     const list = ids.split(",").filter(Boolean);
-    if (list.length === 0) return;
+    if (list.length === 0) {
+      setSaves({});
+      return;
+    }
     void import("../lib/worlds").then(({ loadWorlds }) =>
       Promise.all(list.map((id) => loadWorlds(id).then((w) => [id, w] as const).catch(() => null))).then((entries) => {
         if (!live) return;

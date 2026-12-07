@@ -361,9 +361,10 @@ fn safe_script_token(token: &str) -> bool {
 
 fn escape_bat_quoted(value: &str) -> String {
     // Reject CR/LF/NUL/quotes and cmd metacharacters that can break `set "JAVA=..."`.
+    // `&` is safe inside double-quoted `set` without delayed expansion (and occurs in real user paths).
     let clean: String = value
         .chars()
-        .filter(|&c| !matches!(c, '\r' | '\n' | '\0' | '"' | '&' | '|' | '<' | '>' | '^' | '!'))
+        .filter(|&c| !matches!(c, '\r' | '\n' | '\0' | '"' | '|' | '<' | '>' | '^' | '!'))
         .collect();
     clean.replace('%', "%%")
 }

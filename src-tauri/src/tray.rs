@@ -160,8 +160,8 @@ pub(crate) fn watch_background_work(app: &AppHandle) {
                 crate::keep_running(&app);
                 crate::request_quit(&app);
             }
+            refresh(&app);
             if !idle || scheduled {
-                refresh(&app);
                 tokio::time::sleep(Duration::from_secs(1)).await;
             } else {
                 // Sleep until woken by an activity/quit event (with a quiet

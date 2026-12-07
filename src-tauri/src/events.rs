@@ -200,6 +200,7 @@ fn handle(app: &AppHandle, aside: &mut Aside, event: UiEvent) {
         }
     }
     emit(app, &event);
+    crate::tray::wake_watcher();
 }
 
 /// Hides or shows the main window, reporting whether the requested visibility

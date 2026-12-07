@@ -130,11 +130,20 @@ pub fn thumbnail(paths: &AppPaths, id: &str, name: &str) -> AppResult<(Vec<u8>, 
     if let Ok(bytes) = fs::read(&cache) {
         return Ok((bytes, "image/png"));
     }
-    let bytes = render_thumbnail(&source)?;
-    // A cache write that fails only means the next view renders again.
-    if fs::create_dir_all(cache.parent().unwrap_or(Path::new("."))).is_ok() {
-        let _ = fs::write(&cache, &bytes);
-    }
+    let bytes = match render_thumbnail(&source) {
+        Ok(bytes) => {
+            // A cache write that fails only means the next view renders again.
+            if fs::create_dir_all(cache.parent().unwrap_or(Path::new("."))).is_ok() {
+                let _ = fs::write(&cache, &bytes);
+            }
+            bytes
+        }
+        Err(error) if meta.len() <= MAX_FULL_IMAGE_BYTES => {
+            tracing::debug!(%error, name, "falling back to original bounded screenshot");
+            fs::read(&source)?
+        }
+        Err(error) => return Err(error),
+    };
     Ok((bytes, "image/png"))
 }
 

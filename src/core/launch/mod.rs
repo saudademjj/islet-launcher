@@ -623,9 +623,10 @@ fn extract_native_jar(jar: &Path, natives_dir: &Path, exclude: &[String]) -> App
             let name = relative.to_string_lossy().replace('\\', "/");
             if name.starts_with("META-INF/")
                 || name == "META-INF"
-                || exclude
-                    .iter()
-                    .any(|excluded| name.starts_with(excluded.as_str()))
+                || exclude.iter().any(|excluded| {
+                    let trimmed = excluded.trim_end_matches('/');
+                    name == trimmed || name.starts_with(excluded.as_str())
+                })
             {
                 return Ok(None);
             }

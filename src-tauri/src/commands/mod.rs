@@ -186,7 +186,11 @@ pub async fn update_settings(
     let services = state.services();
     let old_discord_id = services.settings.get().discord_application_id;
     let new_discord_id = settings.discord_application_id.clone();
-    services.update_settings(settings).map_err(fail)?;
+    let result = services.update_settings(settings).map_err(fail);
+    if result.is_ok() {
+        crate::tray::wake_watcher();
+    }
+    result?;
     if old_discord_id != new_discord_id {
         let playing = services.running_instance_ids().first().and_then(|id| services.instances.get(id).ok());
         crate::presence::set(&new_discord_id, playing.as_ref().map(|i| (i.name.as_str(), i.version_id.as_str())));
@@ -368,11 +372,11 @@ pub async fn open_location(
 /// Only HTTPS web links (Microsoft login, Azure portal, mod pages) leave the app.
 #[tauri::command]
 pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
-    let safe_https = url.starts_with("https://") && islet::core::util::is_safe_web_url(&url);
-    if !safe_https {
+    let trimmed = url.trim();
+    if !islet::core::util::is_safe_https_url(trimmed) {
         return Err(fail(AppError::new("open", islet::core::i18n::pick("不支持打开这个链接。", "This link can't be opened."))));
     }
     app.opener()
-        .open_url(url, None::<&str>)
+        .open_url(trimmed, None::<&str>)
         .map_err(|error| fail(AppError::detail("open", islet::core::i18n::pick("无法打开链接。", "Couldn't open the link."), error.to_string())))
 }

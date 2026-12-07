@@ -12,10 +12,10 @@ use std::{
 };
 
 use crate::core::{
-    content::{archive_tree, tree_size, zip_error},
+    content::{archive_tree, invalidate_world_cache, tree_size, zip_error},
     error::{AppError, AppResult},
     instances::Instance,
-    java::runtime::safe_archive_path,
+    java::runtime::safe_local_archive_path,
     paths::AppPaths,
     servers::nbt::{self, Tag},
     util::now_millis,
@@ -94,6 +94,9 @@ pub fn recycle_item(paths: &AppPaths, id: &str, kind: ItemKind, name: &str, save
         let pack_path = format!("{}/{}", kind.folder(), name.trim_end_matches(".disabled"));
         crate::core::modpacks::record_replaced(paths, id, &[pack_path], &[])?;
     }
+    if matches!(kind, ItemKind::Save | ItemKind::Datapack) {
+        invalidate_world_cache(paths, id);
+    }
     Ok(target)
 }
 
@@ -110,7 +113,9 @@ pub fn add_packs(paths: &AppPaths, id: &str, kind: ItemKind, sources: &[PathBuf]
 /// Copies datapacks (zip files or folders) into one save.
 pub fn add_datapacks(paths: &AppPaths, id: &str, save: &str, sources: &[PathBuf]) -> AppResult<usize> {
     let world = item_path(paths, id, ItemKind::Save, save, None)?;
-    copy_into(&world.join("datapacks"), sources, &["zip"])
+    let copied = copy_into(&world.join("datapacks"), sources, &["zip"])?;
+    invalidate_world_cache(paths, id);
+    Ok(copied)
 }
 
 /// Copies files with one of `extensions`, or folders, into `dir` without
@@ -265,10 +270,13 @@ pub fn rename_save(paths: &AppPaths, id: &str, folder: &str, name: &str) -> AppR
     // The folder follows when the new name is a usable, unused folder name.
     let wanted = folder_name(name);
     let saves = world.parent().map(Path::to_path_buf).unwrap_or_default();
-    if wanted != folder && !wanted.is_empty() && !saves.join(&wanted).exists() && fs::rename(&world, saves.join(&wanted)).is_ok() {
-        return Ok(wanted);
-    }
-    Ok(folder.to_string())
+    let final_folder = if wanted != folder && !wanted.is_empty() && !saves.join(&wanted).exists() && fs::rename(&world, saves.join(&wanted)).is_ok() {
+        wanted
+    } else {
+        folder.to_string()
+    };
+    invalidate_world_cache(paths, id);
+    Ok(final_folder)
 }
 
 /// A folder name the way the game makes one: characters that are not
@@ -454,6 +462,7 @@ pub fn import_save(paths: &AppPaths, id: &str, source: &Path) -> AppResult<Strin
             .unwrap_or_default();
         let folder = free_folder(&saves, &name);
         fs::rename(&root, saves.join(&folder))?;
+        invalidate_world_cache(paths, id);
         Ok(folder)
     })();
     let _ = fs::remove_dir_all(&stage);
@@ -467,7 +476,12 @@ fn extract_world(source: &Path, stage: &Path) -> AppResult<PathBuf> {
     let mut root: Option<PathBuf> = None;
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(zip_error)?;
-        let path = safe_archive_path(&entry.name().map_err(zip_error)?)?;
+        let raw = entry.name().map_err(zip_error)?;
+        let stripped = raw.trim_start_matches("./").trim_start_matches(".\\");
+        if entry.is_dir() && (stripped.is_empty() || stripped == ".") {
+            continue;
+        }
+        let path = safe_local_archive_path(&raw)?;
         if path.file_name().is_some_and(|n| n == "level.dat") {
             let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
             if root.as_ref().is_none_or(|r| parent.components().count() < r.components().count()) {
@@ -485,7 +499,7 @@ fn extract_world(source: &Path, stage: &Path) -> AppResult<PathBuf> {
         "存档超出 32 GB 或包含符号链接。",
         "The save exceeds 32 GB or contains symbolic links.",
         |name| {
-            let path = safe_archive_path(name)?;
+            let path = safe_local_archive_path(name)?;
             Ok(path.strip_prefix(&root).ok().map(Path::to_path_buf))
         },
     )?;
@@ -510,6 +524,7 @@ pub fn restore_save(paths: &AppPaths, id: &str, folder: &str, backup: &Path) -> 
             recycle_item(paths, id, ItemKind::Save, folder, None)?;
         }
         fs::rename(root, saves.join(folder))?;
+        invalidate_world_cache(paths, id);
         Ok(())
     })();
     let _ = fs::remove_dir_all(&stage);

@@ -57,7 +57,12 @@ pub(crate) fn is_private_or_loopback_host(url: &reqwest::Url) -> bool {
                 || (ip.segments()[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
                 || (ip.segments()[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
                 || ip.to_ipv4_mapped().is_some_and(|v4| {
-                    v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+                    v4.is_loopback()
+                        || v4.is_private()
+                        || v4.is_link_local()
+                        || v4.is_unspecified()
+                        || v4.is_broadcast()
+                        || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
                 })
         }
         None => true,
@@ -88,7 +93,11 @@ fn redirect_policy() -> reqwest::redirect::Policy {
             let next_host = next.host_str().unwrap_or("").to_ascii_lowercase();
             let is_cf_api = prev_host == "api.curseforge.com"
                 || cf_proxy_host.as_deref().is_some_and(|h| h == prev_host);
-            if is_cf_api && (next_host != prev_host || next.scheme() != prev_url.scheme()) {
+            if is_cf_api
+                && (next_host != prev_host
+                    || next.scheme() != prev_url.scheme()
+                    || next.port_or_known_default() != prev_url.port_or_known_default())
+            {
                 return attempt.error("blocked cross-origin redirect on authenticated API");
             }
         }

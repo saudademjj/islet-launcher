@@ -58,7 +58,7 @@ saved() { n=$(grep -cE 'Saved the (game|world)' "$LOG" 2>/dev/null); echo "${n:-
 
 backup() {
 	world=$(level)
-	case "$world" in ''|-*|*/*|*..*) echo "invalid level-name" >&2; return 1 ;; esac
+	case "$world" in ''|-*|.|..|*/*) echo "invalid level-name" >&2; return 1 ;; esac
 	[ -d "$world" ] || { echo "no world yet" >&2; return 1; }
 	name="backups/world-$(date +%Y%m%d-%H%M%S).tar.gz"
 	if running; then
@@ -68,7 +68,7 @@ backup() {
 		i=0
 		while [ $i -lt 120 ] && [ "$(saved)" -le "$before" ]; do sleep 1; i=$((i + 1)); done
 	fi
-	tar -czf "$name.part" -- "./$world"
+	tar -czf "$name.part" -- "$world"
 	ok=$?
 	running && send save-on
 	if [ $ok -ne 0 ]; then rm -f "$name.part"; return 1; fi
@@ -180,13 +180,14 @@ schedule() {
 		} | crontab - && echo cron > .islet/schedule
 	elif [ "$(id -u)" = 0 ] && command -v systemctl >/dev/null 2>&1; then
 		systemd=/etc/systemd/system
+		sdhere=$(printf '%s' "$HERE" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g')
 		rm -f "$systemd/$unit.service" "$systemd/$unit-backup.service" "$systemd/$unit-backup.timer"
 		if [ "$1" = 1 ]; then
-			printf '[Unit]\nDescription=Minecraft server in %s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/sh "%s/islet.sh" start\nExecStop=/bin/sh "%s/islet.sh" stop\n\n[Install]\nWantedBy=multi-user.target\n' "$HERE" "$HERE" "$HERE" > "$systemd/$unit.service"
+			printf '[Unit]\nDescription=Minecraft server in %s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/sh "%s/islet.sh" start\nExecStop=/bin/sh "%s/islet.sh" stop\n\n[Install]\nWantedBy=multi-user.target\n' "$sdhere" "$sdhere" "$sdhere" > "$systemd/$unit.service"
 		fi
 		if [ "$2" = 1 ]; then
-			printf '[Unit]\nDescription=Back up the Minecraft world in %s\n\n[Service]\nType=oneshot\nExecStart=/bin/sh "%s/islet.sh" backup\n' "$HERE" "$HERE" > "$systemd/$unit-backup.service"
-			printf '[Unit]\nDescription=Nightly backup of the Minecraft world in %s\n\n[Timer]\nOnCalendar=*-*-* 05:17\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' "$HERE" > "$systemd/$unit-backup.timer"
+			printf '[Unit]\nDescription=Back up the Minecraft world in %s\n\n[Service]\nType=oneshot\nExecStart=/bin/sh "%s/islet.sh" backup\n' "$sdhere" "$sdhere" > "$systemd/$unit-backup.service"
+			printf '[Unit]\nDescription=Nightly backup of the Minecraft world in %s\n\n[Timer]\nOnCalendar=*-*-* 05:17\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n' "$sdhere" > "$systemd/$unit-backup.timer"
 		fi
 		systemctl daemon-reload
 		[ "$1" = 1 ] && systemctl enable "$unit.service" >/dev/null 2>&1

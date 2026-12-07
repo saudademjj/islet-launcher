@@ -246,7 +246,14 @@ where
     for i in 0..zip.len() {
         let entry = zip.by_index(i).map_err(map_zip)?;
         let entry_name = entry.name().map_err(map_zip)?;
-        let Some(relative) = select(&entry_name)? else {
+        let mut normalized: &str = entry_name.as_ref();
+        while let Some(rest) = normalized.strip_prefix("./").or_else(|| normalized.strip_prefix(".\\")) {
+            normalized = rest;
+        }
+        if entry.is_dir() && (normalized.is_empty() || normalized == ".") {
+            continue;
+        }
+        let Some(relative) = select(normalized)? else {
             continue;
         };
         if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
@@ -407,6 +414,18 @@ pub fn file_stem_safe(name: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// Whether `url` is a clean `https://` URL with a non-empty host, no control
+/// characters, and no embedded credentials.
+pub fn is_safe_https_url(url: &str) -> bool {
+    !url.chars().any(char::is_control)
+        && url::Url::parse(url).is_ok_and(|parsed| {
+            parsed.scheme() == "https"
+                && parsed.username().is_empty()
+                && parsed.password().is_none()
+                && parsed.host_str().is_some_and(|h| !h.is_empty())
+        })
 }
 
 /// Whether `url` is safe to pass to the OS web browser: HTTPS with a host, or

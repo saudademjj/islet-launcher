@@ -136,7 +136,7 @@ fn prism(dir: &Path) -> Option<ImportCandidate> {
             _ => {}
         }
     }
-    let version_id = version_id.filter(|v| crate::core::fabric::valid_version(v))?;
+    let version_id = version_id.filter(|v| crate::core::instances::valid_mc_version(v))?;
     let game = [dir.join(".minecraft"), dir.join("minecraft")].into_iter().find(|p| p.is_dir()).unwrap_or_else(|| dir.join(".minecraft"));
     Some(candidate(dir, name, version_id, "release".into(), loader, &game, "prism"))
 }
@@ -148,7 +148,7 @@ fn version_folder(dir: &Path) -> Option<ImportCandidate> {
     let json: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(format!("{id}.json"))).ok()?).ok()?;
     let version_type = json.get("type").and_then(|v| v.as_str()).unwrap_or("release").to_string();
     let loader = detect_loader(&json);
-    let version_id = minecraft_version(&json, &id).filter(|v| crate::core::fabric::valid_version(v))?;
+    let version_id = minecraft_version(&json, &id).filter(|v| crate::core::instances::valid_mc_version(v))?;
     let isolated = ["saves", "mods", "options.txt", "config", "resourcepacks"].iter().any(|name| dir.join(name).exists());
     let root = dir.parent().and_then(Path::parent).map(Path::to_path_buf);
     let (game, kind) = match (isolated, root) {

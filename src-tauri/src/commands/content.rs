@@ -51,7 +51,9 @@ pub async fn install_mod(
     id: String,
     version: String,
 ) -> CmdResult<String> {
-    state.services().install_mod(&id, vec![version]).map_err(fail)
+    let task = state.services().install_mod(&id, vec![version]).map_err(fail)?;
+    crate::tray::wake_watcher();
+    Ok(task)
 }
 
 /// Updates several mods in one task ("update all").
@@ -61,7 +63,9 @@ pub async fn update_mods(
     id: String,
     versions: Vec<String>,
 ) -> CmdResult<String> {
-    state.services().install_mod(&id, versions).map_err(fail)
+    let task = state.services().install_mod(&id, versions).map_err(fail)?;
+    crate::tray::wake_watcher();
+    Ok(task)
 }
 
 #[tauri::command]
@@ -72,7 +76,9 @@ pub async fn install_pack(
     kind: ContentKind,
     save: Option<String>,
 ) -> CmdResult<String> {
-    state.services().install_pack(&id, version, kind, save).map_err(fail)
+    let task = state.services().install_pack(&id, version, kind, save).map_err(fail)?;
+    crate::tray::wake_watcher();
+    Ok(task)
 }
 
 #[tauri::command]
@@ -172,7 +178,9 @@ pub async fn file_operation(
     state
         .services()
         .file_operation(&id, operation)
-        .map_err(fail)
+        .map_err(fail)?;
+    crate::tray::wake_watcher();
+    Ok(())
 }
 
 #[tauri::command]

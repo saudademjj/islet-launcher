@@ -27,6 +27,7 @@ struct DiskJavaEntry {
 type InspectCacheMap = HashMap<PathBuf, ((u64, i64), JavaInstallation)>;
 static INSPECT_CACHE: LazyLock<Mutex<InspectCacheMap>> = LazyLock::new(Default::default);
 static CACHE_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(Default::default);
+static PERSIST_LOCK: LazyLock<Mutex<()>> = LazyLock::new(Default::default);
 
 /// Loads previously inspected JDK metadata from disk so cold restarts avoid
 /// spawning every installed `java -version` process again.
@@ -43,6 +44,7 @@ pub fn init_disk_cache(path: PathBuf) {
 }
 
 fn persist_disk_cache() {
+    let _guard = PERSIST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(path) = CACHE_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return;
     };
@@ -96,10 +98,13 @@ pub fn find_all_in(roots: &[PathBuf], explicit: &[PathBuf]) -> Vec<JavaInstallat
             unique.push(path);
         }
     }
-    let mut result: Vec<JavaInstallation> = crate::core::util::par_map(&unique, 6, |_, path| inspect(path))
-        .into_iter()
-        .flatten()
-        .collect();
+    let inspected: Vec<(Option<JavaInstallation>, bool)> =
+        crate::core::util::par_map(&unique, 6, |_, path| inspect_inner(path, false));
+    let dirty = inspected.iter().any(|(_, updated)| *updated);
+    if dirty {
+        persist_disk_cache();
+    }
+    let mut result: Vec<JavaInstallation> = inspected.into_iter().filter_map(|(java, _)| java).collect();
     result.sort_by(|a, b| a.major.cmp(&b.major).then_with(|| a.path.cmp(&b.path)));
     result
 }
@@ -132,24 +137,32 @@ pub fn resolve_binary(path: &Path) -> PathBuf {
 }
 
 pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
+    inspect_inner(java_binary, true).0
+}
+
+fn inspect_inner(java_binary: &Path, persist: bool) -> (Option<JavaInstallation>, bool) {
     let resolved = resolve_binary(java_binary);
     let java_binary = resolved.as_path();
-    let stamp = file_stamp(java_binary)?;
+    let Some(stamp) = file_stamp(java_binary) else {
+        return (None, false);
+    };
     if let Some((cached_stamp, cached)) = INSPECT_CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&resolved)
         && *cached_stamp == stamp
     {
-        return Some(cached.clone());
+        return (Some(cached.clone()), false);
     }
-    let mut child = quiet_command(java_binary)
+    let Ok(mut child) = quiet_command(java_binary)
         .args(["-XshowSettings:properties", "-version"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .ok()?;
+    else {
+        return (None, false);
+    };
     // Windows pipes buffer only a few KiB and -XshowSettings prints the whole
     // PATH, so read both streams while waiting rather than after exit.
     let stdout = child.stdout.take().map(drain);
@@ -157,19 +170,21 @@ pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
     let deadline = Instant::now() + Duration::from_secs(4);
     let mut delay_ms = 2u64;
     let status = loop {
-        if let Some(status) = child.try_wait().ok()? {
-            break status;
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(_) => return (None, false),
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
-            return None;
+            return (None, false);
         }
         std::thread::sleep(Duration::from_millis(delay_ms));
         delay_ms = (delay_ms * 2).min(20);
     };
     if !status.success() {
-        return None;
+        return (None, false);
     }
     let collect = |reader: Option<std::thread::JoinHandle<Vec<u8>>>| {
         reader
@@ -181,13 +196,17 @@ pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
         String::from_utf8_lossy(&collect(stdout)),
         String::from_utf8_lossy(&collect(stderr))
     );
-    let found = parse_properties(java_binary, &text)?;
+    let Some(found) = parse_properties(java_binary, &text) else {
+        return (None, false);
+    };
     INSPECT_CACHE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(resolved, (stamp, found.clone()));
-    persist_disk_cache();
-    Some(found)
+    if persist {
+        persist_disk_cache();
+    }
+    (Some(found), true)
 }
 
 fn drain(mut stream: impl std::io::Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {

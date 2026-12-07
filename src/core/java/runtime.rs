@@ -356,6 +356,78 @@ fn validate_arch(java: &JavaInstallation, arch: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Validate an archive path for restoring the launcher's own backups or saves
+/// on the current host: strips leading `./`, always blocks path traversal
+/// (`..`), roots/drives/UNC, NUL, and control chars; on Windows also enforces
+/// Windows filename restrictions.
+pub fn safe_local_archive_path(name: &str) -> AppResult<PathBuf> {
+    let bad = || AppError::new("archive_path", crate::core::i18n::pick("压缩包包含不安全的路径。", "The archive has an unsafe path."));
+    let normalized = name.replace('\\', "/");
+    let mut stripped = normalized.as_str();
+    while let Some(rest) = stripped.strip_prefix("./") {
+        stripped = rest;
+    }
+    if stripped.starts_with('/') || stripped.contains('\0') {
+        return Err(bad());
+    }
+    let trimmed = stripped.strip_suffix('/').unwrap_or(stripped);
+    if trimmed.is_empty() {
+        return Err(AppError::new("archive_path", crate::core::i18n::pick("压缩包路径为空。", "An archive path is empty.")));
+    }
+    // Reject Windows drive prefixes (e.g. `C:/...`) on every platform.
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err(bad());
+    }
+    for part in trimmed.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.bytes().any(|b| b < 0x20) {
+            return Err(bad());
+        }
+        #[cfg(windows)]
+        if part.ends_with(['.', ' '])
+            || part.contains(['<', '>', ':', '"', '|', '?', '*'])
+            || crate::core::util::is_windows_reserved_name(part)
+        {
+            return Err(bad());
+        }
+    }
+    Ok(PathBuf::from(trimmed))
+}
+
+/// Resolves a relative symlink target lexically from `entry_parent` inside an
+/// archive root, returning `None` if it is absolute, has a drive/UNC prefix,
+/// contains NUL/control chars, or escapes above the archive root.
+fn safe_relative_link_target(entry_parent: &Path, raw_target: &str) -> Option<PathBuf> {
+    let normalized = raw_target.replace('\\', "/");
+    if normalized.is_empty()
+        || normalized.starts_with('/')
+        || normalized.contains('\0')
+        || normalized.bytes().any(|b| b < 0x20)
+    {
+        return None;
+    }
+    let bytes = normalized.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return None;
+    }
+    let mut depth: usize = entry_parent
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .count();
+    for part in normalized.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                depth = depth.checked_sub(1)?;
+            }
+            _ => {
+                depth += 1;
+            }
+        }
+    }
+    Some(PathBuf::from(normalized))
+}
+
 /// Validate using portable rules, including Windows drive prefixes, `.`/`..`
 /// segments, empty `//` segments, trailing dots/spaces, control/illegal chars,
 /// and Windows reserved device names (`CON`, `NUL`, `COM1`, etc.).
@@ -415,15 +487,63 @@ fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> A
             check_cancel(cancel)?;
             let entry = entry?;
             let raw_path = entry.path()?.to_string_lossy().into_owned();
-            let stripped = raw_path.strip_prefix("./").unwrap_or(&raw_path);
+            let mut stripped = raw_path.as_str();
+            while let Some(rest) = stripped.strip_prefix("./") {
+                stripped = rest;
+            }
             if entry.header().entry_type().is_dir() && (stripped.is_empty() || stripped == ".") {
                 continue;
             }
-            if entry.header().entry_type().is_symlink() || entry.header().entry_type().is_hard_link() {
-                return Err(AppError::new("archive_path", crate::core::i18n::pick("运行时压缩包中不允许链接文件。", "Links aren't allowed inside the runtime archive.")));
-            }
             let relative = safe_archive_path(stripped)?;
-            let target = dest.join(relative);
+            let target = dest.join(&relative);
+            if entry.header().entry_type().is_symlink() {
+                let link_raw = entry
+                    .link_name()?
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let parent = relative.parent().unwrap_or(Path::new(""));
+                let link_target = safe_relative_link_target(parent, &link_raw).ok_or_else(|| {
+                    AppError::new(
+                        "archive_path",
+                        crate::core::i18n::pick("运行时压缩包包含越界符号链接。", "The runtime archive contains an escaping symbolic link."),
+                    )
+                })?;
+                if let Some(p) = target.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                let _ = std::fs::remove_file(&target);
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&link_target, &target)?;
+                #[cfg(not(unix))]
+                let _ = &link_target;
+                continue;
+            }
+            if entry.header().entry_type().is_hard_link() {
+                let link_raw = entry
+                    .link_name()?
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let mut link_stripped = link_raw.as_str();
+                while let Some(rest) = link_stripped.strip_prefix("./") {
+                    link_stripped = rest;
+                }
+                let link_rel = safe_archive_path(link_stripped)?;
+                let link_src = dest.join(link_rel);
+                if !std::fs::symlink_metadata(&link_src).is_ok_and(|m| m.file_type().is_file()) {
+                    return Err(AppError::new(
+                        "archive_path",
+                        crate::core::i18n::pick("运行时压缩包包含无效硬链接。", "The runtime archive contains an invalid hard link."),
+                    ));
+                }
+                if let Some(p) = target.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                let _ = std::fs::remove_file(&target);
+                if std::fs::hard_link(&link_src, &target).is_err() {
+                    std::fs::copy(&link_src, &target)?;
+                }
+                continue;
+            }
             if entry.header().entry_type().is_dir() {
                 std::fs::create_dir_all(&target)?;
                 continue;
@@ -587,5 +707,46 @@ mod tests {
             std::fs::read(dest.join("jre/bin/java.exe")).unwrap(),
             b"test executable"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tar_extract_allows_contained_relative_symlinks_and_rejects_escaping_ones() {
+        let root = tempfile::tempdir().unwrap();
+        let make_tar_gz = |path: &Path, symlink_target: &str| {
+            let file = std::fs::File::create(path).unwrap();
+            let enc = flate2::write::GzEncoder::new(file, flate2::Compression::fast());
+            let mut builder = tar::Builder::new(enc);
+            let data = b"license text";
+            let mut hdr = tar::Header::new_gnu();
+            hdr.set_size(data.len() as u64);
+            hdr.set_mode(0o644);
+            hdr.set_cksum();
+            builder.append_data(&mut hdr, "jdk/legal/java.base/LICENSE", &data[..]).unwrap();
+
+            let mut link_hdr = tar::Header::new_gnu();
+            link_hdr.set_entry_type(tar::EntryType::Symlink);
+            link_hdr.set_size(0);
+            link_hdr.set_mode(0o777);
+            builder.append_link(&mut link_hdr, "jdk/legal/java.logging/LICENSE", symlink_target).unwrap();
+            builder.into_inner().unwrap().finish().unwrap();
+        };
+
+        let good = root.path().join("good.tar.gz");
+        make_tar_gz(&good, "../java.base/LICENSE");
+        let dest_good = root.path().join("out-good");
+        extract_archive(&good, &dest_good, &CancellationToken::new()).unwrap();
+        assert_eq!(
+            std::fs::read(dest_good.join("jdk/legal/java.logging/LICENSE")).unwrap(),
+            b"license text"
+        );
+
+        let escape = root.path().join("escape.tar.gz");
+        make_tar_gz(&escape, "../../../../etc/passwd");
+        assert!(extract_archive(&escape, &root.path().join("out-escape"), &CancellationToken::new()).is_err());
+
+        let abs = root.path().join("abs.tar.gz");
+        make_tar_gz(&abs, "/etc/passwd");
+        assert!(extract_archive(&abs, &root.path().join("out-abs"), &CancellationToken::new()).is_err());
     }
 }

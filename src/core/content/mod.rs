@@ -10,7 +10,7 @@ pub use packs::{PackFile, pack_hashes, packs, set_resource_packs};
 use crate::core::{
     error::{AppError, AppResult},
     instances::Instance,
-    java::runtime::safe_archive_path,
+    java::runtime::safe_local_archive_path,
     paths::AppPaths,
     util::now_millis,
 };
@@ -121,8 +121,15 @@ pub(crate) fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, 
     let mut result: Vec<Option<(String, String, u32)>> = vec![None; files.len()];
     let mut uncached: Vec<(usize, String, PathBuf, u64, i64)> = Vec::new();
     for (idx, (name, path, (file_bytes, modified_ms))) in files.into_iter().enumerate() {
-        let base_key = name.strip_suffix(".disabled").unwrap_or(&name);
-        let hit = cached.get(&name).or_else(|| cached.get(base_key));
+        let sib_key = if let Some(base) = name.strip_suffix(".disabled") {
+            base.to_string()
+        } else {
+            format!("{name}.disabled")
+        };
+        let hit = cached
+            .get(&name)
+            .filter(|h| h.bytes == file_bytes && h.modified_ms == modified_ms)
+            .or_else(|| cached.get(&sib_key).filter(|h| h.bytes == file_bytes && h.modified_ms == modified_ms));
         match hit {
             Some(CachedHash { bytes, modified_ms: when, sha1, fingerprint: Some(fingerprint) })
                 if *bytes == file_bytes && *when == modified_ms =>
@@ -284,10 +291,20 @@ pub struct WorldInfo {
 
 pub(super) const WORLD_ICON_LIMIT: u64 = 64 * 1024;
 
-type WorldStamp = (Option<(u64, i64)>, Option<(u64, i64)>, i64);
+type WorldStamp = (Option<(u64, i64)>, Option<(u64, i64)>, i64, i64, i64);
 type WorldCached = (Option<String>, u64, Option<String>);
 static WORLD_CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, (WorldStamp, WorldCached)>>> =
     std::sync::LazyLock::new(Default::default);
+
+/// Invalidates cached save metadata for an instance after save edits, renames,
+/// restores, imports, or datapack changes.
+pub(crate) fn invalidate_world_cache(paths: &AppPaths, id: &str) {
+    let saves = paths.instance_game_dir(id).join("saves");
+    WORLD_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .retain(|dir, _| !dir.starts_with(&saves));
+}
 
 pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
     AppPaths::validate_instance_id(id)?;
@@ -320,7 +337,9 @@ pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
         let icon_meta = fs::symlink_metadata(&icon_path).ok().filter(|m| m.file_type().is_file());
         let icon_stamp = icon_meta.as_ref().map(|m| (m.len(), crate::core::util::modified_ms(m)));
         let dir_ms = fs::symlink_metadata(dir).ok().map_or(0, |m| crate::core::util::modified_ms(&m));
-        let key_stamp: WorldStamp = (level_stamp, icon_stamp, dir_ms);
+        let region_ms = fs::symlink_metadata(dir.join("region")).ok().map_or(0, |m| crate::core::util::modified_ms(&m));
+        let datapacks_ms = fs::symlink_metadata(dir.join("datapacks")).ok().map_or(0, |m| crate::core::util::modified_ms(&m));
+        let key_stamp: WorldStamp = (level_stamp, icon_stamp, dir_ms, region_ms, datapacks_ms);
 
         if let Some((seen, (name, bytes, icon))) = WORLD_CACHE
             .lock()
@@ -603,7 +622,7 @@ pub fn restore_backup(paths: &AppPaths, instance: &Instance, source: &Path) -> A
         "备份超出 32 GB 或包含符号链接。",
         "The backup exceeds 32 GB or contains symbolic links.",
         |name| {
-            let path = safe_archive_path(name)?;
+            let path = safe_local_archive_path(name)?;
             Ok(path.strip_prefix("minecraft").ok().map(Path::to_path_buf))
         },
     );

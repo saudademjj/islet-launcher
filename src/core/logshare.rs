@@ -294,6 +294,13 @@ pub fn read_tail_file(path: &std::path::Path) -> AppResult<String> {
     }
     let mut bytes = Vec::with_capacity(len.min(cap) as usize);
     file.take(cap).read_to_end(&mut bytes)?;
+    // When seeking into the middle of a large file, drop the leading partial
+    // line / split UTF-8 sequence so the tail begins cleanly on a line boundary.
+    if len > cap
+        && let Some(nl) = bytes.iter().position(|&b| b == b'\n')
+    {
+        bytes.drain(..=nl);
+    }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

@@ -129,6 +129,7 @@ pub fn start_tunnel(
             log,
         },
     );
+    crate::tray::wake_watcher();
     Ok(Status {
         running: true,
         address,
@@ -186,6 +187,7 @@ pub fn stop_tunnel(state: State<'_, Tunnels>, id: String) -> Result<(), ErrorPay
         .lock()
         .map_err(|_| fail(&islet::tr!("隧道状态被锁定", "Tunnel state locked")))?
         .remove(&id);
+    crate::tray::wake_watcher();
     Ok(())
 }
 #[cfg(test)]

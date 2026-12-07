@@ -9,6 +9,10 @@ const SAFE_DATA_IMAGE = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
 function safeIconSrc(src?: string | null): string | null {
   if (!src) return null;
   if (SAFE_DATA_IMAGE.test(src)) return src;
+  // Allow bundled SVG data URIs only in non-Tauri browser preview/mock mode.
+  if (typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window) && src.startsWith("data:image/svg+xml")) {
+    return src;
+  }
   return safeHttpsUrl(src);
 }
 

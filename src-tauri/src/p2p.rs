@@ -440,6 +440,7 @@ pub async fn p2p_host(app: tauri::AppHandle, state: State<'_, P2p>, port: u16, n
         return Err(fail(pick("请填写游戏显示的局域网端口。", "Enter the LAN port the game shows.")));
     }
     let (_busy, cancel) = begin(state)?;
+    crate::tray::wake_watcher();
     if !lan::listening(port).await {
         return Err(fail(&islet::tr!(
             "本机端口 {port} 上没有游戏：先在游戏里“对局域网开放”，再填它显示的端口。",
@@ -464,6 +465,7 @@ pub async fn p2p_host(app: tauri::AppHandle, state: State<'_, P2p>, port: u16, n
         return Err(cancelled_error());
     }
     *slot = Some(session);
+    crate::tray::wake_watcher();
     Ok(())
 }
 
@@ -474,6 +476,7 @@ pub async fn p2p_join(app: tauri::AppHandle, state: State<'_, P2p>, code: String
     let scaffolding_room = scaffolding::Room::parse(&code).transpose().map_err(payload)?;
     let islet_room = if scaffolding_room.is_none() { Some(Room::parse(&code).map_err(payload)?) } else { None };
     let (_busy, cancel) = begin(state)?;
+    crate::tray::wake_watcher();
     let nodes = tokio::select! {
         () = cancel.cancelled() => return Err(cancelled_error()),
         nodes = room_nodes(&app, &nodes) => nodes,
@@ -496,6 +499,7 @@ pub async fn p2p_join(app: tauri::AppHandle, state: State<'_, P2p>, code: String
         return Err(cancelled_error());
     }
     *slot = Some(session);
+    crate::tray::wake_watcher();
     Ok(())
 }
 
@@ -633,5 +637,6 @@ pub async fn p2p_status(app: tauri::AppHandle, state: State<'_, P2p>) -> Result<
 #[tauri::command]
 pub fn p2p_stop(state: State<'_, P2p>) -> Result<(), ErrorPayload> {
     state.stop_all();
+    crate::tray::wake_watcher();
     Ok(())
 }

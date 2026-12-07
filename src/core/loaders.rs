@@ -238,26 +238,53 @@ pub async fn fetch_installer_with_source(
     source: crate::core::settings::DownloadSource,
 ) -> AppResult<std::path::PathBuf> {
     let url = installer_url(loader, mc, version)?;
-    let official_hash = async {
-        client
+    let mut official_hash: Option<String> = None;
+    let mut last_err: Option<String> = None;
+    for attempt in 0..2 {
+        match client
             .get(format!("{url}.sha1"))
-            .timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(15))
             .send()
-            .await?
-            .error_for_status()?
-            .text()
             .await
+        {
+            Ok(resp) => match resp.error_for_status() {
+                Ok(ok) => match ok.text().await {
+                    Ok(text) => {
+                        official_hash = Some(text.split_whitespace().next().unwrap_or("").to_string());
+                        break;
+                    }
+                    Err(e) => last_err = Some(e.to_string()),
+                },
+                Err(e) => last_err = Some(e.to_string()),
+            },
+            Err(e) => last_err = Some(e.to_string()),
+        }
+        if attempt == 0 && !cancel.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
     }
-    .await;
     let mirror = mirror_url(&url);
     // Always verify loader installers against the authoritative official SHA-1;
     // never trust a self-attested checksum returned by the same download mirror.
-    let hash = official_hash
-        .map(|text| text.split_whitespace().next().unwrap_or("").to_string())
-        .unwrap_or_default();
-    if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(AppError::new("loader", crate::core::i18n::pick("安装器缺少可信的 SHA-1 校验值。", "The installer has no trusted SHA-1 hash.")));
-    }
+    let hash = match official_hash {
+        Some(h) if h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit()) => h,
+        Some(_) => {
+            return Err(AppError::new(
+                "loader",
+                crate::core::i18n::pick("官方加载器 SHA-1 校验值格式无效。", "The official loader SHA-1 hash is malformed."),
+            ));
+        }
+        None => {
+            return Err(AppError::detail(
+                "loader",
+                crate::core::i18n::pick(
+                    "无法从官方源获取加载器 SHA-1 校验值，请检查网络连接或代理设置后重试。",
+                    "Couldn't fetch the official loader SHA-1 hash. Check your network or proxy settings and try again.",
+                ),
+                last_err.unwrap_or_default(),
+            ));
+        }
+    };
     let installer = paths
         .cache
         .join("installers")

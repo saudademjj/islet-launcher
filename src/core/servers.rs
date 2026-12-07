@@ -232,12 +232,6 @@ pub mod nbt {
     }
 
     fn put_payload(out: &mut Vec<u8>, tag: &Tag, depth: usize) {
-        if depth > MAX_DEPTH {
-            if matches!(tag, Tag::Compound(_)) {
-                out.push(0);
-            }
-            return;
-        }
         match tag {
             Tag::Byte(v) => out.push(*v as u8),
             Tag::Short(v) => out.extend(v.to_be_bytes()),
@@ -251,6 +245,13 @@ pub mod nbt {
             }
             Tag::String(v) => put_string(out, v),
             Tag::List(kind, items) => {
+                // At MAX_DEPTH, emit a structurally valid empty list instead of
+                // truncating mid-stream or recursing into stack overflow.
+                if depth >= MAX_DEPTH {
+                    out.push(0);
+                    out.extend(0i32.to_be_bytes());
+                    return;
+                }
                 out.push(items.first().map_or(*kind, Tag::id));
                 out.extend((items.len() as i32).to_be_bytes());
                 for item in items {
@@ -258,10 +259,12 @@ pub mod nbt {
                 }
             }
             Tag::Compound(entries) => {
-                for (key, value) in entries {
-                    out.push(value.id());
-                    put_string(out, key);
-                    put_payload(out, value, depth + 1);
+                if depth < MAX_DEPTH {
+                    for (key, value) in entries {
+                        out.push(value.id());
+                        put_string(out, key);
+                        put_payload(out, value, depth + 1);
+                    }
                 }
                 out.push(0);
             }

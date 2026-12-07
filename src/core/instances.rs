@@ -213,6 +213,21 @@ pub struct InstanceStore {
     instances: RwLock<Vec<Instance>>,
 }
 
+/// Validates a Minecraft version ID (allowing official Mojang IDs containing
+/// spaces such as `1.14 Pre-Release 1` and `3D Shareware v1.34` while rejecting
+/// path separators, traversal, control characters, and Windows device names).
+pub fn valid_mc_version(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && !value.starts_with([' ', '.'])
+        && !value.ends_with([' ', '.'])
+        && !value.contains("..")
+        && !crate::core::util::is_windows_reserved_name(value)
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+' | b' '))
+}
+
 impl InstanceStore {
     pub fn load(paths: AppPaths) -> AppResult<Self> {
         let mut instances = Vec::new();
@@ -274,7 +289,7 @@ impl InstanceStore {
         if count == 0 || count > 40 {
             return Err(AppError::new("instance_name", crate::core::i18n::pick("世界名称需要 1–40 个字符。", "World names need 1–40 characters.")));
         }
-        if !crate::core::fabric::valid_version(version_id) {
+        if !valid_mc_version(version_id) {
             return Err(AppError::new("version", crate::core::i18n::pick("请选择有效的 Minecraft 版本。", "Choose a valid Minecraft version.")));
         }
 
