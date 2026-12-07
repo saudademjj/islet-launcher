@@ -32,10 +32,11 @@ jobs:
           npm ci
           npm test
           npm run build
-      - name: Pixel font subset and version consistency check
+      - name: Pixel font subset, version, and manifest crypto checks
         if: runner.os == 'Linux'
         run: |
           python3 scripts/bump-version.py --check
+          python3 scripts/update-manifest.py --self-test
           python3 -m venv /tmp/font-venv
           /tmp/font-venv/bin/pip install --quiet fonttools brotli
           /tmp/font-venv/bin/python3 scripts/subset-font.py --check

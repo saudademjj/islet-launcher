@@ -4,7 +4,7 @@
 
 Packages are on the [Releases](https://github.com/saudademjj/islet-launcher/releases/latest) page. They aren't code-signed yet, so your system may warn you the first time you open Islet. Here is what to do on each one.
 
-To make sure a download is intact, compare its SHA-256 with `SHA256SUMS.txt` on the release page:
+To verify a download's integrity and build origin, compare its SHA-256 with `SHA256SUMS.txt` on the release page or verify its GitHub SLSA build provenance attestation:
 
 ```powershell
 Get-FileHash .\Islet-0.5.6-x64-setup.exe -Algorithm SHA256   # Windows
@@ -12,7 +12,10 @@ Get-FileHash .\Islet-0.5.6-x64-setup.exe -Algorithm SHA256   # Windows
 
 ```bash
 shasum -a 256 Islet-0.5.6-arm64.dmg                        # macOS / Linux
+gh attestation verify Islet-0.5.6-arm64.dmg -R saudademjj/islet-launcher
 ```
+
+In-app updates enforce Ed25519 signature verification on `latest.json.sig` using the compiled-in release public key (`e+MCX42PdGRjRDPOY0H58Es1fnIaKejPj8OMEoAW1KA=`) before parsing the manifest, and reject unsigned or tampered manifests.
 
 ## Windows
 

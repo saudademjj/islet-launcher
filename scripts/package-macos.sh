@@ -33,7 +33,8 @@ else
 fi
 export MC_LAUNCHER_CLIENT_ID="${MC_LAUNCHER_CLIENT_ID:-}" \
        MC_LAUNCHER_CURSEFORGE_URL="${MC_LAUNCHER_CURSEFORGE_URL:-}" \
-       MC_LAUNCHER_UPDATE_URL="${MC_LAUNCHER_UPDATE_URL:-}"
+       MC_LAUNCHER_UPDATE_URL="${MC_LAUNCHER_UPDATE_URL:-}" \
+       MC_LAUNCHER_UPDATE_PUBKEY="${MC_LAUNCHER_UPDATE_PUBKEY:-}"
 
 # Keep this machine's paths (user name, cargo registry, checkout) out of the
 # binary's panic messages. RUSTFLAGS splits on spaces, so a path with one is
@@ -101,9 +102,11 @@ if [ "${DMG:-1}" = "1" ]; then
   # The DMG's entry in the update manifest, once its upload address is known.
   if [ -n "${RELEASE_BASE_URL:-}" ] && [ -n "${RELEASE_PAGE:-}" ]; then
     ARCH="$(uname -m)"; [ "$ARCH" = "arm64" ] && ARCH="aarch64"
+    SIGN_ARGS=()
+    [ -n "${UPDATE_SIGNING_KEY:-}" ] && SIGN_ARGS=(--sign-key-env UPDATE_SIGNING_KEY)
     python3 "$ROOT/scripts/update-manifest.py" "$ROOT/build/latest.json" --version "$VERSION" \
-      --page "$RELEASE_PAGE" --base-url "$RELEASE_BASE_URL" --notes "${RELEASE_NOTES:-}" "macos-$ARCH=$DMG_PATH"
-    echo "upload $DMG_PATH to $RELEASE_BASE_URL, then build/latest.json to $MC_LAUNCHER_UPDATE_URL"
+      --page "$RELEASE_PAGE" --base-url "$RELEASE_BASE_URL" --notes "${RELEASE_NOTES:-}" "${SIGN_ARGS[@]}" "macos-$ARCH=$DMG_PATH"
+    echo "upload $DMG_PATH to $RELEASE_BASE_URL, then build/latest.json (+ .sig) to $MC_LAUNCHER_UPDATE_URL"
   fi
 fi
 

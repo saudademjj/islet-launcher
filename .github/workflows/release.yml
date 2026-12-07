@@ -16,9 +16,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Verify versions, font subset, types, tests and frontend build
+      - name: Verify versions, crypto, font subset, types, tests and frontend build
         run: |
           python3 scripts/bump-version.py --check
+          python3 scripts/update-manifest.py --self-test
           npm ci
           npm run check:font
           npm test
@@ -49,15 +50,46 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Import Apple signing certificate (optional)
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "${APPLE_CERTIFICATE:-}" ]; then
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/islet-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$CERT_PATH"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "$CERT_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          rm -f "$CERT_PATH"
       - name: Package
         env:
           MC_LAUNCHER_CLIENT_ID: ${{ vars.MC_LAUNCHER_CLIENT_ID }}
           MC_LAUNCHER_CURSEFORGE_URL: ${{ vars.MC_LAUNCHER_CURSEFORGE_URL }}
           MC_LAUNCHER_UPDATE_URL: ${{ vars.MC_LAUNCHER_UPDATE_URL || format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) }}
+          MC_LAUNCHER_UPDATE_PUBKEY: ${{ vars.MC_LAUNCHER_UPDATE_PUBKEY }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           JOBS: 3
         run: |
           npm ci
           ./scripts/package-macos.sh
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/islet-signing.keychain-db" ]; then
+            security delete-keychain "$RUNNER_TEMP/islet-signing.keychain-db" 2>/dev/null || true
+          fi
+          rm -f "$RUNNER_TEMP/developer-id.p12"
       - uses: actions/upload-artifact@v7
         with:
           name: Islet-macOS-${{ matrix.arch }}
@@ -68,15 +100,18 @@ jobs:
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
-      - name: Draft release
+      - name: Prepare signed release artifacts
         env:
-          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          MC_LAUNCHER_UPDATE_PUBKEY: ${{ vars.MC_LAUNCHER_UPDATE_PUBKEY }}
         run: |
           version="$(awk -F'"' '/^version = / { print $2; exit }' src-tauri/Cargo.toml)"
           core_version="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
@@ -86,17 +121,35 @@ jobs:
             echo "version mismatch: tag=$TAG Cargo.toml=$core_version src-tauri=$version package.json=$pkg_version tauri.conf.json=$tauri_version" >&2
             exit 1
           fi
+          update_pubkey="${MC_LAUNCHER_UPDATE_PUBKEY:-$(awk -F'"' '/OFFICIAL_UPDATE_PUBKEY/ { print $2; exit }' src/core/update.rs)}"
+          if [ -z "$update_pubkey" ]; then
+            echo "missing update signing public key" >&2
+            exit 1
+          fi
           mkdir release
           find dist -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec mv {} release/ \;
           ls -l release
           python3 scripts/update-manifest.py release/latest.json --version "$version" \
             --page "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
             --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" \
+            --sign-key-env UPDATE_SIGNING_KEY \
+            --verify-pubkey "$update_pubkey" \
             "windows-x86_64=release/Islet-$version-x64-setup.exe" \
             "windows-aarch64=release/Islet-$version-arm64-setup.exe" \
             "linux-x86_64=release/Islet-$version-x86_64.AppImage" \
             "linux-aarch64=release/Islet-$version-aarch64.AppImage" \
             "macos-aarch64=release/Islet-$version-arm64.dmg" \
             "macos-x86_64=release/Islet-$version-x86_64.dmg"
+          python3 scripts/update-manifest.py --verify release/latest.json --pubkey "$update_pubkey"
           (cd release && sha256sum -- * > SHA256SUMS.txt)
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release/*
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(awk -F'"' '/^version = / { print $2; exit }' src-tauri/Cargo.toml)"
           gh release create "$TAG" release/* --draft --title "Islet $version" --generate-notes

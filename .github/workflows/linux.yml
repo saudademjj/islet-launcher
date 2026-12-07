@@ -37,6 +37,7 @@ jobs:
           MC_LAUNCHER_CURSEFORGE_URL: ${{ vars.MC_LAUNCHER_CURSEFORGE_URL }}
           # The manifest release.yml attaches to the latest release.
           MC_LAUNCHER_UPDATE_URL: ${{ vars.MC_LAUNCHER_UPDATE_URL || format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) }}
+          MC_LAUNCHER_UPDATE_PUBKEY: ${{ vars.MC_LAUNCHER_UPDATE_PUBKEY }}
         run: |
           # The runner's paths stay out of the binary's panic messages.
           export RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$GITHUB_WORKSPACE=/islet"

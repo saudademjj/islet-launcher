@@ -43,6 +43,7 @@ jobs:
           MC_LAUNCHER_CURSEFORGE_URL: ${{ vars.MC_LAUNCHER_CURSEFORGE_URL }}
           # The manifest release.yml attaches to the latest release.
           MC_LAUNCHER_UPDATE_URL: ${{ vars.MC_LAUNCHER_UPDATE_URL || format('https://github.com/{0}/releases/latest/download/latest.json', github.repository) }}
+          MC_LAUNCHER_UPDATE_PUBKEY: ${{ vars.MC_LAUNCHER_UPDATE_PUBKEY }}
           WINDOWS_SIGN_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: ./scripts/package-windows.ps1
       - uses: actions/upload-artifact@v7
