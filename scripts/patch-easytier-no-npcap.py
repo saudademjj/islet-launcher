@@ -207,7 +207,10 @@ def download_and_extract_crate(vendor_dir: pathlib.Path) -> pathlib.Path:
             dest = (vendor_dir / member.name).resolve()
             if not str(dest).startswith(str(vendor_dir.resolve())):
                 raise RuntimeError(f"Unsafe path in crate tarball: {member.name}")
-        tf.extractall(vendor_dir)
+        if sys.version_info >= (3, 12):
+            tf.extractall(vendor_dir, filter="data")
+        else:
+            tf.extractall(vendor_dir)
     crate_dir = vendor_dir / f"pnet_datalink-{CRATE_VERSION}"
     if not crate_dir.is_dir():
         raise RuntimeError(f"Expected crate dir missing: {crate_dir}")
@@ -219,7 +222,7 @@ def apply_patch(easytier_root: pathlib.Path) -> None:
 
     bindings_path = crate_dir / "src" / "bindings" / "winpcap.rs"
     bindings = bindings_path.read_text(encoding="utf-8")
-    patched_bindings, count = STATIC_BLOCK_RE.subn(LAZY_LOADER, bindings, count=1)
+    patched_bindings, count = STATIC_BLOCK_RE.subn(lambda _m: LAZY_LOADER, bindings, count=1)
     if count != 1:
         raise RuntimeError("Failed to locate #[link(name = \"Packet\")] block in pnet_datalink/src/bindings/winpcap.rs")
     bindings_path.write_text(patched_bindings, encoding="utf-8")
