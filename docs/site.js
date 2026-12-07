@@ -26,43 +26,43 @@
     packages: {
       "win-x64-setup": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x64-setup.exe`,
-        size: 5835726,
+        size: 5836105,
       },
       "win-x64-portable": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x64-portable.exe`,
-        size: 17997824,
+        size: 17998336,
       },
       "win-arm64-setup": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64-setup.exe`,
-        size: 5139325,
+        size: 5136780,
       },
       "win-arm64-portable": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64-portable.exe`,
-        size: 15837184,
+        size: 15837696,
       },
       "mac-arm64-dmg": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64.dmg`,
-        size: 7781494,
+        size: 7781656,
       },
       "mac-x64-dmg": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x86_64.dmg`,
-        size: 8887532,
+        size: 8887580,
       },
       "linux-x64-appimage": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x86_64.AppImage`,
-        size: 88787448,
+        size: 88771064,
       },
       "linux-x64-deb": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-amd64.deb`,
-        size: 11132162,
+        size: 11128258,
       },
       "linux-arm64-appimage": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-aarch64.AppImage`,
-        size: 86256136,
+        size: 86260232,
       },
       "linux-arm64-deb": {
         url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64.deb`,
-        size: 10494638,
+        size: 10492972,
       },
     },
   };
