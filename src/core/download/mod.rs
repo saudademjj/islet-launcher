@@ -4,6 +4,10 @@ mod speed;
 mod tests;
 
 pub use speed::fastest_first;
+#[cfg(test)]
+pub(crate) use segmented::split_ranges;
+#[cfg(test)]
+pub(crate) use speed::parse_content_range;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -21,7 +25,7 @@ use uuid::Uuid;
 use crate::core::error::{AppError, AppResult};
 
 use segmented::{PARALLEL_PARTS, RANGE_SPLIT_THRESHOLD, SegmentedOutcome, attempt_segmented};
-use speed::{SLOW_WINDOW, SpeedWindow, content_range_start};
+use speed::{SLOW_WINDOW, SpeedWindow};
 
 #[derive(Debug, Clone)]
 pub struct DownloadTask {
@@ -90,7 +94,10 @@ pub struct ProgressSnapshot {
 
 impl DownloadProgress {
     pub fn new(tasks: &[DownloadTask]) -> Self {
-        let bytes_total = tasks.iter().filter_map(|task| task.size).sum();
+        let bytes_total = tasks
+            .iter()
+            .filter_map(|task| task.size)
+            .fold(0u64, u64::saturating_add);
         Self {
             files_total: AtomicU64::new(tasks.len() as u64),
             files_done: AtomicU64::new(0),
@@ -100,26 +107,33 @@ impl DownloadProgress {
     }
 
     pub fn snapshot(&self) -> ProgressSnapshot {
+        // Load `bytes_done` (Acquire) before `bytes_total` (Acquire) paired with
+        // `add_bytes` incrementing `bytes_total` first (Release), guaranteeing
+        // every observed snapshot satisfies `bytes_done <= bytes_total`.
+        let files_done = self.files_done.load(Ordering::Acquire);
+        let files_total = self.files_total.load(Ordering::Acquire);
+        let bytes_done = self.bytes_done.load(Ordering::Acquire);
+        let bytes_total = self.bytes_total.load(Ordering::Acquire);
         ProgressSnapshot {
-            files_done: self.files_done.load(Ordering::Relaxed),
-            files_total: self.files_total.load(Ordering::Relaxed),
-            bytes_done: self.bytes_done.load(Ordering::Relaxed),
-            bytes_total: self.bytes_total.load(Ordering::Relaxed),
+            files_done: files_done.min(files_total),
+            files_total,
+            bytes_done: bytes_done.min(bytes_total),
+            bytes_total,
         }
     }
 
-    pub(super) fn add_bytes(&self, bytes: u64, unknown_total: bool) {
-        self.bytes_done.fetch_add(bytes, Ordering::Relaxed);
+    pub(crate) fn add_bytes(&self, bytes: u64, unknown_total: bool) {
         if unknown_total {
-            self.bytes_total.fetch_add(bytes, Ordering::Relaxed);
+            self.bytes_total.fetch_add(bytes, Ordering::Release);
         }
+        self.bytes_done.fetch_add(bytes, Ordering::Release);
     }
 
     fn file_done(&self, skipped_bytes: u64) {
         if skipped_bytes > 0 {
-            self.bytes_done.fetch_add(skipped_bytes, Ordering::Relaxed);
+            self.bytes_done.fetch_add(skipped_bytes, Ordering::Release);
         }
-        self.files_done.fetch_add(1, Ordering::Relaxed);
+        self.files_done.fetch_add(1, Ordering::Release);
     }
 }
 
@@ -361,51 +375,70 @@ fn verify_existing_sync(task: &DownloadTask) -> bool {
     let Ok(metadata) = std::fs::metadata(&task.dest) else {
         return false;
     };
+    if !metadata.is_file() {
+        return false;
+    }
     if let Some(size) = task.size
         && metadata.len() != size
     {
         return false;
     }
-    let mut buf = [0u8; 64 * 1024];
-    if let Some(expected) = &task.sha256 {
-        let mut expected_bytes = [0u8; 32];
-        if hex::decode_to_slice(expected, &mut expected_bytes).is_err() {
-            return false;
-        }
-        let Ok(mut file) = std::fs::File::open(&task.dest) else {
-            return false;
-        };
-        let mut hasher = Sha256::new();
-        loop {
-            match file.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => hasher.update(&buf[..n]),
-                Err(_) => return false,
+    let want_sha256 = match &task.sha256 {
+        Some(expected) => {
+            let mut bytes = [0u8; 32];
+            if hex::decode_to_slice(expected, &mut bytes).is_err() {
+                return false;
             }
+            Some(bytes)
         }
-        return hasher.finalize().as_slice() == expected_bytes;
-    }
-    let Some(expected) = &task.sha1 else {
-        // Without a hash, an existing file with the expected size is the best
-        // signal we have. Metadata entries always include a SHA-1.
-        return task.size.is_some() || metadata.len() > 0;
+        None => None,
     };
-    let mut expected_bytes = [0u8; 20];
-    if hex::decode_to_slice(expected, &mut expected_bytes).is_err() {
-        return false;
+    let want_sha1 = match &task.sha1 {
+        Some(expected) => {
+            let mut bytes = [0u8; 20];
+            if hex::decode_to_slice(expected, &mut bytes).is_err() {
+                return false;
+            }
+            Some(bytes)
+        }
+        None => None,
+    };
+    if want_sha256.is_none() && want_sha1.is_none() {
+        // Without a hash, an existing regular file with the expected size is the
+        // best signal we have. Metadata entries always include a SHA-1.
+        return task.size.is_some() || metadata.len() > 0;
     }
     let Ok(mut file) = std::fs::File::open(&task.dest) else {
         return false;
     };
-    let mut hasher = Sha1::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut sha256 = want_sha256.map(|_| Sha256::new());
+    let mut sha1 = want_sha1.map(|_| Sha1::new());
     loop {
         match file.read(&mut buf) {
             Ok(0) => break,
-            Ok(n) => hasher.update(&buf[..n]),
+            Ok(n) => {
+                if let Some(h) = &mut sha256 {
+                    h.update(&buf[..n]);
+                }
+                if let Some(h) = &mut sha1 {
+                    h.update(&buf[..n]);
+                }
+            }
             Err(_) => return false,
         }
     }
-    hasher.finalize().as_slice() == expected_bytes
+    if let (Some(expected), Some(h)) = (want_sha256, sha256)
+        && h.finalize().as_slice() != expected
+    {
+        return false;
+    }
+    if let (Some(expected), Some(h)) = (want_sha1, sha1)
+        && h.finalize().as_slice() != expected
+    {
+        return false;
+    }
+    true
 }
 
 /// Verifies an existing file on disk in a single blocking task using a stack
@@ -533,9 +566,12 @@ async fn attempt_download_inner(
     }
 
     // Servers that ignore the Range header answer 200 with the whole file.
+    // On a 206, require the range to start at `partial.len` and reach the end
+    // of the entity so a truncated sub-range cannot be silently committed.
     let resumed = partial.len > 0
         && status == reqwest::StatusCode::PARTIAL_CONTENT
-        && content_range_start(&response) == Some(partial.len);
+        && speed::content_range_bounds(&response)
+            .is_some_and(|(start, end, total)| start == partial.len && end + 1 == total);
     finish_single_stream(response, resumed, task, cancel, partial, accounting, floor).await
 }
 
@@ -596,10 +632,11 @@ async fn finish_single_stream(
             ));
         }
         verify_hashes(task, partial, accounting)?;
+        partial.touched = true;
         let tmp = partial.path.clone();
         let dest = task.dest.clone();
         let sync = task.sha1.is_none() && task.sha256.is_none();
-        tokio::task::spawn_blocking(move || -> AppResult<()> {
+        let commit = tokio::task::spawn_blocking(move || -> AppResult<()> {
             use std::io::Write;
             {
                 let mut file = std::fs::File::create(&tmp)?;
@@ -611,7 +648,12 @@ async fn finish_single_stream(
             crate::core::util::replace_file(&tmp, &dest)
         })
         .await
-        .map_err(|err| AppError::detail("download", crate::tr!("保存 {} 失败。", "Couldn't save {}.", task.label), err.to_string()))??;
+        .map_err(|err| AppError::detail("download", crate::tr!("保存 {} 失败。", "Couldn't save {}.", task.label), err.to_string()))
+        .and_then(|res| res);
+        if let Err(err) = commit {
+            partial.restart(accounting);
+            return Err(err);
+        }
         return Ok(());
     }
 

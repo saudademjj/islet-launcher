@@ -19,7 +19,7 @@ const pinyinReady = (() => {
 const HAN = /[㐀-鿿]/;
 
 interface Unit {
-  /** The character, lower-cased. */
+  /** The original code point, lower-cased (1-to-1 with `[...text]` indices). */
   ch: string;
   /** Its pinyin without tones, for Han characters. */
   py: string | null;
@@ -27,26 +27,64 @@ interface Unit {
 
 interface CachedText {
   list: Unit[];
+  /** Per-code-point lower-cased characters, aligned with `[...text]`. */
   chars: string[];
+  /** Concatenation of `chars` + parallel map from UTF-16 offset to code-point index. */
   lower: string;
+  cpAtUtf16: Int32Array;
   hasPinyin: boolean;
 }
 
+const hanPinyinCache = new Map<string, string | null>();
 const unitCache = new Map<string, CachedText>();
+
+function hanPinyin(ch: string): string | null {
+  if (!pinyinReady || !HAN.test(ch)) return null;
+  let py = hanPinyinCache.get(ch);
+  if (py === undefined) {
+    py = TinyPinyin.convertToPinyin(ch, "", true) || null;
+    hanPinyinCache.set(ch, py);
+  }
+  return py;
+}
 
 function analyze(text: string): CachedText {
   let cached = unitCache.get(text);
   if (cached) return cached;
-  const lower = text.toLowerCase();
-  const chars = [...lower];
+  const orig = [...text];
+  const chars: string[] = new Array(orig.length);
+  const list: Unit[] = new Array(orig.length);
   let hasPinyin = false;
-  const list: Unit[] = chars.map((ch) => {
-    const py = pinyinReady && HAN.test(ch) ? TinyPinyin.convertToPinyin(ch, "", true) || null : null;
+  let lower = "";
+  for (let i = 0; i < orig.length; i++) {
+    const lc = orig[i].toLowerCase();
+    chars[i] = lc;
+    const py = hanPinyin(orig[i]);
     if (py) hasPinyin = true;
-    return { ch, py };
-  });
-  cached = { list, chars, lower, hasPinyin };
-  if (unitCache.size > 4000) unitCache.clear();
+    list[i] = { ch: lc, py };
+    lower += lc;
+  }
+  // Map every UTF-16 code-unit offset in `lower` back to its original `[...text]` index,
+  // guaranteeing marks stay strictly within `[0, orig.length)` even for lone surrogates
+  // or case-expanding characters like Turkish `\u0130` (`"i\u0307"`).
+  const cpAtUtf16 = new Int32Array(lower.length + 1);
+  let off = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const end = off + chars[i].length;
+    for (let u = off; u < end; u++) cpAtUtf16[u] = i;
+    off = end;
+  }
+  cpAtUtf16[lower.length] = orig.length;
+
+  cached = { list, chars, lower, cpAtUtf16, hasPinyin };
+  if (unitCache.size >= 8000) {
+    // Evict oldest 1,000 entries (FIFO) instead of wiping the whole cache.
+    let drop = 1000;
+    for (const k of unitCache.keys()) {
+      unitCache.delete(k);
+      if (--drop === 0) break;
+    }
+  }
   unitCache.set(text, cached);
   return cached;
 }
@@ -60,11 +98,19 @@ export interface Match {
 
 /** Pinyin and literal characters, consecutive from `start`: each unit takes
     its full pinyin, a prefix of it (only as the last unit), its initial, or
-    the character itself. Returns how many units were used, or 0. */
+    the character itself. Memoized on `(i, q)` so worst-case complexity is
+    strictly `O(L * Q)` instead of exponential `O(2^L)`. */
 function pinyinRun(list: Unit[], start: number, query: string): number {
+  const qLen = query.length;
+  const rows = list.length - start + 1;
+  const cols = qLen + 1;
+  // Flat failed-state table avoids exponential backtracking on repeated syllables.
+  const failed = new Uint8Array(rows * cols);
   const step = (i: number, q: number): number => {
-    if (q === query.length) return i - start;
+    if (q === qLen) return i - start;
     if (i >= list.length) return 0;
+    const cell = (i - start) * cols + q;
+    if (failed[cell]) return 0;
     const unit = list[i];
     if (unit.py) {
       if (query.startsWith(unit.py, q)) {
@@ -73,12 +119,16 @@ function pinyinRun(list: Unit[], start: number, query: string): number {
       }
       // The last thing typed may be the start of this syllable ("jixied").
       if (unit.py.startsWith(query.slice(q))) return i + 1 - start;
-      if (unit.py[0] === query[q]) {
+      if (unit.py.length > 1 && unit.py[0] === query[q]) {
         const done = step(i + 1, q + 1);
         if (done) return done;
       }
     }
-    if (unit.ch === query[q]) return step(i + 1, q + 1);
+    if (unit.ch === query[q]) {
+      const done = step(i + 1, q + 1);
+      if (done) return done;
+    }
+    failed[cell] = 1;
     return 0;
   };
   return step(start, 0);
@@ -87,17 +137,21 @@ function pinyinRun(list: Unit[], start: number, query: string): number {
 /** Match one query word against a text. Null when it does not match.
     `loose` allows the subsequence match; only labels use it, since across a
     long keyword list almost any two letters appear in order. */
-export function matchWord(text: string, word: string, loose = true): Match | null {
-  if (!word) return { score: 0, marks: [] };
-  const { list, chars, lower, hasPinyin } = analyze(text);
+export function matchWord(text: string, rawWord: string, loose = true): Match | null {
+  if (!rawWord) return { score: 0, marks: [] };
+  const word = rawWord.toLowerCase();
+  const { list, chars, lower, cpAtUtf16, hasPinyin } = analyze(text);
 
   // 1. The characters themselves.
   const at = lower.indexOf(word);
   if (at >= 0) {
-    const index = [...lower.slice(0, at)].length;
-    const length = [...word].length;
-    const boundary = index === 0 || /[\s·「（(\-_.:/]/.test(chars[index - 1]);
-    return { score: 100 + (index === 0 ? 40 : boundary ? 20 : 0) - Math.min(index, 20), marks: range(index, length) };
+    const startCp = cpAtUtf16[at];
+    const endCp = Math.min(chars.length, Math.max(startCp + 1, cpAtUtf16[Math.min(lower.length, at + word.length - 1)] + 1));
+    const boundary = startCp === 0 || /[\s·「（(\-_.:/]/.test(chars[startCp - 1]);
+    return {
+      score: 100 + (startCp === 0 ? 40 : boundary ? 20 : 0) - Math.min(startCp, 20),
+      marks: range(startCp, endCp - startCp),
+    };
   }
 
   // 2. Pinyin, full or initials, starting at any character.

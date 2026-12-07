@@ -307,6 +307,32 @@ interface Hit {
   order: number;
 }
 
+let zhIndex: { mod: ModName; order: number; keys: string[] }[] | null = null;
+let nameIndex: Map<string, ModName> | null = null;
+
+function getNameIndex(): Map<string, ModName> {
+  if (nameIndex) return nameIndex;
+  const map = new Map<string, ModName>();
+  for (const mod of MOD_NAMES) {
+    for (const raw of [mod.slug, mod.en, mod.zh, ...(mod.aliases ?? [])]) {
+      const k = key(raw);
+      if (k && !map.has(k)) map.set(k, mod);
+    }
+  }
+  nameIndex = map;
+  return map;
+}
+
+function getZhIndex() {
+  if (zhIndex) return zhIndex;
+  zhIndex = MOD_NAMES.map((mod, order) => ({
+    mod,
+    order,
+    keys: [mod.zh, ...(mod.aliases ?? [])].map(key).filter(Boolean),
+  }));
+  return zhIndex;
+}
+
 /** Chinese-only search over the display name and aliases; exact names win,
     then longer containment matches. English-only queries return no hits. */
 export function findChineseMods(query: string): ModName[] {
@@ -315,11 +341,9 @@ export function findChineseMods(query: string): ModName[] {
   if (!needle) return [];
 
   const hits: Hit[] = [];
-  MOD_NAMES.forEach((mod, order) => {
+  for (const { mod, order, keys } of getZhIndex()) {
     let best: Hit | undefined;
-    for (const name of [mod.zh, ...(mod.aliases ?? [])]) {
-      const candidate = key(name);
-      if (!candidate) continue;
+    for (const candidate of keys) {
       const exact = candidate === needle;
       if (!exact && !candidate.includes(needle) && !needle.includes(candidate)) continue;
       const length = Math.min(candidate.length, needle.length);
@@ -328,19 +352,19 @@ export function findChineseMods(query: string): ModName[] {
       }
     }
     if (best) hits.push(best);
-  });
+  }
 
   hits.sort((a, b) => Number(b.exact) - Number(a.exact) || b.length - a.length || a.order - b.order);
   return hits.map((hit) => hit.mod);
 }
 
 /** Look up a catalog entry by Modrinth slug first, then by a project title or
-    one of its names. Matching uses the same case/space-insensitive key. */
+    one of its names. Matching uses the same case/space-insensitive key in O(1). */
 export function findModName(slug?: string | null, title?: string | null): ModName | undefined {
+  const index = getNameIndex();
   const lookup = (value: string): ModName | undefined => {
     const needle = key(value);
-    if (!needle) return undefined;
-    return MOD_NAMES.find((mod) => [mod.slug, mod.en, mod.zh, ...(mod.aliases ?? [])].some((name) => key(name) === needle));
+    return needle ? index.get(needle) : undefined;
   };
 
   return (slug ? lookup(slug) : undefined) ?? (title ? lookup(title) : undefined);

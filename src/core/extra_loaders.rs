@@ -325,16 +325,16 @@ pub async fn prepare(
     }
     Ok((version, tasks, selected.into()))
 }
-fn key(name: &str) -> String {
+pub(crate) fn key(name: &str) -> String {
     name.split(':').take(2).collect::<Vec<_>>().join(":")
 }
-fn replace(version: &mut VersionJson, library: Library) {
+pub(crate) fn replace(version: &mut VersionJson, library: Library) {
     version
         .libraries
         .retain(|l| key(&l.name) != key(&library.name));
     version.libraries.push(library);
 }
-fn tweak(version: &mut VersionJson, tweaker: &str) {
+pub(crate) fn tweak(version: &mut VersionJson, tweaker: &str) {
     if let Some(args) = &mut version.minecraft_arguments {
         args.push_str(&format!(" --tweakClass {tweaker}"));
     } else {

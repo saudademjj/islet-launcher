@@ -30,6 +30,19 @@ pub(super) enum SegmentedOutcome {
     RetrySingle,
 }
 
+pub(crate) fn split_ranges(total: u64, parts: usize) -> Vec<(u64, u64)> {
+    if total == 0 || parts == 0 {
+        return Vec::new();
+    }
+    let chunk_size = total.div_ceil(parts as u64);
+    (0..parts as u64)
+        .filter_map(|i| {
+            let start = i.checked_mul(chunk_size)?;
+            (start < total).then_some((start, start.saturating_add(chunk_size - 1).min(total - 1)))
+        })
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn attempt_segmented(
     client: &reqwest::Client,
@@ -41,13 +54,7 @@ pub(super) async fn attempt_segmented(
     accounting: &mut FileBytes<'_>,
     floor: Option<u64>,
 ) -> SegmentedOutcome {
-    let chunk_size = total.div_ceil(PARALLEL_PARTS as u64);
-    let ranges: Vec<(u64, u64)> = (0..PARALLEL_PARTS as u64)
-        .filter_map(|i| {
-            let start = i * chunk_size;
-            (start < total).then_some((start, (start + chunk_size - 1).min(total - 1)))
-        })
-        .collect();
+    let ranges = split_ranges(total, PARALLEL_PARTS);
     if ranges.len() < 2 {
         return SegmentedOutcome::RetrySingle;
     }
@@ -241,13 +248,21 @@ pub(super) async fn attempt_segmented(
     .and_then(|res| res);
     match hashed {
         Ok((len, sha1, sha256)) => {
+            if len != total {
+                accounting.remove(accounting.added);
+                partial.restart(accounting);
+                return SegmentedOutcome::Completed(Err(AppError::new(
+                    "download_size",
+                    crate::tr!("{} 的大小校验失败。", "{} failed the size check.", task.label),
+                )));
+            }
             partial.len = len;
             partial.sha1 = sha1;
             partial.sha256 = sha256;
         }
         Err(err) => {
-            partial.restart(accounting);
             accounting.remove(accounting.added);
+            partial.restart(accounting);
             return SegmentedOutcome::Completed(Err(err));
         }
     }

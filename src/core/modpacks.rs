@@ -141,59 +141,26 @@ fn read_index<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> AppResult<Index> 
 /// client overrides beat common ones regardless of ZIP entry order.
 fn extract_overrides<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, dest_root: &Path, prefixes: &[String]) -> AppResult<()> {
     const MAX_OVERRIDE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
-    fs::create_dir_all(dest_root)?;
-    let mut created_dirs: HashSet<std::path::PathBuf> = HashSet::new();
-    created_dirs.insert(dest_root.to_path_buf());
-    let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     for prefix in prefixes {
         let prefix = format!("{}/", prefix.trim_end_matches('/'));
-        for i in 0..zip.len() {
-            let entry = zip.by_index(i).map_err(zip_error)?;
-            let entry_name = entry.name().map_err(zip_error)?;
-            let Some(relative) = entry_name.strip_prefix(prefix.as_str()) else {
-                continue;
-            };
-            if relative.is_empty() {
-                continue;
-            }
-            let relative = safe_archive_path(relative)?;
-            if entry.size() > MAX_OVERRIDE_BYTES.saturating_sub(total)
-                || entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
-            {
-                return Err(AppError::new("modpack", crate::core::i18n::pick("整合包覆盖文件超出 8 GB 或包含符号链接。", "The modpack overrides exceed 8 GB or contain symbolic links.")));
-            }
-            let dest = dest_root.join(relative);
-            if entry.is_dir() {
-                if created_dirs.insert(dest.clone()) {
-                    fs::create_dir_all(&dest)?;
+        total = total.saturating_add(crate::core::util::extract_zip_filtered(
+            zip,
+            dest_root,
+            MAX_OVERRIDE_BYTES.saturating_sub(total),
+            "modpack",
+            "整合包覆盖文件超出 8 GB 或包含符号链接。",
+            "The modpack overrides exceed 8 GB or contain symbolic links.",
+            |entry_name| {
+                let Some(relative) = entry_name.strip_prefix(prefix.as_str()) else {
+                    return Ok(None);
+                };
+                if relative.is_empty() {
+                    return Ok(None);
                 }
-            } else {
-                if let Some(parent) = dest.parent()
-                    && created_dirs.insert(parent.to_path_buf())
-                {
-                    fs::create_dir_all(parent)?;
-                }
-                let remaining = MAX_OVERRIDE_BYTES.saturating_sub(total);
-                let mut limited = entry.take(remaining.saturating_add(1));
-                let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(&dest)?);
-                let mut copied = 0u64;
-                loop {
-                    let n = limited.read(&mut buf)?;
-                    if n == 0 {
-                        break;
-                    }
-                    out.write_all(&buf[..n])?;
-                    copied = copied.saturating_add(n as u64);
-                }
-                out.flush()?;
-                total = total.saturating_add(copied);
-                if total > MAX_OVERRIDE_BYTES {
-                    let _ = fs::remove_file(&dest);
-                    return Err(AppError::new("modpack", crate::core::i18n::pick("整合包覆盖文件超出 8 GB 或包含符号链接。", "The modpack overrides exceed 8 GB or contain symbolic links.")));
-                }
-            }
-        }
+                Ok(Some(safe_archive_path(relative)?))
+            },
+        )?);
     }
     Ok(())
 }
@@ -419,59 +386,37 @@ pub struct Candidate {
 
 pub fn export_candidates(paths: &AppPaths, id: &str) -> AppResult<Vec<Candidate>> {
     use sha1::Digest;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    // Reuse the disk-backed `mod-hashes.json` cache for mods instead of re-reading
+    // and re-hashing every JAR from scratch.
+    let mut list: Vec<Candidate> = crate::core::content::hashed_mods(paths, id)?
+        .into_iter()
+        .filter(|(name, _, _)| name.to_lowercase().ends_with(".jar"))
+        .map(|(name, sha1, fingerprint)| Candidate {
+            path: format!("mods/{name}"),
+            sha1,
+            fingerprint,
+        })
+        .collect();
     let game = paths.instance_game_dir(id);
-    let mut items: Vec<(String, std::path::PathBuf)> = Vec::new();
-    for (folder, extension) in [("mods", ".jar"), ("resourcepacks", ".zip"), ("shaderpacks", ".zip")] {
+    let mut packs: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for folder in ["resourcepacks", "shaderpacks"] {
         for entry in fs::read_dir(game.join(folder)).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if !entry.file_type().is_ok_and(|t| t.is_file()) || !name.to_lowercase().ends_with(extension) {
-                continue;
+            if entry.file_type().is_ok_and(|t| t.is_file()) && name.to_lowercase().ends_with(".zip") {
+                packs.push((format!("{folder}/{name}"), entry.path()));
             }
-            items.push((format!("{folder}/{name}"), entry.path()));
         }
     }
-    if items.is_empty() {
-        return Ok(Vec::new());
-    }
-    let workers = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .min(items.len())
-        .clamp(1, 8);
-    let next = AtomicUsize::new(0);
-    let results: Vec<AppResult<Vec<Candidate>>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                let items = &items;
-                let next = &next;
-                scope.spawn(move || -> AppResult<Vec<Candidate>> {
-                    let mut local = Vec::new();
-                    loop {
-                        let idx = next.fetch_add(1, Ordering::Relaxed);
-                        if idx >= items.len() {
-                            break;
-                        }
-                        let (rel, path) = &items[idx];
-                        let bytes = fs::read(path)?;
-                        local.push(Candidate {
-                            path: rel.clone(),
-                            sha1: hex::encode(sha1::Sha1::digest(&bytes)),
-                            fingerprint: crate::core::curseforge::fingerprint(&bytes),
-                        });
-                    }
-                    Ok(local)
-                })
+    if !packs.is_empty() {
+        let computed = crate::core::util::par_try_map(&packs, 8, |_, (rel, path)| {
+            let bytes = fs::read(path)?;
+            Ok(Candidate {
+                path: rel.clone(),
+                sha1: hex::encode(sha1::Sha1::digest(&bytes)),
+                fingerprint: crate::core::curseforge::fingerprint(&bytes),
             })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().expect("export_candidates worker panicked"))
-            .collect()
-    });
-    let mut list = Vec::with_capacity(items.len());
-    for chunk in results {
-        list.extend(chunk?);
+        })?;
+        list.extend(computed);
     }
     Ok(list)
 }
@@ -839,21 +784,7 @@ pub fn apply_overrides(paths: &AppPaths, instance: &Instance) -> AppResult<()> {
     if !source.is_dir() || marker.exists() {
         return Ok(());
     }
-    fn copy(source: &Path, dest: &Path) -> AppResult<()> {
-        fs::create_dir_all(dest)?;
-        for entry in fs::read_dir(source)? {
-            let entry = entry?;
-            if entry.file_type()?.is_dir() {
-                copy(&entry.path(), &dest.join(entry.file_name()))?;
-            } else if entry.file_type()?.is_file() {
-                fs::copy(entry.path(), dest.join(entry.file_name()))?;
-            } else {
-                return Err(AppError::new("modpack_path", crate::core::i18n::pick("覆盖目录包含非普通文件。", "The overrides folder contains a non-regular file.")));
-            }
-        }
-        Ok(())
-    }
-    copy(&source, &paths.instance_game_dir(&instance.id))?;
+    crate::core::util::copy_tree(&source, &paths.instance_game_dir(&instance.id))?;
     atomic_write(&marker, b"1")
 }
 

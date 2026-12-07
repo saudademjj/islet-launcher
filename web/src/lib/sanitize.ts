@@ -78,7 +78,7 @@ export async function renderSanitizedHtml(body: string, format: "markdown" | "ht
   const html = format === "markdown" ? (marked.parse(body, { async: false, gfm: true }) as string) : body;
   return DOMPurify.sanitize(html, {
     USE_PROFILES: { html: true },
-    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "iframe", "video", "audio"],
-    FORBID_ATTR: ["style", "class", "id", "target"],
+    FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "iframe", "video", "audio", "source", "picture", "area", "map"],
+    FORBID_ATTR: ["style", "class", "id", "target", "srcset"],
   });
 }

@@ -373,44 +373,6 @@
   flex-wrap: wrap;
 }
 
-.create-preview {
-  position: relative;
-  isolation: isolate;
-  min-height: 124px;
-  padding: 16px 16px 48px;
-  border-radius: var(--radius-xl);
-  background: var(--hero);
-  color: var(--on-dark);
-  overflow: hidden;
-  flex: none;
-}
-
-.create-terrain {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-}
-
-.create-preview-label {
-  font-size: var(--text-xs);
-  color: var(--on-dark-faint);
-}
-
-.create-preview-name {
-  font-size: var(--text-md);
-  font-weight: 750;
-}
-
-.create-preview-meta {
-  font-size: var(--text-xs);
-  color: var(--on-dark-muted);
-}
-
-.create-preview-meta .mono {
-  color: var(--on-dark-accent);
-  font-weight: 650;
-}
-
 .create-versions {
   gap: 12px;
   padding: 20px 20px;

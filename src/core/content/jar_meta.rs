@@ -4,7 +4,6 @@ use std::{
     fs,
     io::BufReader,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
 use crate::core::{error::AppResult, paths::AppPaths};
@@ -17,6 +16,23 @@ type ScannedJar = (String, PathBuf, FileStamp, ModMeta, Option<String>);
 
 static MOD_ICONS: FileCache<Option<String>> = std::sync::LazyLock::new(Default::default);
 static MOD_META: FileCache<ModMeta> = std::sync::LazyLock::new(Default::default);
+
+/// Canonical cache key independent of `.disabled` toggle state so toggling a
+/// mod never invalidates its metadata or icon cache.
+fn cache_key(dir: &Path, name: &str) -> PathBuf {
+    dir.join(name.strip_suffix(".disabled").unwrap_or(name))
+}
+
+fn base_name(name: &str) -> &str {
+    name.strip_suffix(".disabled").unwrap_or(name)
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct DiskModIcon {
+    bytes: u64,
+    modified_ms: i64,
+    icon: Option<String>,
+}
 
 /// What a mod's jar says about itself: who it is, and which other mods it
 /// cannot load without.
@@ -69,25 +85,28 @@ pub fn mod_meta(paths: &AppPaths, id: &str) -> AppResult<BTreeMap<String, ModMet
     let mut fresh_disk: BTreeMap<String, DiskModMeta> = BTreeMap::new();
     let mut uncached: Vec<UncachedJar> = Vec::new();
     {
-        let mem = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mem = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
         for (name, path, st) in files {
-            if let Some((seen, meta)) = mem.get(&path)
+            let key = cache_key(&dir, &name);
+            let bname = base_name(&name).to_string();
+            if let Some((seen, meta)) = mem.get(&key)
                 && *seen == st
             {
                 if *meta != ModMeta::default() {
-                    metas.insert(name.clone(), meta.clone());
+                    metas.insert(name, meta.clone());
                 }
-                fresh_disk.insert(name, DiskModMeta { bytes: st.0, modified_ms: st.1, meta: meta.clone() });
+                fresh_disk.insert(bname, DiskModMeta { bytes: st.0, modified_ms: st.1, meta: meta.clone() });
                 continue;
             }
-            if let Some(entry) = disk.get(&name)
+            if let Some(entry) = disk.get(&bname).or_else(|| disk.get(&name))
                 && entry.bytes == st.0
                 && entry.modified_ms == st.1
             {
+                mem.insert(key, (st, entry.meta.clone()));
                 if entry.meta != ModMeta::default() {
-                    metas.insert(name.clone(), entry.meta.clone());
+                    metas.insert(name, entry.meta.clone());
                 }
-                fresh_disk.insert(name, entry.clone());
+                fresh_disk.insert(bname, entry.clone());
                 continue;
             }
             uncached.push((name, path, st));
@@ -98,13 +117,31 @@ pub fn mod_meta(paths: &AppPaths, id: &str) -> AppResult<BTreeMap<String, ModMet
         let parsed = scan_jars_parallel(&uncached);
         let mut mem_meta = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
         let mut mem_icons = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, path, st, meta, icon) in parsed {
-            mem_meta.insert(path.clone(), (st, meta.clone()));
-            mem_icons.insert(path, (st, icon));
-            fresh_disk.insert(name.clone(), DiskModMeta { bytes: st.0, modified_ms: st.1, meta: meta.clone() });
+        let icon_cache_path = paths.instance_dir(id).join("mod-icons.json");
+        let mut disk_icons: BTreeMap<String, DiskModIcon> = fs::read(&icon_cache_path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default();
+        let mut icons_dirty = false;
+        for (name, _path, st, meta, icon) in parsed {
+            let key = cache_key(&dir, &name);
+            let bname = base_name(&name).to_string();
+            mem_meta.insert(key.clone(), (st, meta.clone()));
+            mem_icons.insert(key, (st, icon.clone()));
+            fresh_disk.insert(bname.clone(), DiskModMeta { bytes: st.0, modified_ms: st.1, meta: meta.clone() });
+            let icon_entry = DiskModIcon { bytes: st.0, modified_ms: st.1, icon };
+            if disk_icons.get(&bname) != Some(&icon_entry) {
+                disk_icons.insert(bname, icon_entry);
+                icons_dirty = true;
+            }
             if meta != ModMeta::default() {
                 metas.insert(name, meta);
             }
+        }
+        if icons_dirty
+            && let Ok(encoded) = serde_json::to_vec(&disk_icons)
+        {
+            let _ = crate::core::util::atomic_write_cache(&icon_cache_path, &encoded);
         }
     }
 
@@ -117,47 +154,33 @@ pub fn mod_meta(paths: &AppPaths, id: &str) -> AppResult<BTreeMap<String, ModMet
 }
 
 fn scan_jars_parallel(items: &[UncachedJar]) -> Vec<ScannedJar> {
-    if items.len() <= 2 {
-        return items
-            .iter()
-            .map(|(name, path, st)| {
-                let (meta, icon) = read_mod_meta_and_icon(path);
-                (name.clone(), path.clone(), *st, meta, icon)
-            })
-            .collect();
+    crate::core::util::par_map(items, 8, |_, (name, path, st)| {
+        let (meta, icon) = read_mod_meta_and_icon(path);
+        (name.clone(), path.clone(), *st, meta, icon)
+    })
+}
+
+/// Fast icon-only JAR reader used when metadata is already cached on disk:
+/// avoids decompressing up to 256 nested JARs per mod.
+fn read_mod_icon_only(path: &Path) -> Option<String> {
+    let mut archive = fs::File::open(path)
+        .ok()
+        .and_then(|file| zip::ZipArchive::new(BufReader::with_capacity(16 * 1024, file)).ok())?;
+    let text = |archive: &mut zip::ZipArchive<BufReader<fs::File>>, name: &str| {
+        zip_bytes(archive, name, 256 * 1024).and_then(|bytes| String::from_utf8(bytes).ok())
+    };
+    let mut candidates = Vec::new();
+    if let Some(v) = text(&mut archive, "fabric.mod.json").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
+        candidates.extend(icon_choice(v.get("icon")));
+    } else if let Some(v) = text(&mut archive, "quilt.mod.json").and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) {
+        candidates.extend(icon_choice(v.pointer("/quilt_loader/metadata/icon")));
+    } else if let Some(toml) = text(&mut archive, "META-INF/neoforge.mods.toml").or_else(|| text(&mut archive, "META-INF/mods.toml")) {
+        candidates.extend(toml_logo(&toml));
     }
-    let workers = std::thread::available_parallelism()
-        .map_or(4, |n| n.get().clamp(2, 8))
-        .min(items.len());
-    let next = AtomicUsize::new(0);
-    let buckets: Vec<Vec<ScannedJar>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|_| {
-                let next = &next;
-                scope.spawn(move || {
-                    let mut local = Vec::new();
-                    loop {
-                        let idx = next.fetch_add(1, Ordering::Relaxed);
-                        let Some((name, path, st)) = items.get(idx) else {
-                            break;
-                        };
-                        let (meta, icon) = read_mod_meta_and_icon(path);
-                        local.push((name.clone(), path.clone(), *st, meta, icon));
-                    }
-                    local
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().expect("scan_jars_parallel worker panicked"))
-            .collect()
-    });
-    let mut out = Vec::with_capacity(items.len());
-    for bucket in buckets {
-        out.extend(bucket);
-    }
-    out
+    candidates.push("pack.png".into());
+    candidates
+        .iter()
+        .find_map(|name| zip_image(&mut archive, name.trim_start_matches("./").trim_start_matches('/')))
 }
 
 fn read_mod_meta_and_icon(path: &Path) -> (ModMeta, Option<String>) {
@@ -451,32 +474,60 @@ pub fn mod_icons(paths: &AppPaths, id: &str) -> AppResult<BTreeMap<String, Strin
     if files.is_empty() {
         return Ok(icons);
     }
+    let cache_path = paths.instance_dir(id).join("mod-icons.json");
+    let disk: BTreeMap<String, DiskModIcon> = fs::read(&cache_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let mut fresh_disk: BTreeMap<String, DiskModIcon> = BTreeMap::new();
     let mut uncached: Vec<UncachedJar> = Vec::new();
     {
-        let mem = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mem = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
         for (name, path, st) in files {
-            if let Some((seen, icon)) = mem.get(&path)
+            let key = cache_key(&dir, &name);
+            let bname = base_name(&name).to_string();
+            if let Some((seen, icon)) = mem.get(&key)
                 && *seen == st
             {
                 if let Some(icon) = icon {
                     icons.insert(name, icon.clone());
                 }
+                fresh_disk.insert(bname, DiskModIcon { bytes: st.0, modified_ms: st.1, icon: icon.clone() });
+                continue;
+            }
+            if let Some(entry) = disk.get(&bname)
+                && entry.bytes == st.0
+                && entry.modified_ms == st.1
+            {
+                mem.insert(key, (st, entry.icon.clone()));
+                if let Some(icon) = &entry.icon {
+                    icons.insert(name, icon.clone());
+                }
+                fresh_disk.insert(bname, entry.clone());
                 continue;
             }
             uncached.push((name, path, st));
         }
     }
     if !uncached.is_empty() {
-        let parsed = scan_jars_parallel(&uncached);
-        let mut mem_meta = MOD_META.lock().unwrap_or_else(|e| e.into_inner());
+        let parsed = crate::core::util::par_map(&uncached, 8, |_, (name, path, st)| {
+            (name.clone(), *st, read_mod_icon_only(path))
+        });
         let mut mem_icons = MOD_ICONS.lock().unwrap_or_else(|e| e.into_inner());
-        for (name, path, st, meta, icon) in parsed {
-            mem_meta.insert(path.clone(), (st, meta));
-            mem_icons.insert(path, (st, icon.clone()));
+        for (name, st, icon) in parsed {
+            let key = cache_key(&dir, &name);
+            let bname = base_name(&name).to_string();
+            mem_icons.insert(key, (st, icon.clone()));
+            fresh_disk.insert(bname, DiskModIcon { bytes: st.0, modified_ms: st.1, icon: icon.clone() });
             if let Some(icon) = icon {
                 icons.insert(name, icon);
             }
         }
+    }
+    if fresh_disk != disk
+        && let Ok(encoded) = serde_json::to_vec(&fresh_disk)
+    {
+        let _ = crate::core::util::atomic_write_cache(&cache_path, &encoded);
     }
     Ok(icons)
 }

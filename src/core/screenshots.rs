@@ -30,6 +30,7 @@ const THUMB_WIDTH: usize = 480;
 const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_FRAME_BYTES: usize = 256 * 1024 * 1024;
+const MAX_FULL_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 fn is_image(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -69,15 +70,29 @@ pub fn list(paths: &AppPaths, id: &str) -> AppResult<Vec<Screenshot>> {
     Ok(shots)
 }
 
-/// One screenshot, checked to be an image directly inside the folder.
+/// One screenshot, checked to be a regular non-symlink image directly inside
+/// a non-symlink screenshots folder.
 pub fn file(paths: &AppPaths, id: &str, name: &str) -> AppResult<PathBuf> {
     let mut parts = Path::new(name).components();
     let single = matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None));
-    let path = folder(paths, id)?.join(name);
-    if !single || !is_image(name) || !path.is_file() {
+    let dir = folder(paths, id)?;
+    let path = dir.join(name);
+    let dir_ok = fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir());
+    let file_ok = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file());
+    if !single || !is_image(name) || !dir_ok || !file_ok {
         return Err(AppError::new("screenshot_missing", crate::core::i18n::pick("找不到这张截图。", "Screenshot not found.")));
     }
     Ok(path)
+}
+
+/// Reads a validated screenshot up to `MAX_FULL_IMAGE_BYTES`, refusing oversized files.
+pub fn read_full(paths: &AppPaths, id: &str, name: &str) -> AppResult<(Vec<u8>, &'static str)> {
+    let path = file(paths, id, name)?;
+    let meta = fs::symlink_metadata(&path)?;
+    if !meta.file_type().is_file() || meta.len() > MAX_FULL_IMAGE_BYTES {
+        return Err(AppError::new("screenshot_large", crate::core::i18n::pick("截图文件过大或无效。", "Screenshot is too large or invalid.")));
+    }
+    Ok((fs::read(&path)?, content_type(name)))
 }
 
 pub fn content_type(name: &str) -> &'static str {
@@ -96,10 +111,16 @@ fn name_key(name: &str) -> String {
 /// replaced file gets a fresh one. JPEG files are served as they are.
 pub fn thumbnail(paths: &AppPaths, id: &str, name: &str) -> AppResult<(Vec<u8>, &'static str)> {
     let source = file(paths, id, name)?;
+    let meta = fs::symlink_metadata(&source)?;
+    if !meta.file_type().is_file() {
+        return Err(AppError::new("screenshot_missing", crate::core::i18n::pick("找不到这张截图。", "Screenshot not found.")));
+    }
     if content_type(name) != "image/png" {
+        if meta.len() > MAX_FULL_IMAGE_BYTES {
+            return Err(AppError::new("screenshot_large", crate::core::i18n::pick("截图文件过大。", "Screenshot is too large.")));
+        }
         return Ok((fs::read(&source)?, "image/jpeg"));
     }
-    let meta = fs::metadata(&source)?;
     let cache = thumbnail_dir(paths, id).join(format!(
         "{}-{}-{}.png",
         name_key(name),
@@ -109,20 +130,12 @@ pub fn thumbnail(paths: &AppPaths, id: &str, name: &str) -> AppResult<(Vec<u8>, 
     if let Ok(bytes) = fs::read(&cache) {
         return Ok((bytes, "image/png"));
     }
-    match render_thumbnail(&source) {
-        Ok(bytes) => {
-            // A cache write that fails only means the next view renders again.
-            if fs::create_dir_all(cache.parent().unwrap_or(Path::new("."))).is_ok() {
-                let _ = fs::write(&cache, &bytes);
-            }
-            Ok((bytes, "image/png"))
-        }
-        // An image this decoder cannot read may still show in the page.
-        Err(error) => {
-            tracing::debug!(error = %error, name, "thumbnail failed; serving the original");
-            Ok((fs::read(&source)?, "image/png"))
-        }
+    let bytes = render_thumbnail(&source)?;
+    // A cache write that fails only means the next view renders again.
+    if fs::create_dir_all(cache.parent().unwrap_or(Path::new("."))).is_ok() {
+        let _ = fs::write(&cache, &bytes);
     }
+    Ok((bytes, "image/png"))
 }
 
 fn render_thumbnail(source: &Path) -> AppResult<Vec<u8>> {
@@ -225,7 +238,7 @@ fn accumulate_row(row: &[u8], channels: usize, x_spans: &[(usize, usize)], sums:
     }
 }
 
-fn downscale_streaming<R: std::io::BufRead + std::io::Seek>(
+pub(crate) fn downscale_streaming<R: std::io::BufRead + std::io::Seek>(
     reader: &mut png::Reader<R>,
     width: usize,
     height: usize,
@@ -297,7 +310,7 @@ fn downscale_streaming<R: std::io::BufRead + std::io::Seek>(
 /// Box filter to at most `max_width`: each output pixel averages the source
 /// pixels it covers. Returns RGB rows; alpha is dropped (screenshots are
 /// opaque). Traverses source rows sequentially for CPU cache locality.
-fn downscale(
+pub(crate) fn downscale(
     data: &[u8],
     width: usize,
     height: usize,

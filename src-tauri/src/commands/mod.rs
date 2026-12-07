@@ -365,10 +365,11 @@ pub async fn open_location(
         .map_err(|error| fail(AppError::detail("open", islet::core::i18n::pick("无法打开目录。", "Couldn't open the folder."), error.to_string())))
 }
 
-/// Only web links (Microsoft login, Azure portal) leave the app.
+/// Only HTTPS web links (Microsoft login, Azure portal, mod pages) leave the app.
 #[tauri::command]
 pub async fn open_url(app: AppHandle, url: String) -> CmdResult<()> {
-    if !islet::core::util::is_safe_web_url(&url) {
+    let safe_https = url.starts_with("https://") && islet::core::util::is_safe_web_url(&url);
+    if !safe_https {
         return Err(fail(AppError::new("open", islet::core::i18n::pick("不支持打开这个链接。", "This link can't be opened."))));
     }
     app.opener()

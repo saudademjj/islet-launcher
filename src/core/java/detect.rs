@@ -1,8 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::core::platform::{java_executable, normalize_arch, quiet_command, simplify_verbatim};
 use serde::{Deserialize, Serialize};
@@ -17,20 +17,57 @@ pub struct JavaInstallation {
     pub vendor: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DiskJavaEntry {
+    bytes: u64,
+    modified_ms: i64,
+    java: JavaInstallation,
+}
+
 type InspectCacheMap = HashMap<PathBuf, ((u64, i64), JavaInstallation)>;
 static INSPECT_CACHE: LazyLock<Mutex<InspectCacheMap>> = LazyLock::new(Default::default);
+static CACHE_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(Default::default);
+
+/// Loads previously inspected JDK metadata from disk so cold restarts avoid
+/// spawning every installed `java -version` process again.
+pub fn init_disk_cache(path: PathBuf) {
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(entries) = serde_json::from_slice::<BTreeMap<String, DiskJavaEntry>>(&bytes)
+    {
+        let mut cache = INSPECT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        for (p, entry) in entries {
+            cache.entry(PathBuf::from(p)).or_insert(((entry.bytes, entry.modified_ms), entry.java));
+        }
+    }
+    *CACHE_PATH.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+}
+
+fn persist_disk_cache() {
+    let Some(path) = CACHE_PATH.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return;
+    };
+    let snapshot: BTreeMap<String, DiskJavaEntry> = INSPECT_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(p, ((bytes, modified_ms), java))| {
+            (
+                p.to_string_lossy().into_owned(),
+                DiskJavaEntry { bytes: *bytes, modified_ms: *modified_ms, java: java.clone() },
+            )
+        })
+        .collect();
+    if let Ok(encoded) = serde_json::to_vec(&snapshot) {
+        let _ = crate::core::util::atomic_write_cache(&path, &encoded);
+    }
+}
 
 pub(crate) fn file_stamp(path: &Path) -> Option<(u64, i64)> {
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
         return None;
     }
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |elapsed| elapsed.as_millis() as i64);
-    Some((meta.len(), modified))
+    Some((meta.len(), crate::core::util::modified_ms(&meta)))
 }
 
 pub fn find_all() -> Vec<JavaInstallation> {
@@ -59,31 +96,10 @@ pub fn find_all_in(roots: &[PathBuf], explicit: &[PathBuf]) -> Vec<JavaInstallat
             unique.push(path);
         }
     }
-    let mut result = if unique.len() <= 1 {
-        unique.iter().filter_map(|p| inspect(p)).collect()
-    } else {
-        use std::sync::{
-            Mutex,
-            atomic::{AtomicUsize, Ordering},
-        };
-        let next = AtomicUsize::new(0);
-        let found = Mutex::new(Vec::with_capacity(unique.len()));
-        let workers = unique.len().min(6);
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| loop {
-                    let idx = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(path) = unique.get(idx) else {
-                        break;
-                    };
-                    if let Some(java) = inspect(path) {
-                        found.lock().unwrap_or_else(|e| e.into_inner()).push(java);
-                    }
-                });
-            }
-        });
-        found.into_inner().unwrap_or_else(|e| e.into_inner())
-    };
+    let mut result: Vec<JavaInstallation> = crate::core::util::par_map(&unique, 6, |_, path| inspect(path))
+        .into_iter()
+        .flatten()
+        .collect();
     result.sort_by(|a, b| a.major.cmp(&b.major).then_with(|| a.path.cmp(&b.path)));
     result
 }
@@ -92,10 +108,6 @@ pub fn find_for_major(major: u32, arch: &str) -> Option<JavaInstallation> {
     find_all()
         .into_iter()
         .find(|java| java.major == major && same_arch(&java.arch, arch))
-}
-
-pub fn compatible_arch(arch: &str) -> bool {
-    same_arch(arch, std::env::consts::ARCH)
 }
 
 pub fn same_arch(a: &str, b: &str) -> bool {
@@ -174,6 +186,7 @@ pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(resolved, (stamp, found.clone()));
+    persist_disk_cache();
     Some(found)
 }
 

@@ -19,22 +19,14 @@
   --radius-lg: 4px;
   --radius-xl: 6px;
 
-  /* Spacing: a 4px grid. 2 and 6 only inside small controls; layout steps
-     are 8, 12, 16, 24, 32, 48. Every gap, padding and margin is one of these. */
-  --space-1: 4px;
+  /* Spacing: a 4px grid. */
   --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
   --space-12: 48px;
 
   --dur-fast: 120ms;
   --dur: 200ms;
   --dur-slow: 300ms;
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 
   --sidebar-w: 232px;
   --toolbar-h: 68px;
@@ -264,20 +256,6 @@
 :root[data-theme="dark"] {
   --hill-far: #142a1a;
   --hill-near: #102415;
-}
-
-.hero.night {
-  --hero: #173521;
-  --hero-cloud: #1d3c26;
-  --hill-far: #142f1c;
-  --hill-near: #102818;
-}
-
-:root[data-theme="dark"] .hero.night {
-  --hero: #13291a;
-  --hero-cloud: #183220;
-  --hill-far: #102316;
-  --hill-near: #0d1d12;
 }
 
 .stage.night {

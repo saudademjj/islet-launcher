@@ -134,6 +134,7 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
     type NeedEntry = { dep: string; row?: ModRow; state: "on" | "off" | "missing" };
     type RowAudit = { needs: NeedEntry[]; missing: NeedEntry[]; dups: ModRow[]; badLoader: boolean; hasIssue: boolean };
     const audits = new Map<string, RowAudit>();
+    const neededByMap = new Map<string, ModRow[]>();
     const updates: ModRow[] = [];
     let disabled = 0;
     let brokenCount = 0;
@@ -145,6 +146,15 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
       const rowNeeds: NeedEntry[] = [];
       for (const dep of row.meta?.depends ?? []) {
         const by = suppliers.get(dep) ?? [];
+        for (const sup of by) {
+          if (sup === row) continue;
+          let dependents = neededByMap.get(sup.mod.name);
+          if (!dependents) {
+            dependents = [];
+            neededByMap.set(sup.mod.name, dependents);
+          }
+          if (!dependents.includes(row)) dependents.push(row);
+        }
         const on = by.find((other) => other.mod.enabled);
         const provider = on ?? by[0];
         if (provider) {
@@ -161,10 +171,10 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
       if (hasIssue) brokenCount++;
       audits.set(row.mod.name, { needs: rowNeeds, missing, dups, badLoader, hasIssue });
     }
-    return { rows, suppliers, audits, updates, disabled, brokenCount };
+    return { rows, suppliers, audits, neededByMap, updates, disabled, brokenCount };
   }, [s.mods, s.insights.byFile, metas, instance.loader, instance.versionId, plugins]);
 
-  const { rows, suppliers, audits, updates, disabled, brokenCount } = analysis;
+  const { rows, suppliers, audits, neededByMap, updates, disabled, brokenCount } = analysis;
   const shown = useMemo(() => {
     const words = queryWords(deferredQuery);
     return rows.filter((row) => {
@@ -523,7 +533,7 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
                         badLoader={badLoader}
                         duplicates={dups}
                         needs={rowNeeds}
-                        neededBy={rows.filter((other) => other !== row && row.meta && (other.meta?.depends ?? []).some((dep) => (suppliers.get(dep) ?? []).includes(row)))}
+                        neededBy={neededByMap.get(row.mod.name) ?? []}
                         onFind={(dep) => browse("mod", dep)}
                         onOpenUrl={(url) => void s.openUrl(url)}
                       />

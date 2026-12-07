@@ -66,16 +66,6 @@ struct ManifestCache {
     manifest: VersionManifest,
 }
 
-pub fn find_version<'a>(
-    manifest: &'a VersionManifest,
-    version_id: &str,
-) -> Option<&'a VersionSummary> {
-    manifest
-        .versions
-        .iter()
-        .find(|version| version.id == version_id)
-}
-
 /// Metadata always comes from Mojang, never from a mirror. If the network is
 /// down we fall back to the last cached manifest.
 pub async fn load_manifest(

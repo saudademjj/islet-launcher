@@ -100,9 +100,15 @@ impl AppServices {
     pub async fn remote_connect(&self, id: &str, mut target: Target, secret: Option<String>) -> AppResult<Probe> {
         self.instances.get(id)?;
         let previous = remote::load(&self.paths, id);
-        // Changing the host or port means a new host key.
-        if previous.as_ref().is_some_and(|p| p.host != target.host || p.port != target.port) {
-            target.fingerprint = None;
+        // Preserve the pinned host key whenever host and port are unchanged so
+        // an IPC call omitting `fingerprint` can never silently unpin a server;
+        // only changing host/port or calling `remote_forget` resets the pin.
+        if let Some(prev) = &previous {
+            if prev.host != target.host || prev.port != target.port {
+                target.fingerprint = None;
+            } else if prev.fingerprint.is_some() {
+                target.fingerprint = prev.fingerprint.clone();
+            }
         }
         target.deployed_at = previous.as_ref().and_then(|p| p.deployed_at).filter(|_| previous.as_ref().is_some_and(|p| p.host == target.host && p.dir == target.dir));
         let secret = secret.filter(|s| !s.is_empty()).or_else(|| self.remote_secret(id));

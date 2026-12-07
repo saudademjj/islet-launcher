@@ -785,6 +785,10 @@ impl LoopbackFlow {
             }
             match self.server.recv_timeout(Duration::from_millis(500)) {
                 Ok(Some(request)) => {
+                    if *request.method() != tiny_http::Method::Get {
+                        respond(request, 405, crate::core::i18n::pick("不支持该请求方式", "Method not allowed"));
+                        continue;
+                    }
                     let request_url = request.url().to_string();
                     let parsed = Url::parse(&format!("http://localhost{request_url}"));
                     let Ok(parsed) = parsed else {
@@ -797,20 +801,18 @@ impl LoopbackFlow {
                     }
                     let params: HashMap<String, String> =
                         parsed.query_pairs().into_owned().collect::<HashMap<_, _>>();
+                    let state = params.get("state").cloned().unwrap_or_default();
+                    if state != self.state {
+                        // Ignore stray / cross-origin callbacks without aborting the real OAuth login.
+                        respond(request, 400, crate::core::i18n::pick("登录状态校验失败，请重试。", "The sign-in state check failed; try again."));
+                        continue;
+                    }
                     if let Some(error) = params.get("error") {
                         respond(request, 400, crate::core::i18n::pick("登录未完成，可以关闭此页面。", "Sign-in didn't finish. You can close this page."));
                         return Err(AppError::detail(
                             "auth_denied",
                             crate::core::i18n::pick("登录未完成，请重试。", "Sign-in didn't finish; try again."),
                             error.clone(),
-                        ));
-                    }
-                    let state = params.get("state").cloned().unwrap_or_default();
-                    if state != self.state {
-                        respond(request, 400, crate::core::i18n::pick("登录状态校验失败，请重试。", "The sign-in state check failed; try again."));
-                        return Err(AppError::new(
-                            "auth_state",
-                            crate::core::i18n::pick("登录状态校验失败，请重新登录。", "The sign-in state check failed; sign in again."),
                         ));
                     }
                     let Some(code) = params.get("code").cloned() else {
@@ -841,8 +843,14 @@ fn respond(request: tiny_http::Request, status: u16, message: &str) {
          <p>{message}</p></body></html>"
     );
     let mut response = Response::from_string(html).with_status_code(status);
-    if let Ok(header) = Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..]) {
-        response = response.with_header(header);
+    for (name, value) in [
+        (&b"Content-Type"[..], &b"text/html; charset=utf-8"[..]),
+        (&b"Cache-Control"[..], &b"no-store"[..]),
+        (&b"Referrer-Policy"[..], &b"no-referrer"[..]),
+    ] {
+        if let Ok(header) = Header::from_bytes(name, value) {
+            response = response.with_header(header);
+        }
     }
     let _ = request.respond(response);
 }

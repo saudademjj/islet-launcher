@@ -349,7 +349,12 @@ async fn guest_link(cli: PathBuf, rpc_port: u16, local_port: u16, me: Profile, m
     let note = |problem: Option<String>| lock(&scaffold.link).problem = problem;
     let (host_ip, service_port) = loop {
         let found = easytier::query(&cli, rpc_port, &["peer", "list"]).await.ok().and_then(|value| {
-            health::peers(&value).into_iter().find_map(|peer| scaffolding::service_port(&peer.hostname).filter(|_| !peer.local && !peer.ipv4.is_empty()).map(|port| (peer.ipv4, port)))
+            health::peers(&value).into_iter().find_map(|peer| {
+                let ip: Ipv4Addr = peer.ipv4.parse().ok()?;
+                scaffolding::service_port(&peer.hostname)
+                    .filter(|_| !peer.local)
+                    .map(|port| (ip.to_string(), port))
+            })
         });
         if let Some(found) = found {
             break found;

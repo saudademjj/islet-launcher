@@ -266,6 +266,25 @@ export function SettingsPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [dirty]);
   const changes = (Object.keys(saved) as (keyof Form)[]).filter((key) => fieldChanged(form, saved, key)).length;
+  const curseforgeKeyField = (
+    <Field
+      label="CurseForge API Key"
+      action={
+        <button type="button" className="link" onClick={() => void s.openUrl("https://console.curseforge.com/")}>
+          {t("申请 API Key", "Get API key")}
+        </button>
+      }
+    >
+      <Input
+        mono
+        type="password"
+        autoComplete="off"
+        value={form.curseforgeKey}
+        placeholder={builtInCurseforge ? t("默认", "Default") : "$2a$10$…"}
+        onChange={(e) => set({ curseforgeKey: e.target.value })}
+      />
+    </Field>
+  );
 
   return (
     <>
@@ -515,25 +534,7 @@ export function SettingsPage() {
                 )}
               </div>
             </Field>
-            {!builtInCurseforge && (
-              <Field
-                label="CurseForge API Key"
-                action={
-                  <button type="button" className="link" onClick={() => void s.openUrl("https://console.curseforge.com/")}>
-                    {t("申请 API Key", "Get API key")}
-                  </button>
-                }
-              >
-                <Input
-                  mono
-                  type="password"
-                  autoComplete="off"
-                  value={form.curseforgeKey}
-                  placeholder="$2a$10$…"
-                  onChange={(e) => set({ curseforgeKey: e.target.value })}
-                />
-              </Field>
-            )}
+            {!builtInCurseforge && curseforgeKeyField}
             <Field label={t("数据目录", "Data folder")}>
               <div className="row wrap">
                 <div className="path-box mono selectable truncate">{s.appInfo.dataDir}</div>
@@ -564,25 +565,7 @@ export function SettingsPage() {
                     <Presets values={[8, 16, 32, 64]} current={concurrency} label={(n) => String(n)} onPick={(n) => set({ concurrency: String(n) })} />
                   </div>
                 </Field>
-                {builtInCurseforge && (
-                  <Field
-                    label="CurseForge API Key"
-                    action={
-                      <button type="button" className="link" onClick={() => void s.openUrl("https://console.curseforge.com/")}>
-                        {t("申请 API Key", "Get API key")}
-                      </button>
-                    }
-                  >
-                    <Input
-                      mono
-                      type="password"
-                      autoComplete="off"
-                      value={form.curseforgeKey}
-                      placeholder={t("默认", "Default")}
-                      onChange={(e) => set({ curseforgeKey: e.target.value })}
-                    />
-                  </Field>
-                )}
+                {builtInCurseforge && curseforgeKeyField}
               </>
             )}
           </Section>

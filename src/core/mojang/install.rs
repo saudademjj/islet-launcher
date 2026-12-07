@@ -115,7 +115,9 @@ pub async fn build_plan(
             .downloads
             .as_ref()
             .and_then(|downloads| downloads.artifact.as_ref())
-            && let Some(relative) = version::artifact_path(library) {
+            && let Some(relative) = version::artifact_path(library)
+            && crate::core::java::runtime::safe_archive_path(&relative).is_ok()
+        {
                 let dest = paths.library_path(&relative);
                 if seen_dest.insert(dest.clone()) {
                     let official_url = artifact
@@ -146,7 +148,9 @@ pub async fn build_plan(
                 .clone()
                 .or_else(|| version::artifact_path(library))
                 .or_else(|| version::maven_path(&library.name));
-            if let Some(relative) = relative {
+            if let Some(relative) = relative
+                && crate::core::java::runtime::safe_archive_path(&relative).is_ok()
+            {
                 let dest = paths.library_path(&relative);
                 if seen_dest.insert(dest.clone()) {
                     let official_url = native
@@ -175,7 +179,10 @@ pub async fn build_plan(
 
     let mut seen_assets = HashSet::new();
     for object in asset_index.objects.values() {
-        if object.hash.len() < 2 || !seen_assets.insert(object.hash.clone()) {
+        if object.hash.len() != 40
+            || !object.hash.bytes().all(|b| b.is_ascii_hexdigit())
+            || !seen_assets.insert(object.hash.clone())
+        {
             continue;
         }
         let prefix = &object.hash[0..2];
@@ -201,9 +208,16 @@ pub async fn build_plan(
         .logging
         .as_ref()
         .and_then(|logging| logging.client.as_ref())
-        && let Some(url) = logging.file.url.clone() {
+        && let Some(url) = logging.file.url.clone()
+    {
             let file_name = version::log_config_name(logging);
-            let dest = paths.assets.join("log_configs").join(file_name);
+            let safe_name = crate::core::util::safe_child_name(
+                &file_name,
+                "logging_config",
+                "日志配置文件名无效。",
+                "Invalid logging config filename.",
+            )?;
+            let dest = paths.assets.join("log_configs").join(safe_name);
             let task = DownloadTask::new(
                 crate::core::i18n::pick("日志配置", "Logging config"),
                 url.clone(),

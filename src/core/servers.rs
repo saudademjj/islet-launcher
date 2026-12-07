@@ -165,7 +165,7 @@ pub mod nbt {
                 9 => {
                     let kind = self.array::<1>()?[0];
                     let n = self.len(1)?;
-                    if kind == 0 && n > 0 {
+                    if kind > 12 || (kind == 0 && n > 0) {
                         return Err(invalid(crate::core::i18n::pick("列表元素类型无效", "invalid list element type")));
                     }
                     let mut items = Vec::with_capacity(n.min(1024));
@@ -213,20 +213,31 @@ pub mod nbt {
     pub fn write(name: &str, root: &Tag) -> Vec<u8> {
         let mut out = vec![root.id()];
         put_string(&mut out, name);
-        put_payload(&mut out, root);
+        put_payload(&mut out, root, 0);
         out
     }
 
     fn put_string(out: &mut Vec<u8>, value: &str) {
         let bytes = encode_mutf8(value);
-        // Callers keep strings far below the 64 KiB limit; cut rather than
-        // write a length that does not match.
-        let len = bytes.len().min(u16::MAX as usize);
+        // Callers keep strings far below the 64 KiB limit; if truncated, cut
+        // strictly on a MUTF-8 lead-byte boundary so read-back never corrupts.
+        let mut len = bytes.len().min(u16::MAX as usize);
+        if len < bytes.len() {
+            while len > 0 && (bytes[len] & 0xC0) == 0x80 {
+                len -= 1;
+            }
+        }
         out.extend((len as u16).to_be_bytes());
         out.extend(&bytes[..len]);
     }
 
-    fn put_payload(out: &mut Vec<u8>, tag: &Tag) {
+    fn put_payload(out: &mut Vec<u8>, tag: &Tag, depth: usize) {
+        if depth > MAX_DEPTH {
+            if matches!(tag, Tag::Compound(_)) {
+                out.push(0);
+            }
+            return;
+        }
         match tag {
             Tag::Byte(v) => out.push(*v as u8),
             Tag::Short(v) => out.extend(v.to_be_bytes()),
@@ -243,14 +254,14 @@ pub mod nbt {
                 out.push(items.first().map_or(*kind, Tag::id));
                 out.extend((items.len() as i32).to_be_bytes());
                 for item in items {
-                    put_payload(out, item);
+                    put_payload(out, item, depth + 1);
                 }
             }
             Tag::Compound(entries) => {
                 for (key, value) in entries {
                     out.push(value.id());
                     put_string(out, key);
-                    put_payload(out, value);
+                    put_payload(out, value, depth + 1);
                 }
                 out.push(0);
             }
@@ -269,12 +280,14 @@ pub mod nbt {
         }
     }
 
-    fn continuation(bytes: &[u8], at: usize) -> u32 {
-        bytes.get(at).map_or(0, |byte| (byte & 0x3F) as u32)
+    fn continuation(bytes: &[u8], at: usize) -> Option<u32> {
+        let byte = *bytes.get(at)?;
+        ((byte & 0xC0) == 0x80).then_some((byte & 0x3F) as u32)
     }
 
     /// Java's modified UTF-8 (NUL as two bytes, characters outside the BMP
-    /// as surrogate pairs). Plain UTF-8 written by other tools also decodes.
+    /// as surrogate pairs). Plain UTF-8 written by other tools also decodes;
+    /// truncated or invalid sequences become U+FFFD rather than fabricated chars.
     pub fn decode_mutf8(bytes: &[u8]) -> String {
         if let Ok(text) = std::str::from_utf8(bytes) {
             return text.to_string();
@@ -287,22 +300,35 @@ pub mod nbt {
                 units.push(b as u16);
                 i += 1;
             } else if b & 0xE0 == 0xC0 {
-                units.push((((b & 0x1F) as u32) << 6 | continuation(bytes, i + 1)) as u16);
-                i += 2;
+                if let Some(c1) = continuation(bytes, i + 1) {
+                    units.push((((b & 0x1F) as u32) << 6 | c1) as u16);
+                    i += 2;
+                } else {
+                    units.push(0xFFFD);
+                    i += 1;
+                }
             } else if b & 0xF0 == 0xE0 {
-                let unit = ((b & 0x0F) as u32) << 12
-                    | continuation(bytes, i + 1) << 6
-                    | continuation(bytes, i + 2);
-                units.push(unit as u16);
-                i += 3;
+                if let (Some(c1), Some(c2)) = (continuation(bytes, i + 1), continuation(bytes, i + 2)) {
+                    units.push((((b & 0x0F) as u32) << 12 | c1 << 6 | c2) as u16);
+                    i += 3;
+                } else {
+                    units.push(0xFFFD);
+                    i += 1;
+                }
             } else if b & 0xF8 == 0xF0 {
-                let point = ((b & 0x07) as u32) << 18
-                    | continuation(bytes, i + 1) << 12
-                    | continuation(bytes, i + 2) << 6
-                    | continuation(bytes, i + 3);
-                let mut buf = [0u16; 2];
-                units.extend_from_slice(char::from_u32(point).unwrap_or('\u{FFFD}').encode_utf16(&mut buf));
-                i += 4;
+                if let (Some(c1), Some(c2), Some(c3)) = (
+                    continuation(bytes, i + 1),
+                    continuation(bytes, i + 2),
+                    continuation(bytes, i + 3),
+                ) {
+                    let point = ((b & 0x07) as u32) << 18 | c1 << 12 | c2 << 6 | c3;
+                    let mut buf = [0u16; 2];
+                    units.extend_from_slice(char::from_u32(point).unwrap_or('\u{FFFD}').encode_utf16(&mut buf));
+                    i += 4;
+                } else {
+                    units.push(0xFFFD);
+                    i += 1;
+                }
             } else {
                 units.push(0xFFFD);
                 i += 1;
@@ -481,6 +507,21 @@ pub fn edit(paths: &AppPaths, id: &str, change: ServerEdit) -> AppResult<()> {
     atomic_write(&path, &bytes)
 }
 
+fn parse_digits_u16(s: &str) -> Option<u16> {
+    (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| s.parse::<u16>().ok())
+        .flatten()
+}
+
+fn valid_hostname(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && !host.starts_with(['.', '-'])
+        && !host.ends_with('.')
+        && !host.contains("..")
+        && host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
 /// Host and optional port as players type them: `host`, `host:port`,
 /// `[v6]:port`, or a bare IPv6 literal.
 pub fn parse_address(address: &str) -> AppResult<(String, Option<u16>)> {
@@ -509,15 +550,9 @@ pub fn parse_address(address: &str) -> AppResult<(String, Option<u16>)> {
         (address, None)
     };
     let port = port
-        .map(|port| port.parse::<u16>().ok().filter(|port| *port > 0).ok_or_else(bad))
+        .map(|port| parse_digits_u16(port).filter(|port| *port > 0).ok_or_else(bad))
         .transpose()?;
-    // Host names: letters (including other scripts), digits, dots, dashes.
-    let valid_name = |host: &str| {
-        host.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
-            && !host.starts_with('.')
-            && !host.contains("..")
-    };
-    if host.is_empty() || host.len() > 253 || !(is_v6(host) || valid_name(host)) {
+    if host.is_empty() || host.len() > 253 || !(is_v6(host) || valid_hostname(host)) {
         return Err(bad());
     }
     Ok((host.to_string(), port))
@@ -527,6 +562,12 @@ const DNS_OVER_HTTPS: [&str; 2] = [
     "https://dns.alidns.com/resolve",
     "https://cloudflare-dns.com/dns-query",
 ];
+
+const SRV_CACHE_TTL: Duration = Duration::from_secs(300);
+
+type SrvCacheEntry = (Instant, Option<(String, u16)>);
+static SRV_CACHE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, SrvCacheEntry>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// Where to connect: the address's own port, else the SRV record of a host
 /// name, else port 25565 — the order the game itself uses.
@@ -541,45 +582,86 @@ pub async fn resolve(http: &reqwest::Client, address: &str) -> AppResult<(String
     Ok(lookup_srv(http, &host).await.unwrap_or((host, DEFAULT_PORT)))
 }
 
+async fn query_doh(http: &reqwest::Client, endpoint: &str, name: &str) -> Option<Option<(String, u16)>> {
+    let body = http
+        .get(endpoint)
+        .query(&[("name", name), ("type", "SRV")])
+        .header("accept", "application/dns-json")
+        .timeout(Duration::from_millis(2500))
+        .send()
+        .await
+        .ok()?
+        .json::<Value>()
+        .await
+        .ok()?;
+    match body.get("Status").and_then(Value::as_u64) {
+        Some(0 | 3) => Some(best_srv(&body)),
+        _ => None,
+    }
+}
+
 async fn lookup_srv(http: &reqwest::Client, host: &str) -> Option<(String, u16)> {
+    let key = host.to_ascii_lowercase();
+    if let Some((at, cached)) = SRV_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned()
+        && at.elapsed() < SRV_CACHE_TTL
+    {
+        return cached;
+    }
     let name = format!("_minecraft._tcp.{host}");
-    for endpoint in DNS_OVER_HTTPS {
-        let response = http
-            .get(endpoint)
-            .query(&[("name", name.as_str()), ("type", "SRV")])
-            .header("accept", "application/dns-json")
-            .timeout(Duration::from_millis(2500))
-            .send()
-            .await;
-        let Ok(body) = (match response {
-            Ok(response) => response.json::<Value>().await,
-            Err(_) => continue,
-        }) else {
-            continue;
-        };
-        // NOERROR and NXDOMAIN are answers; anything else asks the next one.
-        match body.get("Status").and_then(Value::as_u64) {
-            Some(0 | 3) => return best_srv(&body),
-            _ => continue,
+    // Race both DoH endpoints concurrently instead of waiting 2.5s sequentially on failure.
+    let f0 = query_doh(http, DNS_OVER_HTTPS[0], &name);
+    let f1 = query_doh(http, DNS_OVER_HTTPS[1], &name);
+    tokio::pin!(f0);
+    tokio::pin!(f1);
+    let resolved = tokio::select! {
+        r0 = &mut f0 => match r0 {
+            Some(ans) => Some(ans),
+            None => f1.await,
+        },
+        r1 = &mut f1 => match r1 {
+            Some(ans) => Some(ans),
+            None => f0.await,
+        },
+    };
+    if let Some(ans) = resolved {
+        let mut cache = SRV_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() > 256 {
+            cache.clear();
         }
+        cache.insert(key, (Instant::now(), ans.clone()));
+        return ans;
     }
     None
 }
 
 /// The record to use: lowest priority, then highest weight.
-fn best_srv(body: &Value) -> Option<(String, u16)> {
+/// Rejects malformed/flag-like hostnames, trailing tokens, and private/loopback IPs.
+pub(crate) fn best_srv(body: &Value) -> Option<(String, u16)> {
     body.get("Answer")?
         .as_array()?
         .iter()
         .filter(|answer| answer.get("type").and_then(Value::as_u64) == Some(33))
         .filter_map(|answer| {
             let mut parts = answer.get("data")?.as_str()?.split_whitespace();
-            let priority: u16 = parts.next()?.parse().ok()?;
-            let weight: u16 = parts.next()?.parse().ok()?;
-            let port: u16 = parts.next()?.parse().ok()?;
+            let priority = parse_digits_u16(parts.next()?)?;
+            let weight = parse_digits_u16(parts.next()?)?;
+            let port = parse_digits_u16(parts.next()?)?;
             let target = parts.next()?.trim_end_matches('.');
-            (!target.is_empty() && target.len() <= 253 && port > 0)
-                .then(|| (priority, std::cmp::Reverse(weight), target.to_string(), port))
+            if parts.next().is_some() || port == 0 || !valid_hostname(target) {
+                return None;
+            }
+            // Reject IP literals or localhost targets returned by external SRV records.
+            if target.parse::<std::net::IpAddr>().is_ok()
+                || target.eq_ignore_ascii_case("localhost")
+                || target.to_ascii_lowercase().ends_with(".localhost")
+            {
+                return None;
+            }
+            Some((priority, std::cmp::Reverse(weight), target.to_string(), port))
         })
         .min_by_key(|(priority, weight, ..)| (*priority, *weight))
         .map(|(_, _, target, port)| (target, port))
@@ -628,7 +710,7 @@ fn invalid_data(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
 
-fn put_varint(out: &mut Vec<u8>, value: i32) {
+pub(crate) fn put_varint(out: &mut Vec<u8>, value: i32) {
     let mut value = value as u32;
     loop {
         if value & !0x7F == 0 {
@@ -640,11 +722,14 @@ fn put_varint(out: &mut Vec<u8>, value: i32) {
     }
 }
 
-fn take_varint(cursor: &mut &[u8]) -> io::Result<i32> {
+pub(crate) fn take_varint(cursor: &mut &[u8]) -> io::Result<i32> {
     let mut value = 0u32;
     for shift in 0..5 {
         let (&byte, rest) = cursor.split_first().ok_or_else(|| invalid_data("truncated varint"))?;
         *cursor = rest;
+        if shift == 4 && byte & 0xF0 != 0 {
+            return Err(invalid_data("varint overflow"));
+        }
         value |= ((byte & 0x7F) as u32) << (7 * shift);
         if byte & 0x80 == 0 {
             return Ok(value as i32);
@@ -657,6 +742,9 @@ async fn read_varint(stream: &mut TcpStream) -> io::Result<i32> {
     let mut value = 0u32;
     for shift in 0..5 {
         let byte = stream.read_u8().await?;
+        if shift == 4 && byte & 0xF0 != 0 {
+            return Err(invalid_data("varint overflow"));
+        }
         value |= ((byte & 0x7F) as u32) << (7 * shift);
         if byte & 0x80 == 0 {
             return Ok(value as i32);

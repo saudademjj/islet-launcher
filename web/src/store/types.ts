@@ -147,7 +147,7 @@ export type InstanceState = "running" | "starting" | "installing" | "queued" | "
 export const MAX_LOG_LINES = 5000;
 export const MOTION_KEY = "mc-launcher.reduce-motion";
 
-export function readReduceMotion(): boolean {
+function readReduceMotion(): boolean {
   try {
     return localStorage.getItem(MOTION_KEY) === "1";
   } catch {
@@ -360,7 +360,7 @@ export type Store = State & Actions;
 export type SliceSet = (partial: Partial<Store> | ((state: Store) => Partial<Store>)) => void;
 export type SliceGet = () => Store;
 
-export const emptySettings: Settings = {
+const emptySettings: Settings = {
   schemaVersion: 3,
   clientId: "",
   downloadSource: "official",

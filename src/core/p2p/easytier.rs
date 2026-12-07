@@ -356,7 +356,12 @@ pub fn room_nodes_with(mut nodes: Vec<String>, remote: &Remote) -> Vec<String> {
 
 /// The name other players see: ASCII letters, digits, `_` and `-`.
 pub fn hostname(name: &str) -> String {
-    let clean: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')).take(32).collect();
+    let clean: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        .skip_while(|&c| c == '-')
+        .take(32)
+        .collect();
     if clean.is_empty() {
         format!("mcl-{}", &uuid::Uuid::new_v4().simple().to_string()[..6])
     } else if clean.starts_with("PublicServer") {

@@ -115,7 +115,8 @@ function remember(id: string) {
 
 // ----- data ------------------------------------------------------------------
 
-/** Saves of every installed world, read once when the palette opens. */
+/** Saves of installed worlds, reusing the shared world-list cache and committing
+    in one batched state update instead of firing 12 uncached sequential re-renders. */
 function useAllSaves(instances: Instance[]): Record<string, WorldList> {
   const [saves, setSaves] = useState<Record<string, WorldList>>({});
   const ids = instances
@@ -125,11 +126,18 @@ function useAllSaves(instances: Instance[]): Record<string, WorldList> {
     .join(",");
   useEffect(() => {
     let live = true;
-    for (const id of ids.split(",").filter(Boolean)) {
-      call<WorldList>("list_worlds", { id })
-        .then((list) => live && setSaves((all) => ({ ...all, [id]: list })))
-        .catch(() => {});
-    }
+    const list = ids.split(",").filter(Boolean);
+    if (list.length === 0) return;
+    void import("../lib/worlds").then(({ loadWorlds }) =>
+      Promise.all(list.map((id) => loadWorlds(id).then((w) => [id, w] as const).catch(() => null))).then((entries) => {
+        if (!live) return;
+        const next: Record<string, WorldList> = {};
+        for (const entry of entries) {
+          if (entry) next[entry[0]] = entry[1];
+        }
+        setSaves(next);
+      }),
+    );
     return () => {
       live = false;
     };

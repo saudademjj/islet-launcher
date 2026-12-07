@@ -1,5 +1,5 @@
 import { AnimatePresence, m } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import type { ContentKind, Instance, ModProject } from "../../api/types";
 import { Icon, type IconName } from "../../components/Icon";
@@ -135,25 +135,37 @@ export function BrowseTab({ instance, busy }: { instance: Instance; busy: boolea
   useEffect(() => {
     if (kind === "mod" && !vanilla && s.mods.length > 0 && !s.insights.checked && !s.insights.loading) void s.inspectMods();
   }, [kind, s.mods.length]);
+  const installedIndex = useMemo(() => {
+    const byProject = new Map<string, { update: boolean; version: string | null }>();
+    for (const info of Object.values(s.insights.byFile)) {
+      if (info && !byProject.has(info.projectId)) {
+        byProject.set(info.projectId, { update: Boolean(info.update), version: info.versionNumber });
+      }
+    }
+    const modSlugs = new Set(s.mods.map((mod) => slugOfFile(mod.name)));
+    const packIds = new Set<string>();
+    for (const info of Object.values(packInsights)) {
+      if (info.kind === kind) packIds.add(info.projectId);
+    }
+    const packList = kind === "shader" ? s.packs?.shaderpacks : kind === "resourcepack" ? s.packs?.resourcepacks : undefined;
+    const packKeys = (packList ?? []).map((pack) => packKey(pack.name));
+    return { byProject, modSlugs, packIds, packKeys };
+  }, [s.insights.byFile, s.mods, packInsights, kind, s.packs]);
+
   const installed = (hit: ModProject): { update: boolean; version: string | null } | null => {
     if (kind === "mod") {
-      const insight = Object.values(s.insights.byFile).find((info) => info?.projectId === hit.project_id);
-      if (insight) return { update: Boolean(insight.update), version: insight.versionNumber };
-      const bySlug = hit.slug && s.mods.some((mod) => slugOfFile(mod.name) === hit.slug);
-      return bySlug ? { update: false, version: null } : null;
+      const insight = installedIndex.byProject.get(hit.project_id);
+      if (insight) return insight;
+      return hit.slug && installedIndex.modSlugs.has(hit.slug) ? { update: false, version: null } : null;
     }
     // Zipped packs identified by hash name their project. Others are matched
     // by name: files start with the pack's ("ComplementaryReimagined_r5.2.zip",
     // "§6Faithful 32x.zip"), so it must begin with its slug or title.
     // Datapacks live per save; the list here does not track them.
     if (kind === "datapack" || kind === "world") return null;
-    if (Object.values(packInsights).some((info) => info.kind === kind && info.projectId === hit.project_id)) return { update: false, version: null };
-    const list = kind === "shader" ? s.packs?.shaderpacks : s.packs?.resourcepacks;
+    if (installedIndex.packIds.has(hit.project_id)) return { update: false, version: null };
     const words = [hit.slug, hit.title].map((w) => packKey(w ?? "")).filter((w) => w.length > 3);
-    const found = list?.some((pack) => {
-      const name = packKey(pack.name);
-      return words.some((w) => name.startsWith(w));
-    });
+    const found = installedIndex.packKeys.some((name) => words.some((w) => name.startsWith(w)));
     return found ? { update: false, version: null } : null;
   };
 

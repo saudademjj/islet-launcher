@@ -2,7 +2,7 @@
 // enter, ease-in to leave, small offsets only. No bounce.
 
 export const EASE_OUT = [0.2, 0.8, 0.2, 1] as const;
-export const EASE_IN = [0.4, 0, 1, 1] as const;
+const EASE_IN = [0.4, 0, 1, 1] as const;
 
 export const fast = { duration: 0.12, ease: EASE_OUT };
 export const normal = { duration: 0.2, ease: EASE_OUT };
@@ -19,12 +19,6 @@ export const pageIn = (direction: number) => ({
   initial: { opacity: 0, y: 12 * Math.sign(direction || 1) },
   animate: { opacity: 1, y: 0, transition: { duration: 0.24, ease: EASE_OUT } },
 });
-
-export const fadeRise = {
-  initial: { opacity: 0, y: 6 },
-  animate: { opacity: 1, y: 0, transition: normal },
-  exit: { opacity: 0, y: 4, transition: { duration: 0.12, ease: EASE_IN } },
-};
 
 export const panelIn = {
   initial: { opacity: 0, y: 10, scale: 0.985 },

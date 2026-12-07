@@ -356,62 +356,107 @@ fn validate_arch(java: &JavaInstallation, arch: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Validate using portable rules, including Windows drive prefixes on Unix.
+/// Validate using portable rules, including Windows drive prefixes, `.`/`..`
+/// segments, empty `//` segments, trailing dots/spaces, control/illegal chars,
+/// and Windows reserved device names (`CON`, `NUL`, `COM1`, etc.).
 pub fn safe_archive_path(name: &str) -> AppResult<PathBuf> {
+    let bad = || AppError::new("archive_path", crate::core::i18n::pick("压缩包包含不安全的路径。", "The archive has an unsafe path."));
     let normalized = name.replace('\\', "/");
-    if normalized.starts_with('/')
-        || normalized.contains(':')
-        || normalized.contains('\0')
-        || normalized.split('/').any(|part| part == "..")
-    {
-        return Err(AppError::new("archive_path", crate::core::i18n::pick("压缩包包含不安全的路径。", "The archive has an unsafe path.")));
+    if normalized.starts_with('/') || normalized.contains(':') || normalized.contains('\0') {
+        return Err(bad());
     }
-    let path = PathBuf::from(normalized);
-    if path.as_os_str().is_empty() {
+    // ZIP directory entries carry a single trailing `/`.
+    let trimmed = normalized.strip_suffix('/').unwrap_or(&normalized);
+    if trimmed.is_empty() {
         return Err(AppError::new("archive_path", crate::core::i18n::pick("压缩包路径为空。", "An archive path is empty.")));
     }
-    Ok(path)
+    for part in trimmed.split('/') {
+        if part.is_empty()
+            || part == "."
+            || part == ".."
+            || part.ends_with(['.', ' '])
+            || part.bytes().any(|b| b < 0x20)
+            || part.contains(['<', '>', '"', '|', '?', '*'])
+            || crate::core::util::is_windows_reserved_name(part)
+        {
+            return Err(bad());
+        }
+    }
+    Ok(PathBuf::from(trimmed))
 }
 
+const MAX_RUNTIME_EXTRACT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
 fn extract_archive(archive: &Path, dest: &Path, cancel: &CancellationToken) -> AppResult<()> {
-    use std::io::{BufReader, BufWriter, Write};
+    use std::io::{BufReader, BufWriter, Read, Write};
     std::fs::create_dir_all(dest)?;
     let file = BufReader::with_capacity(64 * 1024, std::fs::File::open(archive)?);
     if archive.extension().is_some_and(|ext| ext == "zip") {
         let mut zip = zip::ZipArchive::new(file).map_err(|e| {
             AppError::detail("java_extract", crate::core::i18n::pick("无法读取 ZIP 运行时。", "Couldn't read the ZIP runtime."), e.to_string())
         })?;
-        for i in 0..zip.len() {
+        crate::core::util::extract_zip_filtered(
+            &mut zip,
+            dest,
+            MAX_RUNTIME_EXTRACT_BYTES,
+            "java_extract",
+            "Java 运行时压缩包超出 2 GB 或包含符号链接。",
+            "The Java runtime archive exceeds 2 GB or contains symbolic links.",
+            |name| {
+                check_cancel(cancel)?;
+                Ok(Some(safe_archive_path(name)?))
+            },
+        )?;
+    } else {
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        let mut total = 0u64;
+        let mut buf = vec![0u8; 64 * 1024];
+        for entry in tar.entries()? {
             check_cancel(cancel)?;
-            let mut entry = zip
-                .by_index(i)
-                .map_err(|e| AppError::detail("java_extract", crate::core::i18n::pick("ZIP 文件损坏。", "The ZIP file is damaged."), e.to_string()))?;
-            let relative = safe_archive_path(&entry.name().map_err(|e| {
-                AppError::detail("java_extract", crate::core::i18n::pick("ZIP 文件名无效。", "Invalid ZIP file name."), e.to_string())
-            })?)?;
-            if entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-                return Err(AppError::new("archive_path", crate::core::i18n::pick("ZIP 中不允许符号链接。", "Symbolic links aren't allowed in the ZIP.")));
+            let entry = entry?;
+            let raw_path = entry.path()?.to_string_lossy().into_owned();
+            let stripped = raw_path.strip_prefix("./").unwrap_or(&raw_path);
+            if entry.header().entry_type().is_dir() && (stripped.is_empty() || stripped == ".") {
+                continue;
             }
+            if entry.header().entry_type().is_symlink() || entry.header().entry_type().is_hard_link() {
+                return Err(AppError::new("archive_path", crate::core::i18n::pick("运行时压缩包中不允许链接文件。", "Links aren't allowed inside the runtime archive.")));
+            }
+            let relative = safe_archive_path(stripped)?;
             let target = dest.join(relative);
-            if entry.is_dir() {
-                std::fs::create_dir_all(target)?;
+            if entry.header().entry_type().is_dir() {
+                std::fs::create_dir_all(&target)?;
+                continue;
+            }
+            if !entry.header().entry_type().is_file() {
                 continue;
             }
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            let mut output = BufWriter::with_capacity(64 * 1024, std::fs::File::create(&target)?);
-            std::io::copy(&mut entry, &mut output)?;
-            output.flush()?;
-        }
-    } else {
-        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
-        for entry in tar.entries()? {
-            check_cancel(cancel)?;
-            let mut entry = entry?;
-            safe_archive_path(&entry.path()?.to_string_lossy())?;
-            if !entry.unpack_in(dest)? {
-                return Err(AppError::new("archive_path", crate::core::i18n::pick("运行时路径超出安装目录。", "A runtime path points outside the install folder.")));
+            let mode = entry.header().mode().ok();
+            let remaining = MAX_RUNTIME_EXTRACT_BYTES.saturating_sub(total);
+            let mut limited = entry.take(remaining.saturating_add(1));
+            let mut out = BufWriter::with_capacity(64 * 1024, std::fs::File::create(&target)?);
+            let mut copied = 0u64;
+            loop {
+                let n = limited.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n])?;
+                copied = copied.saturating_add(n as u64);
+            }
+            out.flush()?;
+            total = total.saturating_add(copied);
+            if total > MAX_RUNTIME_EXTRACT_BYTES {
+                let _ = std::fs::remove_file(&target);
+                return Err(AppError::new("java_extract", crate::core::i18n::pick("Java 运行时压缩包超出 2 GB。", "The Java runtime archive exceeds 2 GB.")));
+            }
+            #[cfg(unix)]
+            if let Some(mode) = mode {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode & 0o777));
             }
         }
     }

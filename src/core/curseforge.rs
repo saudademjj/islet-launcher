@@ -172,12 +172,20 @@ impl CfFile {
             .map(|hash| hash.value.to_ascii_lowercase())
     }
 
-    /// Official download address returned by the CurseForge API.
+    /// Official download address returned by the CurseForge API, pinned to
+    /// CurseForge's official CDN hosts over HTTPS.
     /// Empty when the author disabled third-party distribution (`downloadUrl: null`).
     pub fn urls(&self) -> Vec<String> {
         self.download_url
             .as_ref()
-            .filter(|url| url.starts_with("https://"))
+            .filter(|raw| {
+                url::Url::parse(raw).is_ok_and(|u| {
+                    u.scheme() == "https"
+                        && u.username().is_empty()
+                        && u.password().is_none()
+                        && matches!(u.host_str(), Some("edge.forgecdn.net" | "mediafilez.forgecdn.net"))
+                })
+            })
             .cloned()
             .into_iter()
             .collect()

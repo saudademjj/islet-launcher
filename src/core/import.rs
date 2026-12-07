@@ -136,8 +136,9 @@ fn prism(dir: &Path) -> Option<ImportCandidate> {
             _ => {}
         }
     }
+    let version_id = version_id.filter(|v| crate::core::fabric::valid_version(v))?;
     let game = [dir.join(".minecraft"), dir.join("minecraft")].into_iter().find(|p| p.is_dir()).unwrap_or_else(|| dir.join(".minecraft"));
-    Some(candidate(dir, name, version_id?, "release".into(), loader, &game, "prism"))
+    Some(candidate(dir, name, version_id, "release".into(), loader, &game, "prism"))
 }
 
 /// `versions/<id>` with `<id>.json`. With version isolation (HMCL, PCL) the
@@ -147,7 +148,7 @@ fn version_folder(dir: &Path) -> Option<ImportCandidate> {
     let json: serde_json::Value = serde_json::from_slice(&fs::read(dir.join(format!("{id}.json"))).ok()?).ok()?;
     let version_type = json.get("type").and_then(|v| v.as_str()).unwrap_or("release").to_string();
     let loader = detect_loader(&json);
-    let version_id = minecraft_version(&json, &id)?;
+    let version_id = minecraft_version(&json, &id).filter(|v| crate::core::fabric::valid_version(v))?;
     let isolated = ["saves", "mods", "options.txt", "config", "resourcepacks"].iter().any(|name| dir.join(name).exists());
     let root = dir.parent().and_then(Path::parent).map(Path::to_path_buf);
     let (game, kind) = match (isolated, root) {
@@ -293,27 +294,12 @@ fn copy_game(from: &Path, to: &Path, version_id: &str) -> AppResult<()> {
         let kind = entry.file_type()?;
         let target = to.join(&name);
         if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
+            crate::core::util::copy_tree(&entry.path(), &target)?;
         } else if kind.is_file() {
             fs::copy(entry.path(), &target)?;
         }
     }
     fs::create_dir_all(to.join("mods"))?;
-    Ok(())
-}
-
-fn copy_tree(from: &Path, to: &Path) -> AppResult<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let target = to.join(entry.file_name());
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &target)?;
-        } else if kind.is_file() {
-            fs::copy(entry.path(), &target)?;
-        }
-    }
     Ok(())
 }
 

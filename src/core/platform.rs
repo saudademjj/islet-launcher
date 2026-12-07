@@ -105,10 +105,6 @@ pub fn normalize_arch(value: &str) -> &str {
     }
 }
 
-pub fn adoptium_arch() -> &'static str {
-    adoptium_arch_for(std::env::consts::ARCH)
-}
-
 /// Adoptium's name for an architecture, also the folder a runtime lives in.
 pub fn adoptium_arch_for(arch: &str) -> &'static str {
     match normalize_arch(arch) {

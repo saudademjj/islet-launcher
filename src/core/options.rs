@@ -49,15 +49,17 @@ pub fn read(paths: &AppPaths, id: &str) -> AppResult<GameOptions> {
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else { continue };
         let value = value.trim().trim_matches('"');
+        let parse_u32 = |s: &str| (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse::<u32>().ok()).flatten();
         match key.trim() {
             "lang" => options.lang = Some(value.to_ascii_lowercase()),
-            "renderDistance" => options.render_distance = value.parse().ok(),
-            "maxFps" => options.max_fps = value.parse().ok(),
-            "guiScale" => options.gui_scale = value.parse().ok(),
+            "renderDistance" => options.render_distance = parse_u32(value),
+            "maxFps" => options.max_fps = parse_u32(value),
+            "guiScale" => options.gui_scale = parse_u32(value),
             "fov" => {
                 options.fov = value
                     .parse::<f64>()
                     .ok()
+                    .filter(|v| v.is_finite())
                     .map(|v| (70.0 + v * 40.0).round().clamp(30.0, 110.0) as u32)
             }
             "fullscreen" => options.fullscreen = value.parse().ok(),
@@ -66,6 +68,7 @@ pub fn read(paths: &AppPaths, id: &str) -> AppResult<GameOptions> {
                 options.volume = value
                     .parse::<f64>()
                     .ok()
+                    .filter(|v| v.is_finite())
                     .map(|v| (v * 100.0).round().clamp(0.0, 100.0) as u32)
             }
             _ => {}
@@ -100,12 +103,21 @@ pub fn write(paths: &AppPaths, id: &str, version_id: &str, patch: &GameOptions) 
     let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
     let mut set = |key: &str, value: String| {
         let line = format!("{key}:{value}");
-        match lines
-            .iter_mut()
-            .find(|line| line.split_once(':').is_some_and(|(k, _)| k.trim() == key))
-        {
-            Some(existing) => *existing = line,
-            None => lines.push(line),
+        // Update the last matching entry (matching `read()`'s last-wins rule)
+        // and drop any shadowed duplicates so `write -> read` always round-trips.
+        let last_pos = lines
+            .iter()
+            .rposition(|line| line.split_once(':').is_some_and(|(k, _)| k.trim() == key));
+        if let Some(pos) = last_pos {
+            lines[pos] = line;
+            let mut idx = 0;
+            lines.retain(|entry| {
+                let keep = idx == pos || !entry.split_once(':').is_some_and(|(k, _)| k.trim() == key);
+                idx += 1;
+                keep
+            });
+        } else {
+            lines.push(line);
         }
     };
     if let Some(lang) = &patch.lang {

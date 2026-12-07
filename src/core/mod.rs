@@ -37,3 +37,5 @@ pub mod settings;
 pub mod storage;
 pub mod update;
 pub mod util;
+#[cfg(test)]
+mod property_tests;

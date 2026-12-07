@@ -35,13 +35,77 @@ pub fn configure(settings: &Settings) -> AppResult<()> {
     Ok(())
 }
 
-/// A client builder with the launcher's user agent and proxy.
+/// Returns `true` when `url` targets a loopback, private, link-local, or
+/// unspecified IP literal (or `localhost`), used to block redirect SSRF.
+pub(crate) fn is_private_or_loopback_host(url: &reqwest::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(host)) => {
+            let lower = host.trim_end_matches('.').to_ascii_lowercase();
+            lower == "localhost" || lower.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => {
+            ip.is_loopback()
+                || ip.is_private()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || ip.is_broadcast()
+                || (ip.octets()[0] == 100 && (ip.octets()[1] & 0b1100_0000) == 64) // CGNAT 100.64.0.0/10
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || (ip.segments()[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
+                || (ip.segments()[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || ip.to_ipv4_mapped().is_some_and(|v4| {
+                    v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+                })
+        }
+        None => true,
+    }
+}
+
+fn redirect_policy() -> reqwest::redirect::Policy {
+    let cf_proxy_host = option_env!("MC_LAUNCHER_CURSEFORGE_URL")
+        .and_then(|u| reqwest::Url::parse(u.trim()).ok())
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error("too many redirects");
+        }
+        let next = attempt.url();
+        let prev = attempt.previous().last();
+        // Never follow HTTPS -> non-HTTPS downgrades.
+        if prev.is_some_and(|u| u.scheme() == "https") && next.scheme() != "https" {
+            return attempt.error("blocked HTTPS downgrade redirect");
+        }
+        // Never follow redirects from public hosts into loopback/private/link-local space.
+        if prev.is_some_and(|u| !is_private_or_loopback_host(u)) && is_private_or_loopback_host(next) {
+            return attempt.error("blocked redirect to private or loopback address");
+        }
+        // Prevent custom `x-api-key` leakage across origins from CurseForge API / proxy.
+        if let Some(prev_url) = prev {
+            let prev_host = prev_url.host_str().unwrap_or("").to_ascii_lowercase();
+            let next_host = next.host_str().unwrap_or("").to_ascii_lowercase();
+            let is_cf_api = prev_host == "api.curseforge.com"
+                || cf_proxy_host.as_deref().is_some_and(|h| h == prev_host);
+            if is_cf_api && (next_host != prev_host || next.scheme() != prev_url.scheme()) {
+                return attempt.error("blocked cross-origin redirect on authenticated API");
+            }
+        }
+        attempt.follow()
+    })
+}
+
+/// A client builder with the launcher's user agent, hardened redirect policy, and proxy.
 pub fn builder() -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder().user_agent(concat!(
-        "saudademjj/islet-launcher/",
-        env!("CARGO_PKG_VERSION"),
-        " (https://github.com/saudademjj/islet-launcher)"
-    ));
+    let builder = reqwest::Client::builder()
+        .https_only(true)
+        .redirect(redirect_policy())
+        .user_agent(concat!(
+            "saudademjj/islet-launcher/",
+            env!("CARGO_PKG_VERSION"),
+            " (https://github.com/saudademjj/islet-launcher)"
+        ));
     match ROUTE.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
         Route::System => builder,
         Route::Direct => builder.no_proxy(),

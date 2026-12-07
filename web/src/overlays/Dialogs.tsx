@@ -1,5 +1,5 @@
 import { m } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import type { Account, Instance } from "../api/types";
 import { Icon } from "../components/Icon";
@@ -81,6 +81,44 @@ export function RecycleBin() {
   );
 }
 
+interface DangerConfirmProps {
+  seed: string;
+  eyebrow: string;
+  title: string;
+  meta?: ReactNode;
+  aside: ReactNode;
+  note: string;
+  cancelLabel?: string;
+  confirmLabel: string;
+  confirmIcon: "trash" | "stop";
+  busy?: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+function DangerConfirm({ seed, eyebrow, title, meta, aside, note, cancelLabel, confirmLabel, confirmIcon, busy, onClose, onConfirm }: DangerConfirmProps) {
+  return (
+    <Modal
+      scene={<SceneHeader seed={seed} tone="danger" eyebrow={eyebrow} title={title} meta={meta} aside={aside} onClose={onClose} />}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {cancelLabel ?? t("取消", "Cancel")}
+          </Button>
+          <Button variant="danger" icon={confirmIcon} busy={busy} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <ul className="facts-list">
+        <li>{note}</li>
+      </ul>
+    </Modal>
+  );
+}
+
 export function DeleteInstance({ instance }: { instance: Instance }) {
   const s = usePick((s) => ({ closeModal: s.closeModal, mutate: s.mutate }));
   const [busy, setBusy] = useState(false);
@@ -92,46 +130,31 @@ export function DeleteInstance({ instance }: { instance: Instance }) {
     if (ok) s.closeModal();
   };
   return (
-    <Modal
-      scene={
-        <SceneHeader
-          seed={instance.id}
-          tone="danger"
-          eyebrow={t("移入回收站", "Move to recycle bin")}
-          title={instance.name}
-          meta={
-            <>
-              <span className="mono">{instance.versionId}</span>
-              <span className="dot" />
-              {loaderLabel(instance.loader)}
-              {instance.playSeconds >= 60 && (
-                <>
-                  <span className="dot" />
-                  {t("已玩 ", "Played ")}{formatPlayTime(instance.playSeconds)}
-                </>
-              )}
-            </>
-          }
-          aside={<Identicon seed={instance.id} size={46} hero />}
-          onClose={s.closeModal}
-        />
-      }
-      onClose={s.closeModal}
-      footer={
+    <DangerConfirm
+      seed={instance.id}
+      eyebrow={t("移入回收站", "Move to recycle bin")}
+      title={instance.name}
+      meta={
         <>
-          <Button variant="ghost" onClick={s.closeModal}>
-            {t("取消", "Cancel")}
-          </Button>
-          <Button variant="danger" icon="trash" busy={busy} onClick={() => void confirmDelete()}>
-            {t("移入回收站", "Move to recycle bin")}
-          </Button>
+          <span className="mono">{instance.versionId}</span>
+          <span className="dot" />
+          {loaderLabel(instance.loader)}
+          {instance.playSeconds >= 60 && (
+            <>
+              <span className="dot" />
+              {t("已玩 ", "Played ")}{formatPlayTime(instance.playSeconds)}
+            </>
+          )}
         </>
       }
-    >
-      <ul className="facts-list">
-        <li>{t("将移入回收站，可随时恢复。", "Moves to the recycle bin. You can restore it at any time.")}</li>
-      </ul>
-    </Modal>
+      aside={<Identicon seed={instance.id} size={46} hero />}
+      note={t("将移入回收站，可随时恢复。", "Moves to the recycle bin. You can restore it at any time.")}
+      confirmLabel={t("移入回收站", "Move to recycle bin")}
+      confirmIcon="trash"
+      busy={busy}
+      onClose={s.closeModal}
+      onConfirm={() => void confirmDelete()}
+    />
   );
 }
 
@@ -157,46 +180,25 @@ export function StopGame({ id }: { id: string }) {
     s.closeModal();
   };
   return (
-    <Modal
-      scene={
-        <SceneHeader
-          seed={id}
-          tone="danger"
-          eyebrow={s.stopping ? t("正在关闭", "Closing") : t("停止游戏", "Stop the game")}
-          title={s.instance.name}
-          meta={
-            <>
-              <span className="mono">{s.instance.versionId}</span>
-              <span className="dot" />
-              {loaderLabel(s.instance.loader)}
-            </>
-          }
-          aside={<Identicon seed={id} size={46} hero />}
-          onClose={s.closeModal}
-        />
-      }
-      onClose={s.closeModal}
-      footer={
+    <DangerConfirm
+      seed={id}
+      eyebrow={s.stopping ? t("正在关闭", "Closing") : t("停止游戏", "Stop the game")}
+      title={s.instance.name}
+      meta={
         <>
-          <Button variant="ghost" onClick={s.closeModal}>
-            {s.stopping ? t("继续等待", "Keep waiting") : t("取消", "Cancel")}
-          </Button>
-          <Button variant="danger" icon="stop" onClick={() => stop(s.stopping)}>
-            {s.stopping ? t("强制结束", "Force quit") : t("停止游戏", "Stop game")}
-          </Button>
+          <span className="mono">{s.instance.versionId}</span>
+          <span className="dot" />
+          {loaderLabel(s.instance.loader)}
         </>
       }
-    >
-      {s.stopping ? (
-        <ul className="facts-list">
-          <li>{t("强制结束可能丢失未保存的进度。", "Force quit can lose unsaved progress.")}</li>
-        </ul>
-      ) : (
-        <ul className="facts-list">
-          <li>{t("停止会先正常保存并退出。", "Stop saves and exits normally first.")}</li>
-        </ul>
-      )}
-    </Modal>
+      aside={<Identicon seed={id} size={46} hero />}
+      note={s.stopping ? t("强制结束可能丢失未保存的进度。", "Force quit can lose unsaved progress.") : t("停止会先正常保存并退出。", "Stop saves and exits normally first.")}
+      cancelLabel={s.stopping ? t("继续等待", "Keep waiting") : undefined}
+      confirmLabel={s.stopping ? t("强制结束", "Force quit") : t("停止游戏", "Stop game")}
+      confirmIcon="stop"
+      onClose={s.closeModal}
+      onConfirm={() => stop(s.stopping)}
+    />
   );
 }
 
@@ -240,15 +242,9 @@ export function QuitConfirm() {
         </>
       }
     >
-      {playing ? (
-        <ul className="facts-list">
-          <li>{t("游戏仍在运行。", "A game is still running.")}</li>
-        </ul>
-      ) : (
-        <ul className="facts-list">
-          <li>{t("立即退出将中断进行中的任务。", "Quit now cancels active tasks.")}</li>
-        </ul>
-      )}
+      <ul className="facts-list">
+        <li>{playing ? t("游戏仍在运行。", "A game is still running.") : t("立即退出将中断进行中的任务。", "Quit now cancels active tasks.")}</li>
+      </ul>
     </Modal>
   );
 }
@@ -256,7 +252,6 @@ export function QuitConfirm() {
 export function DeleteAccount({ account }: { account: Account }) {
   const s = usePick((s) => ({ closeModal: s.closeModal, mutate: s.mutate }));
   const [busy, setBusy] = useState(false);
-  const kind = t("微软账号", "Microsoft account");
   const confirmDelete = async () => {
     if (busy) return;
     setBusy(true);
@@ -265,34 +260,19 @@ export function DeleteAccount({ account }: { account: Account }) {
     if (ok) s.closeModal();
   };
   return (
-    <Modal
-      scene={
-        <SceneHeader
-          seed={account.id}
-          tone="danger"
-          eyebrow={t("删除账号", "Remove account")}
-          title={account.username}
-          meta={kind}
-          aside={<PlayerFace account={account} size={40} />}
-          onClose={s.closeModal}
-        />
-      }
+    <DangerConfirm
+      seed={account.id}
+      eyebrow={t("删除账号", "Remove account")}
+      title={account.username}
+      meta={t("微软账号", "Microsoft account")}
+      aside={<PlayerFace account={account} size={40} />}
+      note={t("将移除本机登录状态，不影响存档。", "Removes local sign-in state. Saves are not affected.")}
+      confirmLabel={t("删除账号", "Remove account")}
+      confirmIcon="trash"
+      busy={busy}
       onClose={s.closeModal}
-      footer={
-        <>
-          <Button variant="ghost" onClick={s.closeModal}>
-            {t("取消", "Cancel")}
-          </Button>
-          <Button variant="danger" icon="trash" busy={busy} onClick={() => void confirmDelete()}>
-            {t("删除账号", "Remove account")}
-          </Button>
-        </>
-      }
-    >
-      <ul className="facts-list">
-        <li>{t("将移除本机登录状态，不影响存档。", "Removes local sign-in state. Saves are not affected.")}</li>
-      </ul>
-    </Modal>
+      onConfirm={() => void confirmDelete()}
+    />
   );
 }
 

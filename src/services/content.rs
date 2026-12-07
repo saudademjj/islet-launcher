@@ -16,7 +16,7 @@ impl AppServices {
     pub fn file_operation(self: &Arc<Self>, id: &str, operation: FileOperation) -> AppResult<()> {
         self.ensure_idle(id)?;
         // Shared files: nothing may be installing or running meanwhile.
-        if matches!(operation, FileOperation::Clean(_) | FileOperation::PurgeRecycle(None)) {
+        if matches!(operation, FileOperation::Clean { .. } | FileOperation::PurgeRecycle { only: None }) {
             self.ensure_all_idle()?;
         }
         lock(&self.operations).insert(id.to_string());
@@ -38,7 +38,7 @@ impl AppServices {
                             crate::core::content::backup(&this.paths, &this.instances.get(&id)?)?;
                         Ok(crate::tr!("备份已保存：{}", "Backup saved: {}", path.display()))
                     }
-                    FileOperation::RestoreBackup(path) => {
+                    FileOperation::RestoreBackup { path } => {
                         let saved = crate::core::content::restore_backup(
                             &this.paths,
                             &this.instances.get(&id)?,
@@ -50,11 +50,11 @@ impl AppServices {
                         this.instances.restore(&id)?;
                         Ok(crate::core::i18n::pick("世界已从回收站恢复。", "World restored from the recycle bin.").into())
                     }
-                    FileOperation::AddMods(paths) => {
+                    FileOperation::AddMods { paths } => {
                         crate::core::content::add_mods(&this.paths, &id, &paths)?;
                         Ok(crate::core::i18n::pick("模组已添加。", "Mods added.").into())
                     }
-                    FileOperation::ToggleMod(name) => {
+                    FileOperation::ToggleMod { name } => {
                         crate::core::content::toggle_mod(&this.paths, &id, &name)?;
                         Ok(crate::core::i18n::pick("模组状态已更新。", "Mod updated.").into())
                     }
@@ -66,17 +66,17 @@ impl AppServices {
                             crate::tr!("已禁用 {count} 个模组。", "Disabled {count} mods.")
                         })
                     }
-                    FileOperation::RecycleMods(names) => {
+                    FileOperation::RecycleMods { names } => {
                         for name in &names {
                             manage::recycle_item(&this.paths, &id, ItemKind::Mod, name, None)?;
                         }
                         Ok(crate::tr!("{} 个模组已移到回收站。", "{} mods moved to the recycle bin.", names.len()))
                     }
-                    FileOperation::ImportPack(path) => {
+                    FileOperation::ImportPack { path } => {
                         this.import_pack(&path)?;
                         Ok(crate::core::i18n::pick("整合包已导入，首次开始游戏时安装。", "Modpack imported; it installs the first time you play.").into())
                     }
-                    FileOperation::InstallModpack(version) => {
+                    FileOperation::InstallModpack { version } => {
                         let key = this.settings.get().effective_curseforge_key();
                         let (file, source) = tokio::runtime::Handle::current().block_on(crate::core::modpacks::download_online(&this.http()?, &key, &this.paths, &version))?;
                         let imported = this.import_pack(&file);
@@ -143,14 +143,14 @@ impl AppServices {
                         }
                         Ok(message)
                     }
-                    FileOperation::DeployServer(options) => this.deploy_server(&id, options, &CancellationToken::new()),
+                    FileOperation::DeployServer { options } => this.deploy_server(&id, options, &CancellationToken::new()),
                     FileOperation::FixServerMods { address } => {
                         let (added, removed) = tokio::runtime::Handle::current().block_on(crate::core::server_mods::fix(&this.http()?, &this.paths, &id, &address, &CancellationToken::new()))?;
                         Ok(crate::tr!("已补齐 {added} 个模组{}，现在可以进服了。", "Added {added} mods{}; you can join now.",
                             if removed > 0 { crate::tr!("，{removed} 个旧版本已移入回收站", ", {removed} old versions moved to the recycle bin") } else { String::new() }))
                     }
-                    FileOperation::UpdatePack(path) => this.update_pack(&id, &path),
-                    FileOperation::UpdateModpackOnline(version) => {
+                    FileOperation::UpdatePack { path } => this.update_pack(&id, &path),
+                    FileOperation::UpdateModpackOnline { version } => {
                         let key = this.settings.get().effective_curseforge_key();
                         let (file, source) = tokio::runtime::Handle::current().block_on(crate::core::modpacks::download_online(&this.http()?, &key, &this.paths, &version))?;
                         let updated = this.update_pack(&id, &file);
@@ -193,7 +193,7 @@ impl AppServices {
                         })
                     }
                     FileOperation::UndoModUpdate => crate::core::modrinth::undo_last_change(&this.paths, &id),
-                    FileOperation::BackupSave(folder) => {
+                    FileOperation::BackupSave { folder } => {
                         let path = manage::backup_save(&this.paths, &id, &folder)?;
                         Ok(crate::tr!("存档已备份：{}", "Save backed up: {}", path.display()))
                     }
@@ -201,7 +201,7 @@ impl AppServices {
                         manage::restore_save(&this.paths, &id, &folder, &backup)?;
                         Ok(crate::core::i18n::pick("存档已恢复，恢复前的存档在回收站里。", "Save restored; the version from before is in the recycle bin.").into())
                     }
-                    FileOperation::ImportSave(path) => {
+                    FileOperation::ImportSave { path } => {
                         let folder = manage::import_save(&this.paths, &id, &path)?;
                         Ok(crate::tr!("存档已导入为「{folder}」。", "Save imported as \"{folder}\"."))
                     }
@@ -209,17 +209,17 @@ impl AppServices {
                         manage::export_save(&this.paths, &id, &folder, &destination)?;
                         Ok(crate::tr!("存档已导出：{}", "Save exported: {}", destination.display()))
                     }
-                    FileOperation::PurgeRecycle(only) => {
+                    FileOperation::PurgeRecycle { only } => {
                         manage::purge_recycle(&this.paths, only.as_deref())?;
                         Ok(if only.is_some() { crate::core::i18n::pick("已永久删除这个世界。", "World deleted for good.").into() } else { crate::core::i18n::pick("回收站已清空。", "Recycle bin emptied.").into() })
                     }
-                    FileOperation::ImportGame(source) => {
+                    FileOperation::ImportGame { source } => {
                         let instance = crate::core::import::import(&this.paths, &this.instances, &source)?;
                         this.set_active_instance(Some(instance.id))?;
                         Ok(crate::tr!("已导入「{}」，开始游戏时会下载所需文件。", "Imported \"{}\"; the files it needs download when you play.", instance.name))
                     }
-                    FileOperation::Clean(what) => {
-                        let freed = manage::clean(&this.paths, &this.instances.list(), &this.instances.recycled(), &what)?;
+                    FileOperation::Clean { target } => {
+                        let freed = manage::clean(&this.paths, &this.instances.list(), &this.instances.recycled(), &target)?;
                         Ok(crate::tr!("已释放 {}。", "Freed {}.", human_bytes(freed)))
                     }
                 }

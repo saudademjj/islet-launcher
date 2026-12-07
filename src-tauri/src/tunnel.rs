@@ -153,21 +153,31 @@ pub fn tunnel_status(state: State<'_, Tunnels>, id: String) -> Result<Status, Er
         .try_wait()
         .map_err(|e| fail(&e.to_string()))?
         .is_none();
-    let detail = std::fs::read_to_string(&tunnel.log)
-        .unwrap_or_default()
-        .chars()
-        .rev()
-        .take(4000)
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect();
+    let detail = read_log_tail(&tunnel.log, 16 * 1024, 4000);
     let status = Status {
         running,
         address: tunnel.address.clone(),
         detail,
     };
     Ok(status)
+}
+
+fn read_log_tail(path: &std::path::Path, max_bytes: u64, max_chars: usize) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    if len > max_bytes && file.seek(SeekFrom::Start(len - max_bytes)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::with_capacity(len.min(max_bytes) as usize);
+    if file.take(max_bytes).read_to_end(&mut buf).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let tail: Vec<char> = text.chars().rev().take(max_chars).collect();
+    tail.into_iter().rev().collect()
 }
 #[tauri::command]
 pub fn stop_tunnel(state: State<'_, Tunnels>, id: String) -> Result<(), ErrorPayload> {

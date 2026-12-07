@@ -291,7 +291,7 @@ fn main() {
                 &services,
                 &rx,
                 &id,
-                FileOperation::RestoreBackup(backup_path.clone()),
+                FileOperation::RestoreBackup { path: backup_path.clone() },
             );
             println!("  restore while file held open: {locked:?}");
             println!(
@@ -312,7 +312,7 @@ fn main() {
             &services,
             &rx,
             &id,
-            FileOperation::RestoreBackup(backup_path),
+            FileOperation::RestoreBackup { path: backup_path },
         );
         println!("  restore after release: {restored:?}");
         println!(

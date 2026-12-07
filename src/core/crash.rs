@@ -295,14 +295,15 @@ fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
 /// for the system. Keeps 512 MB steps and the instance-configuration limits.
 pub fn clamp_memory_mb(suggested: u32, total_mb: u64) -> u32 {
     let suggested = suggested.clamp(512, 32768);
-    if total_mb == 0 {
-        return suggested;
-    }
-    let usable = total_mb
-        .saturating_sub(1024)
-        .min(total_mb.saturating_mul(3) / 4)
-        .clamp(512, 32768);
-    let capped = suggested.min(usable as u32);
+    let capped = if total_mb == 0 {
+        suggested
+    } else {
+        let usable = total_mb
+            .saturating_sub(1024)
+            .min(total_mb.saturating_mul(3) / 4)
+            .clamp(512, 32768);
+        suggested.min(usable as u32)
+    };
     ((capped / 512).max(1) * 512).min(32768)
 }
 
@@ -392,7 +393,7 @@ fn memory_diagnosis(lower: &str, total_mb: u64) -> Option<Diagnosis> {
     None
 }
 
-fn current_memory_mb(lower: &str) -> Option<u32> {
+pub(crate) fn current_memory_mb(lower: &str) -> Option<u32> {
     let mut from = 0;
     while let Some(haystack) = lower.get(from..) {
         let Some(offset) = haystack.find("-xmx") else {
@@ -404,11 +405,13 @@ fn current_memory_mb(lower: &str) -> Option<u32> {
         if digits > 0
             && let Ok(value) = rest[..digits].parse::<u64>()
         {
-            let unit = rest.as_bytes().get(digits).copied().unwrap_or(b'm');
+            let unit = rest.as_bytes().get(digits).copied().unwrap_or(b' ');
             let mb = match unit {
                 b'g' => value.saturating_mul(1024),
+                b'm' => value,
                 b'k' => value / 1024,
-                _ => value,
+                // JVM interprets bare `-Xmx<N>` or `-Xmx<N>b` in bytes.
+                _ => value / (1024 * 1024),
             };
             if mb >= 256 {
                 return Some(mb.min(32768) as u32);
@@ -422,11 +425,24 @@ fn current_memory_mb(lower: &str) -> Option<u32> {
     }
 
     // Newer launcher logs also record the resolved heap in the header.
-    let offset = lower.find("memory=")?;
-    let rest = &lower[offset + "memory=".len()..];
-    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-    let value = rest.get(..digits)?.parse::<u32>().ok()?;
-    (value >= 256).then_some(value.min(32768))
+    let mut mem_from = 0;
+    while let Some(haystack) = lower.get(mem_from..) {
+        let Some(offset) = haystack.find("memory=") else {
+            break;
+        };
+        let start = mem_from + offset + "memory=".len();
+        let rest = &lower[start..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if digits > 0
+            && let Ok(value) = rest[..digits].parse::<u32>()
+            && value >= 256
+        {
+            return Some(value.min(32768));
+        }
+        let step = rest.chars().next().map_or(1, char::len_utf8);
+        mem_from = start + step;
+    }
+    None
 }
 
 fn fabric_missing(lower: &str, text: &str) -> Vec<String> {

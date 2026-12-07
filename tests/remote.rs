@@ -165,7 +165,7 @@ fn deploy_manage_update_and_join() {
     assert!(runtime.block_on(Session::connect(&forged, None)).is_err(), "a changed host key must stop the connection");
 
     // Deploy: Java 17 goes on the host, the server starts and answers.
-    services.file_operation(&world.id, FileOperation::DeployServer(DeployOptions { accept_eula: true, world: None })).unwrap();
+    services.file_operation(&world.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
     println!("deploy: {}", operation(&events, &runtime));
     assert!(host_dir.join("java/bin/java").exists(), "Java 17 was installed in the server folder");
     let status = runtime.block_on(services.remote_status(&world.id)).unwrap();
@@ -195,7 +195,7 @@ fn deploy_manage_update_and_join() {
     let properties = std::fs::read_to_string(host_dir.join("server.properties")).unwrap();
     std::fs::write(host_dir.join("server.properties"), properties.replace("motd=", "motd=kept-by-host ")).unwrap();
     std::fs::write(host_dir.join("mods/stale.jar"), b"old").unwrap();
-    services.file_operation(&world.id, FileOperation::DeployServer(DeployOptions { accept_eula: true, world: None })).unwrap();
+    services.file_operation(&world.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
     println!("update: {}", operation(&events, &runtime));
     assert!(std::fs::read_to_string(host_dir.join("server.properties")).unwrap().contains("kept-by-host"));
     assert!(host_dir.join("world/level.dat").exists());
@@ -207,7 +207,7 @@ fn deploy_manage_update_and_join() {
 
     // A friend imports the pack: nothing is missing until a mod goes.
     let before: Vec<String> = services.snapshot().instances.into_iter().map(|i| i.id).collect();
-    services.file_operation(&world.id, FileOperation::ImportPack(pack.into())).unwrap();
+    services.file_operation(&world.id, FileOperation::ImportPack { path: pack.into() }).unwrap();
     operation(&events, &runtime);
     let friend = services.snapshot().instances.into_iter().find(|i| !before.contains(&i.id)).expect("the imported world");
     services.install_instance(&friend.id).unwrap();
@@ -299,7 +299,7 @@ fn paper_project_kit_and_deploy() {
         ..Target::default()
     };
     runtime.block_on(services.remote_connect(&project.id, target, None)).unwrap();
-    services.file_operation(&project.id, FileOperation::DeployServer(DeployOptions { accept_eula: true, world: None })).unwrap();
+    services.file_operation(&project.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
     println!("deploy: {}", operation(&events, &runtime));
     let status = runtime.block_on(services.remote_status(&project.id)).unwrap();
     assert!(status.state.running && status.state.ready, "{status:?}");
@@ -309,7 +309,7 @@ fn paper_project_kit_and_deploy() {
 
     // A plugin removed in the launcher leaves the host on update.
     std::fs::write(host_dir.join("plugins/stale.jar"), b"old").unwrap();
-    services.file_operation(&project.id, FileOperation::DeployServer(DeployOptions { accept_eula: true, world: None })).unwrap();
+    services.file_operation(&project.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
     println!("update: {}", operation(&events, &runtime));
     assert!(!host_dir.join("plugins/stale.jar").exists(), "plugins are replaced, not merged");
     assert!(host_dir.join("plugins").join(&plugin).exists());

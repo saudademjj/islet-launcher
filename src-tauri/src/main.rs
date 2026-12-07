@@ -114,6 +114,7 @@ fn quit_schedule_changed(app: &tauri::AppHandle, scheduled: bool) {
     app.state::<LauncherState>()
         .services()
         .send(islet::services::UiEvent::QuitScheduled { scheduled });
+    tray::wake_watcher();
     tray::refresh(app);
 }
 
@@ -390,8 +391,7 @@ fn screenshot_response(app: &tauri::AppHandle, uri: &tauri::http::Uri) -> tauri:
     let services = app.state::<LauncherState>().services();
     let paths = &services.paths;
     let result = if full {
-        islet::core::screenshots::file(paths, id, name)
-            .and_then(|path| Ok((std::fs::read(path)?, islet::core::screenshots::content_type(name))))
+        islet::core::screenshots::read_full(paths, id, name)
     } else {
         islet::core::screenshots::thumbnail(paths, id, name)
     };

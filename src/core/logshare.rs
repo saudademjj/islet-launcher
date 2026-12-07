@@ -34,10 +34,11 @@ pub fn redact(text: &str, home: Option<&str>) -> String {
         for variant in &home_variants {
             line = replace_ci(&line, variant, "~");
         }
-        // CLI flags, URL query params, key=value pairs, and Bearer headers.
+        // CLI flags, URL query params, key=value pairs, and auth headers.
         for marker in [
             "--accessToken ",
             "--accessToken=",
+            "--accessToken,",
             "accessToken=",
             "access_token=",
             "refresh_token=",
@@ -45,9 +46,15 @@ pub fn redact(text: &str, home: Option<&str>) -> String {
             "clientToken=",
             "sessionId=",
             "x-api-key=",
-            "x-api-key: ",
+            "x-api-key:",
+            "api_key=",
+            "apiKey=",
+            "secret=",
+            "passwd=",
             "Authorization: Bearer ",
+            "Authorization: Basic ",
             "Bearer ",
+            "XBL3.0 x=",
             "token:",
             "password=",
         ] {
@@ -62,12 +69,17 @@ pub fn redact(text: &str, home: Option<&str>) -> String {
             "clientToken",
             "sessionId",
             "x-api-key",
+            "apiKey",
+            "api_key",
+            "secret",
             "password",
         ] {
             redact_json_field(&mut line, key);
         }
-        // CurseForge API keys are 60-character bcrypt hashes (`$2a$10$...`).
+        // CurseForge API keys (`$2a$10$...`), standalone JWTs (`eyJ...`), and URL credentials (`://user:pass@`).
         redact_bcrypt_keys(&mut line);
+        redact_jwts(&mut line);
+        redact_url_userinfo(&mut line);
         out.push_str(&line);
         out.push('\n');
     }
@@ -118,11 +130,30 @@ fn redact_after_marker(line: &mut String, marker: &str) {
         let Some(at) = find_ci(haystack, marker) else {
             break;
         };
-        let start = offset + at + marker.len();
+        let mut start = offset + at + marker.len();
+        // Skip extra spaces, commas (e.g. `[--accessToken, tok]`), and opening quotes.
+        let mut quote: Option<u8> = None;
+        while let Some(&b) = line.as_bytes().get(start) {
+            if matches!(b, b' ' | b'\t' | b',') {
+                start += 1;
+            } else if (b == b'"' || b == b'\'') && quote.is_none() {
+                quote = Some(b);
+                start += 1;
+            } else {
+                break;
+            }
+        }
         let rest = &line[start..];
-        let end = rest
-            .find([' ', '\t', ',', '"', '\'', '&', ';', ')', ']', '}'])
-            .map_or(line.len(), |e| start + e);
+        let allow_semicolon = marker.eq_ignore_ascii_case("XBL3.0 x=");
+        let end = if let Some(q) = quote {
+            rest.find(q as char).map_or(line.len(), |e| start + e)
+        } else if allow_semicolon {
+            rest.find([' ', '\t', ',', '"', '\'', '&', ')', ']', '}'])
+                .map_or(line.len(), |e| start + e)
+        } else {
+            rest.find([' ', '\t', ',', '"', '\'', '&', ';', ')', ']', '}'])
+                .map_or(line.len(), |e| start + e)
+        };
         if end > start {
             line.replace_range(start..end, "<hidden>");
             offset = start + "<hidden>".len();
@@ -199,6 +230,71 @@ fn redact_bcrypt_keys(line: &mut String) {
             offset = start + 4;
         }
     }
+}
+
+fn redact_jwts(line: &mut String) {
+    let mut offset = 0;
+    while let Some(haystack) = line.get(offset..) {
+        let Some(at) = haystack.find("eyJ") else {
+            break;
+        };
+        let start = offset + at;
+        let rest = &line[start..];
+        let len = rest
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            .count();
+        let candidate = &rest[..len];
+        let mut parts = candidate.split('.');
+        let is_jwt = matches!(
+            (parts.next(), parts.next(), parts.next(), parts.next()),
+            (Some(a), Some(b), Some(c), None) if a.len() >= 10 && b.len() >= 10 && c.len() >= 8
+        );
+        if is_jwt {
+            line.replace_range(start..start + len, "<hidden>");
+            offset = start + "<hidden>".len();
+        } else {
+            offset = start + 3;
+        }
+    }
+}
+
+fn redact_url_userinfo(line: &mut String) {
+    let mut offset = 0;
+    while let Some(haystack) = line.get(offset..) {
+        let Some(at) = haystack.find("://") else {
+            break;
+        };
+        let auth_start = offset + at + 3;
+        let rest = &line[auth_start..];
+        let auth_end = rest
+            .find(['/', ' ', '\t', '"', '\'', ')', ']', '}'])
+            .unwrap_or(rest.len());
+        let authority = &rest[..auth_end];
+        if let Some(at_sign) = authority.rfind('@')
+            && authority[..at_sign].contains(':')
+        {
+            line.replace_range(auth_start..auth_start + at_sign, "<hidden>");
+            offset = auth_start + "<hidden>".len() + 1;
+        } else {
+            offset = auth_start + auth_end;
+        }
+    }
+}
+
+/// Reads at most the final `LIMIT_BYTES` of a log file without loading multi-GB
+/// runaway logs into memory.
+pub fn read_tail_file(path: &std::path::Path) -> AppResult<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let cap = LIMIT_BYTES as u64;
+    if len > cap {
+        file.seek(SeekFrom::Start(len - cap))?;
+    }
+    let mut bytes = Vec::with_capacity(len.min(cap) as usize);
+    file.take(cap).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The last part of a log that fits the paste site's limits.

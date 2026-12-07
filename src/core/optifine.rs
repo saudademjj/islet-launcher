@@ -20,8 +20,6 @@ use crate::core::{
     paths::AppPaths,
 };
 
-pub const OFFICIAL_URL: &str = "https://optifine.net/downloads";
-
 fn jar_filename(path: &Path) -> AppResult<String> {
     let name = path
         .file_name()

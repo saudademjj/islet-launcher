@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{BufReader, BufWriter, Write, copy};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -304,7 +304,7 @@ fn push_arguments(
     }
 }
 
-fn fill_placeholders(value: &str, placeholders: &HashMap<&str, String>) -> String {
+pub(crate) fn fill_placeholders(value: &str, placeholders: &HashMap<&str, String>) -> String {
     if !value.contains("${") {
         return value.to_string();
     }
@@ -313,9 +313,12 @@ fn fill_placeholders(value: &str, placeholders: &HashMap<&str, String>) -> Strin
     while let Some(start) = rest.find("${") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 2..];
-        if let Some(end) = after.find('}')
-            && !after[..end].contains("${")
-        {
+        let Some(end) = after.find('}') else {
+            // No closing brace remains anywhere in `rest`; flush linearly.
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        if !after[..end].contains("${") {
             let key = &after[..end];
             if let Some(replacement) = placeholders.get(key) {
                 out.push_str(replacement);
@@ -409,7 +412,7 @@ fn default_jvm_flags(
 
 /// Quotes one token for a JDK 9+ `@argfile`, where `\` inside `"..."` is an
 /// escape character (so Windows path separators must be doubled).
-fn format_argfile_token(token: &str) -> String {
+pub(crate) fn format_argfile_token(token: &str) -> String {
     let mut out = String::with_capacity(token.len() + 8);
     out.push('"');
     for ch in token.chars() {
@@ -596,6 +599,7 @@ fn prepare_natives(paths: &AppPaths, instance_id: &str, version: &VersionJson, e
 }
 
 fn extract_native_jar(jar: &Path, natives_dir: &Path, exclude: &[String]) -> AppResult<()> {
+    const MAX_NATIVE_BYTES: u64 = 512 * 1024 * 1024;
     let file = fs::File::open(jar).map_err(|err| {
         AppError::detail(
             "natives",
@@ -605,34 +609,29 @@ fn extract_native_jar(jar: &Path, natives_dir: &Path, exclude: &[String]) -> App
     })?;
     let mut archive = zip::ZipArchive::new(BufReader::with_capacity(32 * 1024, file))
         .map_err(|err| AppError::detail("natives", crate::core::i18n::pick("读取本地库压缩包失败。", "Couldn't read a native library archive."), err.to_string()))?;
-    for index in 0..archive.len() {
-        let mut entry = archive
-            .by_index(index)
-            .map_err(|err| AppError::detail("natives", crate::core::i18n::pick("读取本地库条目失败。", "Couldn't read a native library entry."), err.to_string()))?;
-        if entry.is_dir() {
-            continue;
-        }
-        let Some(relative) = entry.enclosed_name() else {
-            continue;
-        };
-        // enclosed_name rebuilds the path with `\` on Windows, while the
-        // exclude rules in version JSON always use `/`.
-        let name = relative.to_string_lossy().replace('\\', "/");
-        if name.starts_with("META-INF/")
-            || exclude
-                .iter()
-                .any(|excluded| name.starts_with(excluded.as_str()))
-        {
-            continue;
-        }
-        let dest = natives_dir.join(relative);
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut output = BufWriter::with_capacity(64 * 1024, fs::File::create(&dest)?);
-        copy(&mut entry, &mut output)?;
-        output.flush()?;
-    }
+    crate::core::util::extract_zip_filtered(
+        &mut archive,
+        natives_dir,
+        MAX_NATIVE_BYTES,
+        "natives",
+        "本地库压缩包超出 512 MB 或包含符号链接。",
+        "A native library archive exceeds 512 MB or contains symbolic links.",
+        |raw_name| {
+            let Ok(relative) = crate::core::java::runtime::safe_archive_path(raw_name) else {
+                return Ok(None);
+            };
+            let name = relative.to_string_lossy().replace('\\', "/");
+            if name.starts_with("META-INF/")
+                || name == "META-INF"
+                || exclude
+                    .iter()
+                    .any(|excluded| name.starts_with(excluded.as_str()))
+            {
+                return Ok(None);
+            }
+            Ok(Some(relative))
+        },
+    )?;
     Ok(())
 }
 
@@ -663,7 +662,10 @@ fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
 /// before each launch, as the official launcher does. Returns the folder for
 /// `${game_assets}`; newer versions just get the assets root.
 fn legacy_assets(paths: &AppPaths, game_dir: &std::path::Path, index_id: &str) -> AppResult<PathBuf> {
-    let Ok(bytes) = fs::read(paths.asset_index(index_id)) else {
+    let Ok(safe_index_id) = crate::core::util::safe_child_name(index_id, "asset_index", "资源索引名无效。", "Invalid asset index id.") else {
+        return Ok(paths.assets.clone());
+    };
+    let Ok(bytes) = fs::read(paths.asset_index(safe_index_id)) else {
         return Ok(paths.assets.clone());
     };
     // Modern asset indexes (1.13+) have thousands of hashed objects and neither
@@ -675,11 +677,14 @@ fn legacy_assets(paths: &AppPaths, game_dir: &std::path::Path, index_id: &str) -
     let root = if index.map_to_resources {
         game_dir.join("resources")
     } else if index.virtual_ {
-        paths.assets.join("virtual").join(index_id)
+        paths.assets.join("virtual").join(safe_index_id)
     } else {
         return Ok(paths.assets.clone());
     };
     for (name, object) in &index.objects {
+        if object.hash.len() != 40 || !object.hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
         let Ok(relative) = crate::core::java::runtime::safe_archive_path(name) else {
             continue;
         };
@@ -705,6 +710,7 @@ fn legacy_assets(paths: &AppPaths, game_dir: &std::path::Path, index_id: &str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn launch_arguments_split_like_a_shell() {

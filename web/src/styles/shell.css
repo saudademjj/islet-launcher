@@ -341,14 +341,6 @@
   margin-bottom: 0;
 }
 
-/* Small print under a section: the same 12px step below its content. */
-.fine-print {
-  margin-top: 12px;
-  font-size: var(--text-xs);
-  line-height: 1.7;
-  color: var(--faint);
-}
-
 .statusbar {
   display: flex;
   align-items: center;

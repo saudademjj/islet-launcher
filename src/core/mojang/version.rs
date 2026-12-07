@@ -233,13 +233,8 @@ pub fn artifact_path(library: &Library) -> Option<String> {
         .or_else(|| maven_path(&library.name))
 }
 
-/// Pick the native classifier for the current OS/arch. On ARM64 we try
+/// The native classifier for a game running as `arch`. On ARM64 we try
 /// the arm64/aarch64 classifier before falling back to the x64 one.
-pub fn native_classifier(library: &Library) -> Option<String> {
-    native_classifier_for(library, std::env::consts::ARCH)
-}
-
-/// The native classifier for a game running as `arch`.
 pub fn native_classifier_for(library: &Library, arch: &str) -> Option<String> {
     native_classifier_in(library, current_os_name(), arch)
 }
@@ -266,10 +261,6 @@ fn native_classifier_in(library: &Library, os_name: &str, arch: &str) -> Option<
     candidates
         .into_iter()
         .find(|candidate| classifiers.contains_key(candidate))
-}
-
-pub fn native_download(library: &Library) -> Option<&DownloadInfo> {
-    native_download_for(library, std::env::consts::ARCH)
 }
 
 pub fn native_download_for<'a>(library: &'a Library, arch: &str) -> Option<&'a DownloadInfo> {

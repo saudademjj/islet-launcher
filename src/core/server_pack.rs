@@ -81,11 +81,6 @@ fn fail(zh: &'static str, en: &'static str, detail: impl Into<String>) -> AppErr
     AppError::detail("server_pack", pick(zh, en), detail.into())
 }
 
-fn sha1_of(path: &Path) -> AppResult<String> {
-    use sha1::Digest;
-    Ok(hex::encode(sha1::Sha1::digest(fs::read(path)?)))
-}
-
 async fn fetch(client: &reqwest::Client, task: DownloadTask, cancel: &CancellationToken) -> AppResult<()> {
     let progress = Arc::new(DownloadProgress::new(std::slice::from_ref(&task)));
     download::download_all(vec![task], client.clone(), 1, cancel.clone(), progress).await
@@ -144,38 +139,49 @@ async fn copy_content(client: &reqwest::Client, paths: &AppPaths, instance: &Ins
     let game = paths.instance_game_dir(&instance.id);
     // A plugin server's plugins wait in the project's mods folder too.
     let folder = if runs_plugins(&instance.loader) { "plugins" } else { "mods" };
-    let mut mods = Vec::new();
-    for entry in fs::read_dir(game.join("mods")).into_iter().flatten().flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if entry.file_type().is_ok_and(|kind| kind.is_file()) && name.to_lowercase().ends_with(".jar") {
-            mods.push((name, entry.path()));
-        }
-    }
-    let hashes = mods.iter().map(|(_, path)| sha1_of(path)).collect::<AppResult<Vec<_>>>()?;
+    // Reuse disk-cached `mod-hashes.json` on a blocking thread instead of
+    // sequentially re-hashing every JAR on the async runtime.
+    let (paths_c, id_c) = (paths.clone(), instance.id.clone());
+    let hashed = tokio::task::spawn_blocking(move || crate::core::content::mod_hashes(&paths_c, &id_c))
+        .await
+        .map_err(|e| fail("读取模组校验失败。", "Couldn't hash mods.", e.to_string()))??;
+    let mods: Vec<(String, PathBuf, String)> = hashed
+        .into_iter()
+        .filter(|(name, _)| name.to_lowercase().ends_with(".jar"))
+        .map(|(name, hash)| (name.clone(), game.join("mods").join(&name), hash))
+        .collect();
+    let hashes: Vec<String> = mods.iter().map(|(_, _, h)| h.clone()).collect();
     // Without the lookup every mod goes along; a client-only one may then
     // stop the server, which the summary can't warn about.
     let sides = crate::core::modrinth::server_sides(client, &hashes).await.unwrap_or_else(|error| {
         tracing::warn!(%error, "server side lookup failed");
         Default::default()
     });
-    let mut summary = Summary::default();
-    for ((name, path), hash) in mods.iter().zip(&hashes) {
-        if sides.get(hash).is_some_and(|side| side == "unsupported") {
-            summary.client_only.push(name.clone());
-            continue;
+    let dest = destination.to_path_buf();
+    let folder_name = folder.to_string();
+    tokio::task::spawn_blocking(move || -> AppResult<Summary> {
+        let mut summary = Summary::default();
+        let target_dir = dest.join(&folder_name);
+        for (name, path, hash) in mods {
+            if sides.get(&hash).is_some_and(|side| side == "unsupported") {
+                summary.client_only.push(name);
+                continue;
+            }
+            fs::create_dir_all(&target_dir)?;
+            fs::copy(&path, target_dir.join(&name))?;
+            summary.mods += 1;
+            summary.included.push((name, hash));
         }
-        fs::create_dir_all(destination.join(folder))?;
-        fs::copy(path, destination.join(folder).join(name))?;
-        summary.mods += 1;
-        summary.included.push((name.clone(), hash.clone()));
-    }
-    for folder in CONFIG_DIRS {
-        let from = game.join(folder);
-        if from.is_dir() {
-            crate::core::manage::copy_tree(&from, &destination.join(folder))?;
+        for dir in CONFIG_DIRS {
+            let from = game.join(dir);
+            if from.is_dir() {
+                crate::core::util::copy_tree(&from, &dest.join(dir))?;
+            }
         }
-    }
-    Ok(summary)
+        Ok(summary)
+    })
+    .await
+    .map_err(|e| fail("复制服务端文件失败。", "Couldn't copy server files.", e.to_string()))?
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -344,12 +350,32 @@ async fn run_installer(java: &Path, jar: &Path, args: &[&str], cwd: &Path, cance
     Ok(())
 }
 
+fn safe_script_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= 240
+        && !token.contains("..")
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'@' | b':' | b'-'))
+}
+
+fn escape_bat_quoted(value: &str) -> String {
+    // Reject CR/LF/NUL/quotes and cmd metacharacters that can break `set "JAVA=..."`.
+    let clean: String = value
+        .chars()
+        .filter(|&c| !matches!(c, '\r' | '\n' | '\0' | '"' | '&' | '|' | '<' | '>' | '^' | '!'))
+        .collect();
+    clean.replace('%', "%%")
+}
+
 /// How a Forge or NeoForge server starts: argument files since 1.17, a jar
 /// before that.
 fn forge_start(destination: &Path) -> AppResult<Start> {
     let argument_file = |script: &str, name: &str| {
         let text = fs::read_to_string(destination.join(script)).ok()?;
-        text.split_whitespace().find(|word| word.starts_with("@libraries/") && word.ends_with(name)).map(str::to_string)
+        text.split_whitespace()
+            .find(|word| word.starts_with("@libraries/") && word.ends_with(name) && safe_script_token(word))
+            .map(str::to_string)
     };
     if let (Some(unix), Some(windows)) = (argument_file("run.sh", "unix_args.txt"), argument_file("run.bat", "win_args.txt")) {
         return Ok(Start::ArgFiles { unix, windows });
@@ -357,7 +383,13 @@ fn forge_start(destination: &Path) -> AppResult<Start> {
     let jar = fs::read_dir(destination)?
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .find(|name| (name.starts_with("forge-") || name.starts_with("neoforge-")) && name.ends_with(".jar") && !name.contains("installer"))
+        .find(|name| {
+            (name.starts_with("forge-") || name.starts_with("neoforge-"))
+                && name.ends_with(".jar")
+                && !name.contains("installer")
+                && safe_script_token(name)
+                && !name.contains('/')
+        })
         .ok_or_else(|| fail("安装器没有生成服务端。", "The installer made no server.", "no server jar or argument files"))?;
     Ok(Start::Jar(jar))
 }
@@ -390,8 +422,16 @@ fn write_scripts(destination: &Path, java: &Path, memory_mb: u32, start: &Start)
     let java = console_java(java);
     let memory = if memory_mb == 0 { "auto".to_string() } else { memory_mb.clamp(512, 32768).to_string() };
     let (unix, windows) = match start {
-        Start::Jar(jar) => (format!("-jar {jar} nogui"), format!("-jar {jar} nogui")),
+        Start::Jar(jar) => {
+            if !safe_script_token(jar) || jar.contains('/') {
+                return Err(fail("服务端文件名无效。", "Invalid server jar name.", jar.clone()));
+            }
+            (format!("-jar \"{jar}\" nogui"), format!("-jar \"{jar}\" nogui"))
+        }
         Start::ArgFiles { unix, windows } => {
+            if !safe_script_token(unix) || !safe_script_token(windows) {
+                return Err(fail("服务端启动参数文件无效。", "Invalid server argument file.", format!("{unix} / {windows}")));
+            }
             fs::write(destination.join("user_jvm_args.txt"), "# More Java options for the server; start.sh and start.bat set its memory.\n")?;
             (format!("@user_jvm_args.txt {unix} nogui"), format!("@user_jvm_args.txt {windows} nogui"))
         }
@@ -479,7 +519,7 @@ if %MC_MEMORY% LEQ 2048 (set \"V=6\" & set \"S=4\")\r\n\
 >>server.properties echo view-distance=%V%\r\n\
 >>server.properties echo simulation-distance=%S%\r\n\
 exit /b\r\n",
-        java = java.display(),
+        java = escape_bat_quoted(&java.display().to_string()),
         large = GC_LARGE,
         small = GC_SMALL,
         flags = GC_FLAGS,

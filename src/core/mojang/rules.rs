@@ -10,15 +10,6 @@ pub fn current_os_name() -> &'static str {
     }
 }
 
-pub fn current_arch() -> &'static str {
-    match std::env::consts::ARCH {
-        "aarch64" => "arm64",
-        "x86_64" => "x86_64",
-        "x86" => "x86",
-        other => other,
-    }
-}
-
 /// Mojang's name for an architecture ("arm64", "x86_64", "x86") from any
 /// spelling of it ("aarch64", "amd64" …).
 pub fn mojang_arch(arch: &str) -> &str {
@@ -49,9 +40,10 @@ fn os_matches(os: &OsRule, env: RuleEnv) -> bool {
             return false;
         }
     if let Some(arch) = &os.arch
-        && arch != mojang_arch(env.arch) {
-            return false;
-        }
+        && mojang_arch(arch) != mojang_arch(env.arch)
+    {
+        return false;
+    }
     // os.version rules are rare; ignoring them is safer than rejecting a
     // library that would otherwise work on the current macOS.
     true

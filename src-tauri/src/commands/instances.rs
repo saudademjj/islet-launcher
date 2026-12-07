@@ -169,10 +169,12 @@ pub async fn upload_log(state: State<'_, LauncherState>, id: String) -> CmdResul
     let services = state.services();
     islet::core::paths::AppPaths::validate_instance_id(&id).map_err(fail)?;
     let path = services.paths.instance_logs_dir(&id).join("latest.log");
-    let text = tokio::fs::read(&path)
-        .await
-        .map_err(|_| fail(AppError::new("log_missing", islet::core::i18n::pick("这个世界还没有游戏日志。", "This world has no game log yet."))))?;
-    let text = String::from_utf8_lossy(&text);
+    let text = blocking(move || {
+        islet::core::logshare::read_tail_file(&path).map_err(|_| {
+            AppError::new("log_missing", islet::core::i18n::pick("这个世界还没有游戏日志。", "This world has no game log yet."))
+        })
+    })
+    .await?;
     let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
     let content = islet::core::logshare::redact(islet::core::logshare::tail(&text), home.as_deref());
     let client = services.http_client().map_err(fail)?;

@@ -201,6 +201,7 @@ details[open] > summary::before {
   white-space: pre;
   overflow: hidden;
   text-overflow: ellipsis;
+  box-shadow: inset 3px 0 0 transparent;
 }
 
 .console-line .ln {
@@ -213,10 +214,12 @@ details[open] > summary::before {
 
 .console-line.err {
   color: var(--on-dark-danger);
+  box-shadow: inset 3px 0 0 var(--on-dark-danger);
 }
 
 .console-line.warn {
   color: var(--on-dark-warn);
+  box-shadow: inset 3px 0 0 var(--on-dark-warn);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -340,12 +343,6 @@ html.reduce-motion *::after {
 .crash-progress {
   padding: 8px 4px 0;
   font-size: var(--text-sm);
-}
-
-.crash-report-note {
-  margin: 4px 0 0;
-  color: var(--faint);
-  font-size: var(--text-xs);
 }
 
 /* ---------- scene header: a dialog that opens onto its world ---------- */
@@ -1145,19 +1142,7 @@ html.reduce-motion .enter-loader i {
   background: var(--accent);
 }
 
-/* ---------- logs: level gutter, quiet timestamps, follow switch ---------- */
-
-.console-line {
-  box-shadow: inset 3px 0 0 transparent;
-}
-
-.console-line.warn {
-  box-shadow: inset 3px 0 0 var(--on-dark-warn);
-}
-
-.console-line.err {
-  box-shadow: inset 3px 0 0 var(--on-dark-danger);
-}
+/* ---------- logs: quiet timestamps, follow switch ---------- */
 
 .console-line .ts {
   color: var(--console-dim);

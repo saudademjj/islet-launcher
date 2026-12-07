@@ -274,8 +274,8 @@ impl InstanceStore {
         if count == 0 || count > 40 {
             return Err(AppError::new("instance_name", crate::core::i18n::pick("世界名称需要 1–40 个字符。", "World names need 1–40 characters.")));
         }
-        if version_id.trim().is_empty() {
-            return Err(AppError::new("version", crate::core::i18n::pick("请选择 Minecraft 版本。", "Choose a Minecraft version.")));
+        if !crate::core::fabric::valid_version(version_id) {
+            return Err(AppError::new("version", crate::core::i18n::pick("请选择有效的 Minecraft 版本。", "Choose a valid Minecraft version.")));
         }
 
         let id = Uuid::new_v4().to_string();

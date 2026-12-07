@@ -42,7 +42,10 @@ pub fn list(paths: &AppPaths, id: &str) -> AppResult<Vec<ConfigFile>> {
     let game = paths.instance_game_dir(id);
     let mut found = Vec::new();
     for root in ROOTS {
-        walk(&game.join(root), root, 0, &mut found);
+        let dir = game.join(root);
+        if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
+            walk(&dir, root, 0, &mut found);
+        }
     }
     found.sort_by_key(|a| a.path.to_lowercase());
     Ok(found)
@@ -63,11 +66,7 @@ fn walk(dir: &Path, relative: &str, depth: usize, found: &mut Vec<ConfigFile>) {
                 walk(&entry.path(), &path, depth + 1, found);
             }
         } else if meta.is_file() && meta.len() <= MAX_BYTES && editable(&name) {
-            let modified_ms = meta
-                .modified()
-                .ok()
-                .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_millis() as i64);
+            let modified_ms = crate::core::util::modified_ms(&meta);
             found.push(ConfigFile { path, bytes: meta.len(), modified_ms });
         }
     }
@@ -120,18 +119,7 @@ pub fn write(paths: &AppPaths, id: &str, relative: &str, text: &str) -> AppResul
         fs::create_dir_all(parent)?;
     }
     fs::write(&backup, &old)?;
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(format!(".islet-tmp-{}", uuid::Uuid::new_v4().simple()));
-    let temporary = PathBuf::from(tmp_os);
-    {
-        use std::io::Write;
-        let mut file = fs::File::create(&temporary)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-    }
-    crate::core::util::replace_file(&temporary, &path).inspect_err(|_| {
-        let _ = fs::remove_file(&temporary);
-    })?;
+    crate::core::util::atomic_write(&path, text.as_bytes())?;
     Ok(())
 }
 

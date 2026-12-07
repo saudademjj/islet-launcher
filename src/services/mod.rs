@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_channel::Sender;
+use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::accounts::Account;
@@ -199,48 +200,62 @@ pub enum UiEvent {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum FileOperation {
     Duplicate,
     Backup,
-    RestoreBackup(PathBuf),
+    RestoreBackup { path: PathBuf },
     RestoreDeleted,
-    AddMods(Vec<PathBuf>),
-    ToggleMod(String),
+    AddMods { paths: Vec<PathBuf> },
+    ToggleMod { name: String },
     /// Several mods on or off at once.
     SetMods { names: Vec<String>, enabled: bool },
     /// Several mods to the recycle bin at once.
-    RecycleMods(Vec<String>),
-    ImportPack(PathBuf),
+    RecycleMods { names: Vec<String> },
+    ImportPack { path: PathBuf },
     /// Downloads a version of an online modpack, then imports it.
-    InstallModpack(String),
+    InstallModpack { version: String },
     /// Moves a mod, pack, save or datapack to the recycle bin.
-    Recycle { kind: ItemKind, name: String, save: Option<String> },
-    AddPacks { kind: ItemKind, paths: Vec<PathBuf> },
+    Recycle {
+        #[serde(rename = "item")]
+        kind: ItemKind,
+        name: String,
+        save: Option<String>,
+    },
+    AddPacks {
+        #[serde(rename = "item")]
+        kind: ItemKind,
+        paths: Vec<PathBuf>,
+    },
     AddDatapacks { save: String, paths: Vec<PathBuf> },
     RenameSave { folder: String, name: String },
-    BackupSave(String),
+    BackupSave { folder: String },
     RestoreSave { folder: String, backup: PathBuf },
-    ImportSave(PathBuf),
+    ImportSave { path: PathBuf },
     ExportSave { folder: String, destination: PathBuf },
     /// Empties the recycle bin: one recycled world, or all of it.
-    PurgeRecycle(Option<String>),
-    Clean(Cleanup),
+    PurgeRecycle { only: Option<String> },
+    Clean { target: Cleanup },
     /// A newer version of the pack this world came from.
-    UpdatePack(PathBuf),
+    UpdatePack { path: PathBuf },
     /// A newer online version (Modrinth or `cf:` id) of the pack this world
     /// was installed from.
-    UpdateModpackOnline(String),
+    UpdateModpackOnline { version: String },
     /// The world as a Modrinth pack (.mrpack).
     ExportPack { destination: PathBuf, options: crate::core::modpacks::ExportOptions },
     /// The world as a dedicated server in an empty folder.
     ExportServer { destination: PathBuf, options: crate::core::server_pack::ServerOptions },
     /// Builds the server and runs it on the world's own host.
-    DeployServer(DeployOptions),
+    DeployServer { options: DeployOptions },
     /// Fetches the mods a server needs that the world lacks.
     FixServerMods { address: String },
     /// A game from another launcher (a version folder or Prism instance).
-    ImportGame(PathBuf),
+    ImportGame { source: PathBuf },
     /// Another game version, after backing up every save: opening a save in
     /// an older version can break it.
     ChangeVersion { version_id: String, version_type: String },
@@ -274,6 +289,7 @@ impl AppServices {
         let settings = SettingsStore::load(paths.settings_file())?;
         let accounts = crate::core::accounts::AccountStore::load(paths.accounts_file())?;
         let instances = InstanceStore::load(paths.clone())?;
+        crate::core::java::detect::init_disk_cache(paths.cache.join("java-inspect.json"));
         if let Err(error) = crate::core::net::configure(&settings.get()) {
             tracing::warn!(error = %error, "the saved proxy is invalid; using the system's");
         }

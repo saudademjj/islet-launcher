@@ -18,31 +18,6 @@
   z-index: -1;
 }
 
-.hero-ground {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  z-index: -1;
-  line-height: 0;
-}
-
-.hero-body {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding: 24px 32px 112px;
-}
-
-.hero-eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  color: var(--on-dark-faint);
-}
-
 .hero-status {
   margin-left: auto;
   display: inline-flex;
@@ -81,46 +56,10 @@
   animation: pulse 1.4s var(--ease-out) infinite;
 }
 
-.hero-head {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  min-width: 0;
-  max-width: calc(100% - 112px);
-}
-
-.hero-title {
-  font-size: var(--text-2xl);
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  line-height: 1.15;
-  color: var(--on-dark);
-}
-
-.hero-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--on-dark-muted);
-  font-size: var(--text-sm);
-}
-
-.hero .dot {
-  background: var(--on-dark-faint);
-}
-
 .hero-version {
   color: var(--on-dark-accent);
   font-weight: 700;
   font-size: var(--text-sm);
-}
-
-.hero-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 2px;
 }
 
 .hero-primary {
@@ -164,10 +103,6 @@
 .install-detail {
   font-size: var(--text-xs);
   color: var(--on-dark-muted);
-}
-
-.hero .progress {
-  background: var(--hero-edge);
 }
 
 /* ---------- home: facts ---------- */
@@ -275,11 +210,6 @@
 }
 
 /* ---------- onboarding ---------- */
-
-.onboarding .hero-body {
-  gap: 24px;
-  padding-bottom: 76px;
-}
 
 .steps {
   display: grid;

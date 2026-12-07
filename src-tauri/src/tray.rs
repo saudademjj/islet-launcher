@@ -134,17 +134,23 @@ pub(crate) fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+static WATCH_NOTIFY: std::sync::LazyLock<tokio::sync::Notify> = std::sync::LazyLock::new(tokio::sync::Notify::new);
+
+pub(crate) fn wake_watcher() {
+    WATCH_NOTIFY.notify_one();
+}
+
 pub(crate) fn watch_background_work(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let mut exit = IdleExit::default();
         loop {
-            tokio::time::sleep(Duration::from_secs(1)).await;
             let services = app.state::<LauncherState>().services();
             let idle = services.activity() == Activity::Idle
                 && !app.state::<crate::p2p::P2p>().has_activity()
                 && !app.state::<crate::tunnel::Tunnels>().has_activity();
-            if exit.ready(crate::quit_is_scheduled(), idle, Instant::now()) {
+            let scheduled = crate::quit_is_scheduled();
+            if exit.ready(scheduled, idle, Instant::now()) {
                 if !crate::has_unsaved_changes() {
                     crate::quit(&app);
                     break;
@@ -154,7 +160,17 @@ pub(crate) fn watch_background_work(app: &AppHandle) {
                 crate::keep_running(&app);
                 crate::request_quit(&app);
             }
-            refresh(&app);
+            if !idle || scheduled {
+                refresh(&app);
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            } else {
+                // Sleep until woken by an activity/quit event (with a quiet
+                // 30s fallback check) instead of waking 3,600×/hr while idle.
+                tokio::select! {
+                    _ = WATCH_NOTIFY.notified() => {}
+                    _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+                }
+            }
         }
     });
 }

@@ -105,12 +105,7 @@ pub async fn list_with_source(
         upstream_maven_versions(client, loader, minecraft).await?
     };
     versions.retain(|v| valid_version(&v.version));
-    versions.sort_by(|a, b| {
-        b.stable
-            .cmp(&a.stable)
-            .then_with(|| numeric_key(&b.version).cmp(&numeric_key(&a.version)))
-            .then_with(|| b.version.cmp(&a.version))
-    });
+    versions.sort_by_cached_key(|v| (std::cmp::Reverse(v.stable), std::cmp::Reverse(numeric_key(&v.version)), std::cmp::Reverse(v.version.clone())));
     versions.dedup_by(|a, b| a.version == b.version);
     Ok(versions)
 }
@@ -233,10 +228,6 @@ fn format_bmclapi_forge_version(version: &str, branch: Option<&str>) -> String {
 
 /// The official Forge or NeoForge installer in the shared cache, checked
 /// against the SHA-1 its maven (or the mirror) publishes.
-pub async fn fetch_installer(client: &reqwest::Client, paths: &AppPaths, loader: &str, mc: &str, version: &str, cancel: &CancellationToken) -> AppResult<std::path::PathBuf> {
-    fetch_installer_with_source(client, paths, loader, mc, version, cancel, crate::core::settings::DownloadSource::Bmclapi).await
-}
-
 pub async fn fetch_installer_with_source(
     client: &reqwest::Client,
     paths: &AppPaths,
@@ -259,27 +250,11 @@ pub async fn fetch_installer_with_source(
     }
     .await;
     let mirror = mirror_url(&url);
-    let hash = match official_hash {
-        Ok(text) => text.split_whitespace().next().unwrap_or("").to_string(),
-        Err(_) => {
-            // Obtain the content-addressed checksum over authenticated HTTPS
-            // from the configured mirror, without following its CDN redirect.
-            let metadata = crate::core::net::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .connect_timeout(Duration::from_secs(10))
-                .timeout(Duration::from_secs(20))
-                .build()?
-                .get(format!("{mirror}?metadata={}", uuid::Uuid::new_v4()))
-                .send()
-                .await?;
-            metadata
-                .headers()
-                .get("x-bmclapi-hash")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string()
-        }
-    };
+    // Always verify loader installers against the authoritative official SHA-1;
+    // never trust a self-attested checksum returned by the same download mirror.
+    let hash = official_hash
+        .map(|text| text.split_whitespace().next().unwrap_or("").to_string())
+        .unwrap_or_default();
     if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(AppError::new("loader", crate::core::i18n::pick("安装器缺少可信的 SHA-1 校验值。", "The installer has no trusted SHA-1 hash.")));
     }
@@ -371,12 +346,14 @@ pub async fn install_with_source(
     report(crate::core::i18n::pick("正在下载并校验加载器安装器", "Downloading and verifying the loader installer"), 0, 0);
     let installer = fetch_installer_with_source(client, paths, loader, &base.id, &selected, cancel, source).await?;
     let (profile_id, dependency_tasks) = {
+        use std::io::Read;
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&installer)?)
             .map_err(|e| AppError::detail("loader", crate::core::i18n::pick("安装器损坏。", "The installer is damaged."), e.to_string()))?;
         let value: serde_json::Value = serde_json::from_reader(
             archive
                 .by_name("install_profile.json")
-                .map_err(|e| AppError::detail("loader", crate::core::i18n::pick("缺少安装器配置。", "The installer profile is missing."), e.to_string()))?,
+                .map_err(|e| AppError::detail("loader", crate::core::i18n::pick("缺少安装器配置。", "The installer profile is missing."), e.to_string()))?
+                .take(16 * 1024 * 1024),
         )?;
         let profile_id = value
             .get("version")
@@ -401,7 +378,7 @@ pub async fn install_with_source(
             let overlay: Option<serde_json::Value> = archive
                 .by_name(json)
                 .ok()
-                .and_then(|entry| serde_json::from_reader(entry).ok());
+                .and_then(|entry| serde_json::from_reader(entry.take(16 * 1024 * 1024)).ok());
             dependencies = collect_installer_dependencies(paths, &value, overlay.as_ref(), source)?;
         }
         (profile_id, dependencies)

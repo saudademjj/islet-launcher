@@ -1,12 +1,9 @@
 //! Resource pack and shader pack discovery, icon reading, ordering, and hashing.
 use std::{
+    collections::BTreeMap,
     fs,
     io::BufReader,
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
 };
 
 use crate::core::{
@@ -234,29 +231,7 @@ pub fn packs(paths: &AppPaths, id: &str, kind: ContentKind) -> AppResult<Vec<Pac
             folder: false,
         },
     };
-    let mut result = if candidates.len() <= 2 {
-        candidates.iter().map(build).collect()
-    } else {
-        let workers = std::thread::available_parallelism()
-            .map_or(4, |n| n.get().clamp(2, 6))
-            .min(candidates.len());
-        let next = AtomicUsize::new(0);
-        let out = Mutex::new(Vec::with_capacity(candidates.len()));
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| loop {
-                    let idx = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = candidates.get(idx) else {
-                        break;
-                    };
-                    out.lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push(build(item));
-                });
-            }
-        });
-        out.into_inner().unwrap_or_else(|e| e.into_inner())
-    };
+    let mut result = crate::core::util::par_map(&candidates, 6, |_, item| build(item));
     // Enabled packs first, in the game's order; the rest by name.
     result.sort_by(|a, b| {
         a.active
@@ -267,17 +242,30 @@ pub fn packs(paths: &AppPaths, id: &str, kind: ContentKind) -> AppResult<Vec<Pac
     Ok(result)
 }
 
-type PackEntry = (ContentKind, String, PathBuf, Option<(u64, i64)>);
-type HashedPack = (ContentKind, String, PathBuf, Option<(u64, i64)>, String);
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct DiskPackHash {
+    bytes: u64,
+    modified_ms: i64,
+    sha1: String,
+}
+
+type PackEntry = (ContentKind, String, String, PathBuf, Option<(u64, i64)>);
 
 /// Zipped resource packs and shader packs with their SHA-1, for Modrinth to
-/// identify. Folders cannot be identified and are left out.
+/// identify. Persisted by `(size, mtime)` in `pack-hashes.json` so large packs
+/// are not re-hashed across restarts. Folders cannot be identified and are left out.
 pub fn pack_hashes(paths: &AppPaths, id: &str) -> AppResult<Vec<(ContentKind, String, String)>> {
     AppPaths::validate_instance_id(id)?;
+    let cache_path = paths.instance_dir(id).join("pack-hashes.json");
+    let disk: BTreeMap<String, DiskPackHash> = fs::read(&cache_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let mut fresh_disk: BTreeMap<String, DiskPackHash> = BTreeMap::new();
     let mut result = Vec::new();
     let mut uncached: Vec<PackEntry> = Vec::new();
     {
-        let mem = PACK_HASHES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mem = PACK_HASHES.lock().unwrap_or_else(|e| e.into_inner());
         for kind in [ContentKind::ResourcePack, ContentKind::Shader] {
             let Ok(entries) = fs::read_dir(paths.instance_game_dir(id).join(kind.folder())) else {
                 continue;
@@ -288,72 +276,48 @@ pub fn pack_hashes(paths: &AppPaths, id: &str) -> AppResult<Vec<(ContentKind, St
                     continue;
                 }
                 let path = entry.path();
+                let key = format!("{}/{name}", kind.folder());
                 let st = stamp(&path);
-                if let Some(st) = st
-                    && let Some((seen, sha1)) = mem.get(&path)
-                    && *seen == st
-                {
-                    result.push((kind, name, sha1.clone()));
-                    continue;
+                if let Some(st) = st {
+                    if let Some((seen, sha1)) = mem.get(&path)
+                        && *seen == st
+                    {
+                        result.push((kind, name, sha1.clone()));
+                        fresh_disk.insert(key, DiskPackHash { bytes: st.0, modified_ms: st.1, sha1: sha1.clone() });
+                        continue;
+                    }
+                    if let Some(hit) = disk.get(&key)
+                        && hit.bytes == st.0
+                        && hit.modified_ms == st.1
+                    {
+                        mem.insert(path, (st, hit.sha1.clone()));
+                        result.push((kind, name, hit.sha1.clone()));
+                        fresh_disk.insert(key, hit.clone());
+                        continue;
+                    }
                 }
-                uncached.push((kind, name, path, st));
+                uncached.push((kind, name, key, path, st));
             }
         }
     }
     if !uncached.is_empty() {
-        let computed: Vec<HashedPack> = if uncached.len() <= 1 {
-            let mut out = Vec::with_capacity(uncached.len());
-            for (kind, name, path, st) in uncached {
-                let sha1 = stream_sha1(&path)?;
-                out.push((kind, name, path, st, sha1));
-            }
-            out
-        } else {
-            let workers = std::thread::available_parallelism()
-                .map_or(4, |n| n.get().clamp(2, 6))
-                .min(uncached.len());
-            let next = AtomicUsize::new(0);
-            let out = Mutex::new(Vec::with_capacity(uncached.len()));
-            let first_err: Mutex<Option<AppError>> = Mutex::new(None);
-            std::thread::scope(|scope| {
-                for _ in 0..workers {
-                    scope.spawn(|| loop {
-                        if first_err.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                            break;
-                        }
-                        let idx = next.fetch_add(1, Ordering::Relaxed);
-                        let Some((kind, name, path, st)) = uncached.get(idx) else {
-                            break;
-                        };
-                        match stream_sha1(path) {
-                            Ok(sha1) => {
-                                out.lock()
-                                    .unwrap_or_else(|e| e.into_inner())
-                                    .push((*kind, name.clone(), path.clone(), *st, sha1));
-                            }
-                            Err(err) => {
-                                let mut slot = first_err.lock().unwrap_or_else(|e| e.into_inner());
-                                if slot.is_none() {
-                                    *slot = Some(err);
-                                }
-                                break;
-                            }
-                        }
-                    });
-                }
-            });
-            if let Some(err) = first_err.into_inner().unwrap_or_else(|e| e.into_inner()) {
-                return Err(err);
-            }
-            out.into_inner().unwrap_or_else(|e| e.into_inner())
-        };
+        let computed = crate::core::util::par_try_map(&uncached, 6, |_, (kind, name, key, path, st)| {
+            let sha1 = stream_sha1(path)?;
+            Ok((*kind, name.clone(), key.clone(), path.clone(), *st, sha1))
+        })?;
         let mut mem = PACK_HASHES.lock().unwrap_or_else(|e| e.into_inner());
-        for (kind, name, path, st, sha1) in computed {
+        for (kind, name, key, path, st, sha1) in computed {
             if let Some(st) = st {
                 mem.insert(path, (st, sha1.clone()));
+                fresh_disk.insert(key, DiskPackHash { bytes: st.0, modified_ms: st.1, sha1: sha1.clone() });
             }
             result.push((kind, name, sha1));
         }
+    }
+    if fresh_disk != disk
+        && let Ok(encoded) = serde_json::to_vec(&fresh_disk)
+    {
+        let _ = crate::core::util::atomic_write_cache(&cache_path, &encoded);
     }
     Ok(result)
 }

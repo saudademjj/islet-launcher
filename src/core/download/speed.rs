@@ -78,12 +78,9 @@ async fn probe(client: &reqwest::Client, url: &str, size: Option<u64>, deadline:
     };
     // A 206 gives the whole size after the slash; a 200 sends the whole file.
     let total = match response.status() {
-        reqwest::StatusCode::PARTIAL_CONTENT => response
-            .headers()
-            .get(reqwest::header::CONTENT_RANGE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.rsplit('/').next())
-            .and_then(|total| total.parse::<u64>().ok()),
+        reqwest::StatusCode::PARTIAL_CONTENT => content_range_bounds(&response)
+            .filter(|(start, _, _)| *start == 0)
+            .map(|(_, _, total)| total),
         reqwest::StatusCode::OK => response.content_length(),
         _ => return 0.0,
     };
@@ -118,25 +115,25 @@ pub(super) fn content_range_bounds(response: &reqwest::Response) -> Option<(u64,
 /// the end, and an end at or past the total are all rejected: the callers
 /// slice files with these bounds, so a header that cannot describe a real
 /// slice must not be trusted.
-pub(super) fn parse_content_range(value: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn parse_content_range(value: &str) -> Option<(u64, u64, u64)> {
+    let parse_digits = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<u64>().ok())
+            .flatten()
+    };
     let (unit, rest) = value.trim().split_once(' ')?;
     if !unit.eq_ignore_ascii_case("bytes") {
         return None;
     }
     let (span, total) = rest.trim().split_once('/')?;
     let (start, end) = span.trim().split_once('-')?;
-    let start: u64 = start.trim().parse().ok()?;
-    let end: u64 = end.trim().parse().ok()?;
-    let total: u64 = total.trim().parse().ok()?;
+    let start = parse_digits(start)?;
+    let end = parse_digits(end)?;
+    let total = parse_digits(total.trim())?;
     if start > end || end >= total {
         return None;
     }
     Some((start, end, total))
-}
-
-/// Start offset of a `Content-Range: bytes <start>-<end>/<total>` header.
-pub(super) fn content_range_start(response: &reqwest::Response) -> Option<u64> {
-    content_range_bounds(response).map(|(start, _, _)| start)
 }
 
 #[cfg(test)]

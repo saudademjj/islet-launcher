@@ -15,13 +15,10 @@ use crate::core::{
     util::now_millis,
 };
 use std::{
+    collections::HashMap,
     fs,
     io::{BufReader, BufWriter, Read, Seek, Write},
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
 };
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -107,7 +104,7 @@ pub fn mod_fingerprints(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, u3
     Ok(hashed_mods(paths, id)?.into_iter().map(|(name, _, fingerprint)| (name, fingerprint)).collect())
 }
 
-fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, String, u32)>> {
+pub(crate) fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, String, u32)>> {
     AppPaths::validate_instance_id(id)?;
     let dir = paths.instance_game_dir(id).join("mods");
     if !dir.is_dir() {
@@ -124,7 +121,9 @@ fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, String, u32
     let mut result: Vec<Option<(String, String, u32)>> = vec![None; files.len()];
     let mut uncached: Vec<(usize, String, PathBuf, u64, i64)> = Vec::new();
     for (idx, (name, path, (file_bytes, modified_ms))) in files.into_iter().enumerate() {
-        match cached.get(&name) {
+        let base_key = name.strip_suffix(".disabled").unwrap_or(&name);
+        let hit = cached.get(&name).or_else(|| cached.get(base_key));
+        match hit {
             Some(CachedHash { bytes, modified_ms: when, sha1, fingerprint: Some(fingerprint) })
                 if *bytes == file_bytes && *when == modified_ms =>
             {
@@ -143,54 +142,12 @@ fn hashed_mods(paths: &AppPaths, id: &str) -> AppResult<Vec<(String, String, u32
         }
     }
     if !uncached.is_empty() {
-        type ComputedHash = (usize, String, u64, i64, String, u32);
-        let computed: Vec<ComputedHash> = if uncached.len() <= 2 {
-            let mut out = Vec::with_capacity(uncached.len());
-            for (idx, name, path, bytes, modified_ms) in uncached {
-                let data = fs::read(&path)?;
-                let sha1 = file_sha1(&data);
-                let fp = crate::core::curseforge::fingerprint(&data);
-                out.push((idx, name, bytes, modified_ms, sha1, fp));
-            }
-            out
-        } else {
-            let workers = std::thread::available_parallelism()
-                .map_or(4, |n| n.get().clamp(2, 8))
-                .min(uncached.len());
-            let next = AtomicUsize::new(0);
-            let buckets: Vec<AppResult<Vec<ComputedHash>>> =
-                std::thread::scope(|scope| {
-                    let handles: Vec<_> = (0..workers)
-                        .map(|_| {
-                            let uncached = &uncached;
-                            let next = &next;
-                            scope.spawn(move || -> AppResult<Vec<ComputedHash>> {
-                                let mut local = Vec::new();
-                                loop {
-                                    let pos = next.fetch_add(1, Ordering::Relaxed);
-                                    let Some((idx, name, path, bytes, modified_ms)) = uncached.get(pos) else {
-                                        break;
-                                    };
-                                    let data = fs::read(path)?;
-                                    let sha1 = file_sha1(&data);
-                                    let fp = crate::core::curseforge::fingerprint(&data);
-                                    local.push((*idx, name.clone(), *bytes, *modified_ms, sha1, fp));
-                                }
-                                Ok(local)
-                            })
-                        })
-                        .collect();
-                    handles
-                        .into_iter()
-                        .map(|h| h.join().expect("hashed_mods worker panicked"))
-                        .collect()
-                });
-            let mut out = Vec::with_capacity(uncached.len());
-            for chunk in buckets {
-                out.extend(chunk?);
-            }
-            out
-        };
+        let computed = crate::core::util::par_try_map(&uncached, 8, |_, (idx, name, path, bytes, modified_ms)| {
+            let data = fs::read(path)?;
+            let sha1 = file_sha1(&data);
+            let fp = crate::core::curseforge::fingerprint(&data);
+            Ok((*idx, name.clone(), *bytes, *modified_ms, sha1, fp))
+        })?;
         for (idx, name, bytes, modified_ms, sha1, fingerprint) in computed {
             result[idx] = Some((name.clone(), sha1.clone(), fingerprint));
             fresh.insert(
@@ -327,9 +284,17 @@ pub struct WorldInfo {
 
 pub(super) const WORLD_ICON_LIMIT: u64 = 64 * 1024;
 
+type WorldStamp = (Option<(u64, i64)>, Option<(u64, i64)>, i64);
+type WorldCached = (Option<String>, u64, Option<String>);
+static WORLD_CACHE: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, (WorldStamp, WorldCached)>>> =
+    std::sync::LazyLock::new(Default::default);
+
 pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
     AppPaths::validate_instance_id(id)?;
     let saves = paths.instance_game_dir(id).join("saves");
+    if !fs::symlink_metadata(&saves).is_ok_and(|m| m.file_type().is_dir()) {
+        return Ok(Vec::new());
+    }
     let Ok(entries) = fs::read_dir(&saves) else {
         return Ok(Vec::new());
     };
@@ -337,23 +302,38 @@ pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
         .flatten()
         .filter_map(|entry| {
             let dir = entry.path();
-            // Only real folders that hold a world; symlinks are not followed.
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || !dir.join("level.dat").is_file() {
+            // Only real folders that hold a non-symlink level.dat.
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir())
+                || !fs::symlink_metadata(dir.join("level.dat")).is_ok_and(|m| m.file_type().is_file())
+            {
                 return None;
             }
             Some((entry.file_name().to_string_lossy().into_owned(), dir))
         })
         .collect();
-    let inspect_world = |(folder, dir): &(String, PathBuf)| {
-        let modified_ms = fs::metadata(dir.join("level.dat"))
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|elapsed| elapsed.as_millis() as i64);
+
+    let mut result = crate::core::util::par_map(&candidates, 6, |_, (folder, dir)| {
+        let level_meta = fs::symlink_metadata(dir.join("level.dat")).ok();
+        let level_stamp = level_meta.as_ref().map(|m| (m.len(), crate::core::util::modified_ms(m)));
+        let modified_ms = level_stamp.map(|(_, ms)| ms);
         let icon_path = dir.join("icon.png");
-        let icon = fs::metadata(&icon_path)
-            .ok()
-            .filter(|meta| meta.is_file() && meta.len() <= WORLD_ICON_LIMIT)
+        let icon_meta = fs::symlink_metadata(&icon_path).ok().filter(|m| m.file_type().is_file());
+        let icon_stamp = icon_meta.as_ref().map(|m| (m.len(), crate::core::util::modified_ms(m)));
+        let dir_ms = fs::symlink_metadata(dir).ok().map_or(0, |m| crate::core::util::modified_ms(&m));
+        let key_stamp: WorldStamp = (level_stamp, icon_stamp, dir_ms);
+
+        if let Some((seen, (name, bytes, icon))) = WORLD_CACHE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(dir)
+            .cloned()
+            && seen == key_stamp
+        {
+            return WorldInfo { folder: folder.clone(), name, bytes, modified_ms, icon };
+        }
+
+        let icon = icon_meta
+            .filter(|meta| meta.len() <= WORLD_ICON_LIMIT)
             .and_then(|_| fs::read(&icon_path).ok())
             .map(|bytes| {
                 use base64::Engine;
@@ -362,42 +342,22 @@ pub fn worlds(paths: &AppPaths, id: &str) -> AppResult<Vec<WorldInfo>> {
                     base64::engine::general_purpose::STANDARD.encode(bytes)
                 )
             });
-        WorldInfo {
-            folder: folder.clone(),
-            name: crate::core::manage::level_name(dir),
-            bytes: tree_size(dir),
-            modified_ms,
-            icon,
-        }
-    };
-    let mut result = if candidates.len() <= 1 {
-        candidates.iter().map(inspect_world).collect()
-    } else {
-        let workers = std::thread::available_parallelism()
-            .map_or(4, |n| n.get().clamp(2, 6))
-            .min(candidates.len());
-        let next = AtomicUsize::new(0);
-        let out = Mutex::new(Vec::with_capacity(candidates.len()));
-        std::thread::scope(|scope| {
-            for _ in 0..workers {
-                scope.spawn(|| loop {
-                    let idx = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(item) = candidates.get(idx) else {
-                        break;
-                    };
-                    out.lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .push(inspect_world(item));
-                });
+        let name = crate::core::manage::level_name(dir);
+        let bytes = tree_size(dir);
+        {
+            let mut cache = WORLD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.len() > 256 {
+                cache.clear();
             }
-        });
-        out.into_inner().unwrap_or_else(|e| e.into_inner())
-    };
+            cache.insert(dir.clone(), (key_stamp, (name.clone(), bytes, icon.clone())));
+        }
+        WorldInfo { folder: folder.clone(), name, bytes, modified_ms, icon }
+    });
     result.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| a.folder.cmp(&b.folder)));
     Ok(result)
 }
 
-/// The folder of one world, checked to be a direct child of `saves`.
+/// The folder of one world, checked to be a direct non-symlink child of `saves`.
 /// Where downloaded content of this kind goes: the game folder's own, or
 /// for a datapack the chosen save's `datapacks`.
 pub fn target_folder(paths: &AppPaths, id: &str, kind: ContentKind, save: Option<&str>) -> AppResult<PathBuf> {
@@ -410,13 +370,13 @@ pub fn target_folder(paths: &AppPaths, id: &str, kind: ContentKind, save: Option
 
 pub fn world_dir(paths: &AppPaths, id: &str, folder: &str) -> AppResult<PathBuf> {
     AppPaths::validate_instance_id(id)?;
-    let mut parts = Path::new(folder).components();
-    let single = matches!(
-        (parts.next(), parts.next()),
-        (Some(std::path::Component::Normal(_)), None)
-    );
-    let dir = paths.instance_game_dir(id).join("saves").join(folder);
-    if !single || !dir.join("level.dat").is_file() {
+    let saves = paths.instance_game_dir(id).join("saves");
+    let folder = crate::core::util::safe_child_name(folder, "world_missing", "找不到这个存档。", "Save not found.")?;
+    let dir = saves.join(folder);
+    let ok = fs::symlink_metadata(&saves).is_ok_and(|m| m.file_type().is_dir())
+        && fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir())
+        && fs::symlink_metadata(dir.join("level.dat")).is_ok_and(|m| m.file_type().is_file());
+    if !ok {
         return Err(AppError::new("world_missing", crate::core::i18n::pick("找不到这个存档。", "Save not found.")));
     }
     Ok(dir)
@@ -621,8 +581,11 @@ fn archive_tree_with_buf<W: Write + Seek>(
 
 pub fn restore_backup(paths: &AppPaths, instance: &Instance, source: &Path) -> AppResult<PathBuf> {
     let mut zip = zip::ZipArchive::new(BufReader::with_capacity(64 * 1024, fs::File::open(source)?)).map_err(zip_error)?;
-    let metadata: Instance =
-        serde_json::from_reader(zip.by_name("instance.json").map_err(zip_error)?)?;
+    let metadata: Instance = serde_json::from_reader(
+        zip.by_name("instance.json")
+            .map_err(zip_error)?
+            .take(4 * 1024 * 1024),
+    )?;
     if metadata.version_id != instance.version_id || metadata.loader != instance.loader {
         return Err(AppError::new(
             "backup_version",
@@ -632,38 +595,18 @@ pub fn restore_backup(paths: &AppPaths, instance: &Instance, source: &Path) -> A
     let stage = paths
         .instance_dir(&instance.id)
         .join(format!(".restore-{}", uuid::Uuid::new_v4()));
-    let prepared = (|| -> AppResult<()> {
-        fs::create_dir_all(&stage)?;
-        let mut total = 0u64;
-        for i in 0..zip.len() {
-            let mut entry = zip.by_index(i).map_err(zip_error)?;
-            let path = safe_archive_path(&entry.name().map_err(zip_error)?)?;
-            let Ok(relative) = path.strip_prefix("minecraft") else {
-                continue;
-            };
-            total = total.saturating_add(entry.size());
-            if total > 32 * 1024 * 1024 * 1024
-                || entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
-            {
-                return Err(AppError::new(
-                    "backup_size",
-                    crate::core::i18n::pick("备份超出 32 GB 或包含符号链接。", "The backup exceeds 32 GB or contains symbolic links."),
-                ));
-            }
-            let dest = stage.join(relative);
-            if entry.is_dir() {
-                fs::create_dir_all(dest)?;
-            } else {
-                if let Some(parent) = dest.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(dest)?);
-                std::io::copy(&mut entry, &mut out)?;
-                out.flush()?;
-            }
-        }
-        Ok(())
-    })();
+    let prepared = crate::core::util::extract_zip_filtered(
+        &mut zip,
+        &stage,
+        32 * 1024 * 1024 * 1024,
+        "backup_size",
+        "备份超出 32 GB 或包含符号链接。",
+        "The backup exceeds 32 GB or contains symbolic links.",
+        |name| {
+            let path = safe_archive_path(name)?;
+            Ok(path.strip_prefix("minecraft").ok().map(Path::to_path_buf))
+        },
+    );
     if let Err(error) = prepared {
         let _ = fs::remove_dir_all(stage);
         return Err(error);

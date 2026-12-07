@@ -147,18 +147,7 @@ fn copy_into(dir: &Path, sources: &[PathBuf], extensions: &[&str]) -> AppResult<
 }
 
 pub(crate) fn copy_tree(source: &Path, target: &Path) -> AppResult<()> {
-    fs::create_dir_all(target)?;
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let to = target.join(entry.file_name());
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &to)?;
-        } else if kind.is_file() {
-            fs::copy(entry.path(), to)?;
-        }
-    }
-    Ok(())
+    crate::core::util::copy_tree(source, target)
 }
 
 // ---------- datapacks ----------
@@ -252,18 +241,9 @@ fn write_level(world: &Path, name: &str, root: &Tag) -> AppResult<()> {
     encoder.write_all(&nbt::write(name, root))?;
     let bytes = encoder.finish()?;
     let path = world.join("level.dat");
-    let temporary = world.join(format!(".level.dat.tmp-{}", uuid::Uuid::new_v4().simple()));
-    {
-        let mut file = fs::File::create(&temporary)?;
-        file.write_all(&bytes)?;
-        file.sync_all()?;
-    }
     // The game keeps the previous level.dat as level.dat_old; so do we.
     let _ = fs::copy(&path, world.join("level.dat_old"));
-    crate::core::util::replace_file(&temporary, &path).inspect_err(|_| {
-        let _ = fs::remove_file(&temporary);
-    })?;
-    Ok(())
+    crate::core::util::atomic_write(&path, &bytes)
 }
 
 /// Renames a save: the name shown in the game and, where it is free, the
@@ -496,38 +476,30 @@ fn extract_world(source: &Path, stage: &Path) -> AppResult<PathBuf> {
         }
     }
     let root = root.ok_or_else(|| AppError::new("save_import", crate::core::i18n::pick("压缩包里没有找到存档（level.dat）。", "No save (level.dat) in the archive.")))?;
-    fs::create_dir_all(stage)?;
-    let mut total = 0u64;
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).map_err(zip_error)?;
-        let path = safe_archive_path(&entry.name().map_err(zip_error)?)?;
-        let Ok(relative) = path.strip_prefix(&root) else {
-            continue;
-        };
-        total = total.saturating_add(entry.size());
-        if total > 32 * 1024 * 1024 * 1024 || entry.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000) {
-            return Err(AppError::new("save_import", crate::core::i18n::pick("存档超出 32 GB 或包含符号链接。", "The save exceeds 32 GB or contains symbolic links.")));
-        }
-        let dest = stage.join("world").join(relative);
-        if entry.is_dir() {
-            fs::create_dir_all(dest)?;
-        } else {
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(dest)?);
-            std::io::copy(&mut entry, &mut out)?;
-            out.flush()?;
-        }
-    }
-    Ok(stage.join("world"))
+    let world_dir = stage.join("world");
+    crate::core::util::extract_zip_filtered(
+        &mut zip,
+        &world_dir,
+        32 * 1024 * 1024 * 1024,
+        "save_import",
+        "存档超出 32 GB 或包含符号链接。",
+        "The save exceeds 32 GB or contains symbolic links.",
+        |name| {
+            let path = safe_archive_path(name)?;
+            Ok(path.strip_prefix(&root).ok().map(Path::to_path_buf))
+        },
+    )?;
+    Ok(world_dir)
 }
 
 /// Puts a backup back. The save as it is now goes to the recycle bin first.
 pub fn restore_save(paths: &AppPaths, id: &str, folder: &str, backup: &Path) -> AppResult<()> {
+    AppPaths::validate_instance_id(id)?;
     let folder = single_name(folder)?;
     let dir = save_backup_dir(paths, id, folder);
-    if backup.parent() != Some(dir.as_path()) {
+    if backup.parent() != Some(dir.as_path())
+        || !fs::symlink_metadata(backup).is_ok_and(|m| m.file_type().is_file())
+    {
         return Err(AppError::new("save_restore", crate::core::i18n::pick("只能恢复启动器为这个存档做的备份。", "Only backups the launcher made of this save can be restored.")));
     }
     let saves = paths.instance_game_dir(id).join("saves");
@@ -716,21 +688,32 @@ pub fn clean(paths: &AppPaths, worlds: &[Instance], recycled: &[Instance], what:
     let removed = match what {
         Cleanup::Thumbnails => remove_measured(&paths.cache.join("thumbnails"))?,
         Cleanup::UnusedVersions => {
-            let usage_now = usage(paths, worlds, recycled, &HashSet::new());
+            // Read top-level version folders directly instead of running a full
+            // multi-directory `usage()` walk over assets, libraries and saves.
+            let used: HashSet<&str> = worlds.iter().chain(recycled).map(|i| i.version_id.as_str()).collect();
             let mut total = 0;
-            for name in usage_now.unused_versions {
-                total += remove_measured(&paths.version_cache_dir(&name))?;
+            if let Ok(entries) = fs::read_dir(&paths.versions) {
+                for entry in entries.flatten() {
+                    if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                        continue;
+                    }
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if !used.contains(name.as_str()) {
+                        total += remove_measured(&entry.path())?;
+                    }
+                }
             }
             total
         }
         Cleanup::Java { path } => {
             let path = PathBuf::from(path);
-            // Only a runtime folder the launcher manages: java/<vendor>/<major>/<arch>.
+            // Only a runtime folder the launcher manages: java/<vendor>/<major>/<arch>,
+            // with no symlinks along any intermediate segment.
             let inside = path
                 .strip_prefix(&paths.java)
                 .ok()
                 .filter(|relative| relative.components().count() == 3 && relative.components().all(|c| matches!(c, Component::Normal(_))));
-            if inside.is_none() {
+            if inside.is_none() || crate::core::util::reject_symlinks_under(&paths.java, &path).is_err() {
                 return Err(AppError::new("clean_java", crate::core::i18n::pick("只能删除启动器下载的 Java。", "Only Java the launcher downloaded can be deleted.")));
             }
             remove_measured(&path)?
@@ -741,13 +724,8 @@ pub fn clean(paths: &AppPaths, worlds: &[Instance], recycled: &[Instance], what:
             let mut total = 0;
             for entry in fs::read_dir(&paths.logs).into_iter().flatten().flatten() {
                 let meta = entry.metadata()?;
-                let modified = meta
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_millis() as i64)
-                    .unwrap_or(i64::MAX);
-                if meta.is_file() && modified < cutoff {
+                let modified = crate::core::util::modified_ms(&meta);
+                if meta.is_file() && modified > 0 && modified < cutoff {
                     total += meta.len();
                     fs::remove_file(entry.path())?;
                 }
