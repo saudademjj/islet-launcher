@@ -2,7 +2,7 @@
    - Procedural pixel terrain, hills, clouds, stars, sun & moon ported from web/src/lib/pixel.ts & biome.ts
    - Bilingual ZH/EN switcher synced with all 5 real screenshots
    - Light/Dark theme toggle synced with home-light.png / home-dark.png
-   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.4 static fallback
+   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.5 static fallback
    - Interactive screenshot tabs + keyboard-accessible lightbox */
 
 (function () {
@@ -15,54 +15,54 @@
   const THEME_KEY = "islet-site-theme";
   const BIOME_KEY = "islet-site-biome";
 
-  /* ---------- static v0.5.4 release fallback ---------- */
+  /* ---------- static v0.5.5 release fallback ---------- */
 
   const FALLBACK_RELEASE = {
-    tag: "v0.5.4",
-    version: "0.5.4",
+    tag: "v0.5.5",
+    version: "0.5.5",
     date: "2026-12-07",
-    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.4`,
-    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.4/SHA256SUMS.txt`,
+    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.5`,
+    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.5/SHA256SUMS.txt`,
     packages: {
       "win-x64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x64-setup.exe`,
-        size: 5941516,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-x64-setup.exe`,
+        size: 5977110,
       },
       "win-x64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x64-portable.exe`,
-        size: 18469888,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-x64-portable.exe`,
+        size: 18479104,
       },
       "win-arm64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64-setup.exe`,
-        size: 5218313,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-arm64-setup.exe`,
+        size: 5255853,
       },
       "win-arm64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64-portable.exe`,
-        size: 16225792,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-arm64-portable.exe`,
+        size: 16236032,
       },
       "mac-arm64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64.dmg`,
-        size: 7931190,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-arm64.dmg`,
+        size: 7972746,
       },
       "mac-x64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x86_64.dmg`,
-        size: 9088796,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-x86_64.dmg`,
+        size: 9132667,
       },
       "linux-x64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-x86_64.AppImage`,
-        size: 88988152,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-x86_64.AppImage`,
+        size: 89016824,
       },
       "linux-x64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-amd64.deb`,
-        size: 11354962,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-amd64.deb`,
+        size: 11392472,
       },
       "linux-arm64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-aarch64.AppImage`,
-        size: 86477320,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-aarch64.AppImage`,
+        size: 86514184,
       },
       "linux-arm64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.4/Islet-0.5.4-arm64.deb`,
-        size: 10738744,
+        url: `https://github.com/${REPO}/releases/download/v0.5.5/Islet-0.5.5-arm64.deb`,
+        size: 10772664,
       },
     },
   };
@@ -834,7 +834,7 @@
         sessionStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), release: mapped }));
       } catch (_) {}
     } catch (_) {
-      // Static v0.5.4 fallback remains active silently.
+      // Static v0.5.5 fallback remains active silently.
     }
   }
 
