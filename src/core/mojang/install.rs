@@ -369,3 +369,99 @@ fn check_cancel(cancel: &CancellationToken) -> AppResult<()> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::mojang::version::{DownloadInfo, VersionDownloads};
+
+    fn sample_version(server: Option<DownloadInfo>) -> VersionJson {
+        VersionJson {
+            id: "1.21.4".into(),
+            version_type: "release".into(),
+            main_class: "net.minecraft.client.main.Main".into(),
+            assets: String::new(),
+            asset_index: None,
+            downloads: VersionDownloads { client: None, server },
+            libraries: Vec::new(),
+            arguments: None,
+            minecraft_arguments: None,
+            java_version: None,
+            logging: None,
+            release_time: String::new(),
+            time: String::new(),
+            inherits_from: None,
+        }
+    }
+
+    #[test]
+    fn url_for_source_routes_mirror_and_official() {
+        let mirror = "https://bmclapi2.bangbang93.com/version/1.21.4/server";
+        let official = "https://piston-data.mojang.com/v1/objects/abc/server.jar";
+
+        assert_eq!(
+            url_for_source(DownloadSource::Bmclapi, mirror, official),
+            (mirror.to_string(), vec![official.to_string()])
+        );
+        assert_eq!(
+            url_for_source(DownloadSource::Official, mirror, official),
+            (official.to_string(), Vec::new())
+        );
+    }
+
+    #[test]
+    fn check_cancel_reflects_token_state() {
+        let cancel = CancellationToken::new();
+        assert!(check_cancel(&cancel).is_ok());
+
+        cancel.cancel();
+        let err = check_cancel(&cancel).expect_err("cancelled token should fail");
+        assert_eq!(err.code(), "cancelled");
+    }
+
+    #[test]
+    fn server_jar_task_rejects_missing_server_or_url() {
+        let dest = PathBuf::from("/tmp/server.jar");
+
+        let missing = sample_version(None);
+        let err = server_jar_task(&missing, DownloadSource::Official, dest.clone())
+            .expect_err("missing server download should fail");
+        assert_eq!(err.code(), "server_jar");
+
+        let no_url = sample_version(Some(DownloadInfo {
+            sha1: Some("deadbeef".into()),
+            size: Some(1024),
+            url: None,
+            ..DownloadInfo::default()
+        }));
+        let err = server_jar_task(&no_url, DownloadSource::Bmclapi, dest)
+            .expect_err("server download without url should fail");
+        assert_eq!(err.code(), "server_jar");
+    }
+
+    #[test]
+    fn server_jar_task_builds_tasks_for_both_sources() {
+        let official = "https://piston-data.mojang.com/v1/objects/0123456789abcdef/server.jar";
+        let version = sample_version(Some(DownloadInfo {
+            sha1: Some("0123456789abcdef0123456789abcdef01234567".into()),
+            size: Some(49_152_000),
+            url: Some(official.into()),
+            ..DownloadInfo::default()
+        }));
+        let dest = PathBuf::from("/tmp/mc-server/server.jar");
+
+        let mirror_task = server_jar_task(&version, DownloadSource::Bmclapi, dest.clone()).unwrap();
+        assert_eq!(mirror_task.url, "https://bmclapi2.bangbang93.com/version/1.21.4/server");
+        assert_eq!(mirror_task.fallback_urls, vec![official.to_string()]);
+        assert_eq!(mirror_task.dest, dest);
+        assert_eq!(mirror_task.sha1.as_deref(), Some("0123456789abcdef0123456789abcdef01234567"));
+        assert_eq!(mirror_task.size, Some(49_152_000));
+
+        let official_task = server_jar_task(&version, DownloadSource::Official, dest.clone()).unwrap();
+        assert_eq!(official_task.url, official);
+        assert!(official_task.fallback_urls.is_empty());
+        assert_eq!(official_task.dest, dest);
+        assert_eq!(official_task.sha1.as_deref(), Some("0123456789abcdef0123456789abcdef01234567"));
+        assert_eq!(official_task.size, Some(49_152_000));
+    }
+}

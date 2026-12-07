@@ -343,13 +343,18 @@ fn jar_meta_and_icon_candidates<R: std::io::Read + std::io::Seek>(
 /// with a `modId = "neoforge"` dependency) from Forge jars.
 fn toml_declared_loaders(text: &str) -> Vec<&'static str> {
     let mut in_dep = false;
-    let mut in_multiline = false;
+    let mut multiline_delim: Option<&'static str> = None;
     let mut mentions_forge = false;
     let mut mentions_neoforge = false;
     for line in text.lines() {
         let line = line.trim();
-        if in_multiline {
-            in_multiline = !(line.contains("'''") || line.contains("\"\"\""));
+        if let Some(delim) = multiline_delim {
+            if line.contains(delim) {
+                multiline_delim = None;
+            }
+            continue;
+        }
+        if line.starts_with('#') {
             continue;
         }
         if line.starts_with('[') {
@@ -358,8 +363,10 @@ fn toml_declared_loaders(text: &str) -> Vec<&'static str> {
         }
         let Some((key, raw)) = line.split_once('=') else { continue };
         let (key, raw) = (key.trim(), raw.trim());
-        if raw.starts_with("'''") || raw.starts_with("\"\"\"") {
-            in_multiline = !raw[3..].contains(&raw[..3]);
+        if let Some(delim) = ["'''", "\"\"\""].into_iter().find(|d| raw.starts_with(d)) {
+            if !raw[3..].contains(delim) {
+                multiline_delim = Some(delim);
+            }
             continue;
         }
         if in_dep && key == "modId"
@@ -393,7 +400,7 @@ fn toml_meta(text: &str, meta: &mut ModMeta) {
     let mut mods = 0;
     // The dependency being read: its id, and whether it is required.
     let mut dependency: Option<(String, bool)> = None;
-    let mut in_multiline = false;
+    let mut multiline_delim: Option<&'static str> = None;
     let flush = |dependency: &mut Option<(String, bool)>, meta: &mut ModMeta| {
         if let Some((id, true)) = dependency.take().filter(|(id, _)| !id.is_empty()) {
             meta.depends.push(id);
@@ -401,8 +408,13 @@ fn toml_meta(text: &str, meta: &mut ModMeta) {
     };
     for line in text.lines() {
         let line = line.trim();
-        if in_multiline {
-            in_multiline = !(line.contains("'''") || line.contains("\"\"\""));
+        if let Some(delim) = multiline_delim {
+            if line.contains(delim) {
+                multiline_delim = None;
+            }
+            continue;
+        }
+        if line.starts_with('#') {
             continue;
         }
         if line.starts_with('[') {
@@ -421,8 +433,10 @@ fn toml_meta(text: &str, meta: &mut ModMeta) {
         }
         let Some((key, raw)) = line.split_once('=') else { continue };
         let (key, raw) = (key.trim(), raw.trim());
-        if raw.starts_with("'''") || raw.starts_with("\"\"\"") {
-            in_multiline = !raw[3..].contains(&raw[..3]);
+        if let Some(delim) = ["'''", "\"\"\""].into_iter().find(|d| raw.starts_with(d)) {
+            if !raw[3..].contains(delim) {
+                multiline_delim = Some(delim);
+            }
             continue;
         }
         let value = toml_value(raw);
@@ -596,4 +610,118 @@ fn zip_image<R: std::io::Read + std::io::Seek>(archive: &mut zip::ZipArchive<R>,
     let mut bytes = Vec::new();
     entry.take(WORLD_ICON_LIMIT).read_to_end(&mut bytes).ok()?;
     Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn toml_skips_commented_multiline_starters_and_matches_delimiters() {
+        let toml = r#"
+# Template header with commented-out multiline starter:
+# description = '''
+# modId = "forge"
+[[mods]]
+modId = "alpha"
+displayName = "Alpha Mod"
+version = "1.2.3"
+description = '''
+Contains """ triple double-quotes inside a literal block.
+# Not a comment, still inside the block.
+[[dependencies.alpha]]
+modId = "forge"
+'''
+# Another commented starter:
+# extra = """
+[[mods]]
+modId = "alpha_sub"
+
+[[dependencies.alpha]]
+modId = "neoforge"
+type = "required"
+
+[[dependencies.alpha]]
+modId = "cloth_config"
+type = "required"
+"#;
+
+        assert_eq!(toml_declared_loaders(toml), vec!["neoforge"]);
+
+        let mut meta = ModMeta::default();
+        toml_meta(toml, &mut meta);
+        assert_eq!(meta.id.as_deref(), Some("alpha"));
+        assert_eq!(meta.name.as_deref(), Some("Alpha Mod"));
+        assert_eq!(meta.version.as_deref(), Some("1.2.3"));
+        assert_eq!(meta.provides, vec!["alpha_sub"]);
+        assert_eq!(meta.depends, vec!["neoforge", "cloth_config"]);
+    }
+
+    #[test]
+    fn toml_double_quoted_multiline_ignores_inner_single_triple_quotes() {
+        let toml = r#"
+[[mods]]
+modId = "beta"
+description = """
+Example: '''not the closing delimiter'''
+[[dependencies.beta]]
+modId = "neoforge"
+"""
+[[dependencies.beta]]
+# modId = "neoforge"
+modId = "forge"
+mandatory = true
+
+[[dependencies.beta]]
+modId = "jei"
+mandatory = false
+"#;
+
+        assert_eq!(toml_declared_loaders(toml), vec!["forge"]);
+
+        let mut meta = ModMeta::default();
+        toml_meta(toml, &mut meta);
+        assert_eq!(meta.id.as_deref(), Some("beta"));
+        assert_eq!(meta.depends, vec!["forge"]);
+    }
+
+    #[test]
+    fn toml_value_parses_quoted_bare_and_edge_cases() {
+        assert_eq!(toml_value(r#""hello world" # comment"#).as_deref(), Some("hello world"));
+        assert_eq!(toml_value("'single quoted'").as_deref(), Some("single quoted"));
+        assert_eq!(toml_value("true # trailing comment").as_deref(), Some("true"));
+        assert_eq!(toml_value("  bare_id  # note").as_deref(), Some("bare_id"));
+        assert_eq!(toml_value(r#""unclosed"#), None);
+        assert_eq!(toml_value("'unclosed"), None);
+        assert_eq!(toml_value(r#""""#), None);
+        assert_eq!(toml_value("   "), None);
+        assert_eq!(toml_value("# only comment"), None);
+    }
+
+    #[test]
+    fn icon_choice_selects_string_or_size_nearest_64() {
+        let single = json!("assets/mod/icon.png");
+        assert_eq!(icon_choice(Some(&single)).as_deref(), Some("assets/mod/icon.png"));
+
+        // 32 and 96 are equidistant from 64 (distance 32); larger size (96) wins ties.
+        let tie = json!({
+            "32": "assets/icon32.png",
+            "96": "assets/icon96.png",
+            "invalid": "assets/ignored.png"
+        });
+        assert_eq!(icon_choice(Some(&tie)).as_deref(), Some("assets/icon96.png"));
+
+        let exact = json!({
+            "16": "assets/icon16.png",
+            "64": "assets/icon64.png",
+            "128": "assets/icon128.png"
+        });
+        assert_eq!(icon_choice(Some(&exact)).as_deref(), Some("assets/icon64.png"));
+
+        let only_bad = json!({ "small": "a.png", "64": 123 });
+        assert_eq!(icon_choice(Some(&only_bad)), None);
+        assert_eq!(icon_choice(Some(&json!(42))), None);
+        assert_eq!(icon_choice(None), None);
+    }
 }
