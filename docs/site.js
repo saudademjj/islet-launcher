@@ -2,7 +2,7 @@
    - Procedural pixel terrain, hills, clouds, stars, sun & moon ported from web/src/lib/pixel.ts & biome.ts
    - Bilingual ZH/EN switcher synced with all 5 real screenshots
    - Light/Dark theme toggle synced with home-light.png / home-dark.png
-   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.7 static fallback
+   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.8 static fallback
    - Interactive screenshot tabs + keyboard-accessible lightbox */
 
 (function () {
@@ -15,53 +15,53 @@
   const THEME_KEY = "islet-site-theme";
   const BIOME_KEY = "islet-site-biome";
 
-  /* ---------- static v0.5.7 release fallback ---------- */
+  /* ---------- static v0.5.8 release fallback ---------- */
 
   const FALLBACK_RELEASE = {
-    tag: "v0.5.7",
-    version: "0.5.7",
-    date: "2026-12-07",
-    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.7`,
-    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.7/SHA256SUMS.txt`,
+    tag: "v0.5.8",
+    version: "0.5.8",
+    date: "2026-12-08",
+    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.8`,
+    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.8/SHA256SUMS.txt`,
     packages: {
       "win-x64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-x64-setup.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x64-setup.exe`,
         size: 5835726,
       },
       "win-x64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-x64-portable.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x64-portable.exe`,
         size: 17997824,
       },
       "win-arm64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-arm64-setup.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64-setup.exe`,
         size: 5139325,
       },
       "win-arm64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-arm64-portable.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64-portable.exe`,
         size: 15837184,
       },
       "mac-arm64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-arm64.dmg`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64.dmg`,
         size: 7781494,
       },
       "mac-x64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-x86_64.dmg`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x86_64.dmg`,
         size: 8887532,
       },
       "linux-x64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-x86_64.AppImage`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-x86_64.AppImage`,
         size: 88787448,
       },
       "linux-x64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-amd64.deb`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-amd64.deb`,
         size: 11132162,
       },
       "linux-arm64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-aarch64.AppImage`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-aarch64.AppImage`,
         size: 86256136,
       },
       "linux-arm64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.7/Islet-0.5.7-arm64.deb`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.8/Islet-0.5.8-arm64.deb`,
         size: 10494638,
       },
     },
@@ -836,7 +836,7 @@
         sessionStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), release: mapped }));
       } catch (_) {}
     } catch (_) {
-      // Static v0.5.7 fallback remains active silently.
+      // Static v0.5.8 fallback remains active silently.
     }
   }
 
