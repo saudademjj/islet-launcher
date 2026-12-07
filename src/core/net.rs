@@ -37,7 +37,11 @@ pub fn configure(settings: &Settings) -> AppResult<()> {
 
 /// A client builder with the launcher's user agent and proxy.
 pub fn builder() -> reqwest::ClientBuilder {
-    let builder = reqwest::Client::builder().user_agent(concat!("Islet/", env!("CARGO_PKG_VERSION")));
+    let builder = reqwest::Client::builder().user_agent(concat!(
+        "saudademjj/islet-launcher/",
+        env!("CARGO_PKG_VERSION"),
+        " (https://github.com/saudademjj/islet-launcher)"
+    ));
     match ROUTE.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
         Route::System => builder,
         Route::Direct => builder.no_proxy(),

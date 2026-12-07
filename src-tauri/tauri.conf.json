@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Islet",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "identifier": "com.saudade.mclauncher",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -45,6 +45,11 @@
     "license": "GPL-3.0-only",
     "shortDescription": "An independent third-party launcher for Minecraft: Java Edition",
     "copyright": "Copyright (C) 2026 saudade. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.",
+    "resources": {
+      "../LICENSE": "licenses/LICENSE.txt",
+      "../docs/THIRD-PARTY.md": "licenses/THIRD-PARTY.md",
+      "../web/src/assets/fonts/OFL-fusion-pixel.txt": "licenses/OFL-fusion-pixel.txt"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

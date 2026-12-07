@@ -147,9 +147,19 @@
 
 .setting-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
+}
+
+.setting-row > .col {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.setting-row > .row {
+  flex: none;
 }
 
 .setting-name {

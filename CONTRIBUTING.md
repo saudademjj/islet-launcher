@@ -85,8 +85,7 @@ macOS 打包默认 4 个并行编译任务以减少笔记本发热，`JOBS=8 ./s
 | 变量 | 作用 |
 |---|---|
 | `MC_LAUNCHER_CLIENT_ID` | 内置的微软登录 Azure Client ID（见 [docs/azure-setup.md](docs/azure-setup.md)） |
-| `MC_LAUNCHER_CURSEFORGE_KEY` | 可选：内置的 CurseForge API Key，留空时由用户在设置中自行填写 |
-| `MC_LAUNCHER_CURSEFORGE_URL` | 可选：CurseForge 只读 HTTPS 代理基址（`/v1`） |
+| `MC_LAUNCHER_CURSEFORGE_URL` | 可选：CurseForge 只读 HTTPS 代理基址（`/v1`）；密钥仅保留在服务端代理，不编译进客户端 |
 | `MC_LAUNCHER_UPDATE_URL` | 更新清单地址（https）；不设则不检查更新 |
 | `RELEASE_BASE_URL`、`RELEASE_PAGE` | 设置后用 `scripts/update-manifest.py` 把安装包和 SHA-256 写进 `build/latest.json` |
 | `APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_PASSWORD` | macOS Developer ID 签名与公证 |
@@ -98,4 +97,4 @@ macOS 打包默认 4 个并行编译任务以减少笔记本发热，`JOBS=8 ./s
 2. 推送 `v<版本>` 标签。`.github/workflows/release.yml` 会构建 Windows、Linux 和 macOS 三个平台，生成 `latest.json`，创建一个**草稿** Release。
 3. 在打包好的版本上按 [docs/acceptance-checklist.md](docs/acceptance-checklist.md) 验收，填写更新说明后发布草稿。发布之后，已安装的启动器才会看到新版本。
 
-仓库的 Actions Variables 里可以设置 `MC_LAUNCHER_CLIENT_ID`、`MC_LAUNCHER_CURSEFORGE_URL`；Secrets 里可以设置 `CURSEFORGE_API_KEY` 以及 Windows 签名证书（`WINDOWS_CERTIFICATE`，base64 的 .pfx，及 `WINDOWS_CERTIFICATE_PASSWORD`）。
+仓库的 Actions Variables 里可以设置 `MC_LAUNCHER_CLIENT_ID`、`MC_LAUNCHER_CURSEFORGE_URL`；Secrets 里可以设置 Windows 签名证书（`WINDOWS_CERTIFICATE`，base64 的 .pfx，及 `WINDOWS_CERTIFICATE_PASSWORD`）。不要把 CurseForge API Key 编译进客户端二进制。

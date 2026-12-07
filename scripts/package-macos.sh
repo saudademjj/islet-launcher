@@ -32,7 +32,6 @@ else
   echo "==> warning: MC_LAUNCHER_UPDATE_URL is not set; this build won't check for updates"
 fi
 export MC_LAUNCHER_CLIENT_ID="${MC_LAUNCHER_CLIENT_ID:-}" \
-       MC_LAUNCHER_CURSEFORGE_KEY="${MC_LAUNCHER_CURSEFORGE_KEY:-}" \
        MC_LAUNCHER_CURSEFORGE_URL="${MC_LAUNCHER_CURSEFORGE_URL:-}" \
        MC_LAUNCHER_UPDATE_URL="${MC_LAUNCHER_UPDATE_URL:-}"
 

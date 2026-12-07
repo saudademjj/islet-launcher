@@ -194,7 +194,7 @@ function snapshot(): Snapshot {
     accounts: [...accounts],
     instances: [...instances],
     // ?platform=windows previews the title bar the Windows build draws.
-    appInfo: { version: "0.5.4", dataDir: "~/Library/Application Support/com.saudade.mclauncher", platform: new URLSearchParams(location.search).get("platform") ?? "macos", arch: "aarch64", curseforgeConfigured: false },
+    appInfo: { version: "0.5.5", dataDir: "~/Library/Application Support/com.saudade.mclauncher", platform: new URLSearchParams(location.search).get("platform") ?? "macos", arch: "aarch64", curseforgeConfigured: false },
   };
 }
 
@@ -390,8 +390,8 @@ function p2pStatus() {
     world: p2pRoom.role === "guest" && !(e >= 3 && !/^(U\/)?ZZZZ/.test(p2pRoom.code)) ? null : world,
     members: p2pRoom.code.startsWith("U/") && (p2pRoom.role === "host" || e >= 3)
       ? [
-          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.4", host: true, me: p2pRoom.role === "host" },
-          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.4", host: false, me: false })),
+          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.5", host: true, me: p2pRoom.role === "host" },
+          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.5", host: false, me: false })),
         ]
       : [],
     notice: p2pRoom.role === "guest" && p2pRoom.code.startsWith("U/ZZZZ") && e >= 8 ? "连不上房主的房间服务。" : null,
@@ -825,7 +825,11 @@ const commands: Record<string, (args: any) => unknown> = {
     instances = instances.map((i) => (i.id === id ? { ...i, versionId, installed: false } : i));
     return snapshot();
   },
-  install_optifine: () => (later(1500, () => emit({ type: "operationComplete", data: { Ok: "已安装 OptiFine_1.20.1_HD_U_I6.jar 和 OptiFabric。" } })), "task-optifine"),
+  install_optifine: ({ path }) => {
+    const file = String(path ?? "OptiFine_1.20.1_HD_U_I6.jar").split(/[\\/]/).pop() || "OptiFine_1.20.1_HD_U_I6.jar";
+    later(900, () => emit({ type: "operationComplete", data: { Ok: `已导入 ${file} 并安装 OptiFabric。` } }));
+    return "task-optifine";
+  },
   upload_log: () => new Promise((resolve) => setTimeout(() => resolve("https://mclo.gs/demo123"), 600)),
   create_shortcut: () => "/Users/demo/Desktop/生存 1.21.app",
   recycled_instances: () => [...recycled],
@@ -1002,6 +1006,7 @@ export const mockBackend: Backend = {
   },
   async pick(options) {
     if (options.directory) return ["/Users/demo/Games"];
+    if (options.filters?.some((f) => f.name === "OptiFine")) return ["/Users/demo/Downloads/OptiFine_1.20.1_HD_U_I6.jar"];
     return options.multiple ? ["/Users/demo/Downloads/appleskin-3.0.6.jar"] : ["/Users/demo/Downloads/demo.mrpack"];
   },
   async pickSave(options) {

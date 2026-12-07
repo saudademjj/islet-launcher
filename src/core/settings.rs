@@ -129,25 +129,14 @@ impl Settings {
         }
     }
 
-    fn builtin_curseforge_key() -> &'static str {
-        option_env!("MC_LAUNCHER_CURSEFORGE_KEY")
-            .unwrap_or("")
-            .trim()
-    }
-
-    /// Whether this build includes a compile-time CurseForge API key or custom HTTPS proxy.
+    /// Whether this build includes a compile-time read-only CurseForge HTTPS proxy.
+    /// Raw CurseForge API keys are never embedded into client binaries.
     pub fn has_builtin_curseforge() -> bool {
-        !Self::builtin_curseforge_key().is_empty()
-            || crate::core::curseforge::has_custom_api()
+        crate::core::curseforge::has_custom_api()
     }
 
     pub fn effective_curseforge_key(&self) -> String {
-        let user = self.curseforge_key.trim();
-        if user.is_empty() {
-            Self::builtin_curseforge_key().to_string()
-        } else {
-            user.to_string()
-        }
+        self.curseforge_key.trim().to_string()
     }
 
     pub fn curseforge_configured(&self) -> bool {

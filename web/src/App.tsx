@@ -42,6 +42,7 @@ const SkinDialog = lazy(() => import("./overlays/AccountDialogs").then((m) => ({
 const TunnelDialog = lazy(() => import("./overlays/TunnelDialog").then((m) => ({ default: m.TunnelDialog })));
 const GroupDialog = lazy(() => import("./overlays/GroupDialog").then((m) => ({ default: m.GroupDialog })));
 const ServerModsDialog = lazy(() => import("./overlays/ServerModsDialog").then((m) => ({ default: m.ServerModsDialog })));
+const LicenseDialog = lazy(() => import("./overlays/LicenseDialog").then((m) => ({ default: m.LicenseDialog })));
 
 export function App() {
   const page = useStore((s) => s.page);
@@ -133,6 +134,7 @@ function Overlays() {
         {modal?.kind === "skin" && <SkinDialog key={`skin-${modal.accountId}`} accountId={modal.accountId} />}
         {modal?.kind === "save" && <SaveDialog key={`save-${modal.id}-${modal.folder}`} id={modal.id} folder={modal.folder} />}
         {modal?.kind === "configs" && <ConfigDialog key={`configs-${modal.id}`} id={modal.id} initial={modal.query} />}
+        {modal?.kind === "licenses" && <LicenseDialog key="licenses" />}
         {s.logsOpen && <LogsPanel key="logs" />}
         {s.login && <LoginOverlay key="login" />}
       </AnimatePresence>

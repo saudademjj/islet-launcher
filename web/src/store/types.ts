@@ -95,6 +95,7 @@ export type Modal =
   | { kind: "skin"; accountId: string }
   | { kind: "quit" }
   | { kind: "modpacks" }
+  | { kind: "licenses" }
   /** Asks before stopping a running game, or offers to force it once a stop is under way. */
   | { kind: "stopGame"; id: string };
 
@@ -138,7 +139,8 @@ export type FilePurpose =
   | "gameDir"
   | "serverDir"
   | "sshKey"
-  | "skin";
+  | "skin"
+  | "optifine";
 
 export type InstanceState = "running" | "starting" | "installing" | "queued" | "ready" | "notInstalled";
 
@@ -346,8 +348,8 @@ export interface Actions {
   /** Installs a version of whatever kind is being browsed. */
   /** `save` picks the save a datapack goes into. */
   installMod(id: string, version: string, save?: string): Promise<void>;
-  /** OptiFine into the world's mods (with OptiFabric on Fabric and Quilt). */
-  installOptifine(id: string): Promise<void>;
+  /** Imports a local OptiFine .jar (with OptiFabric on Fabric and Quilt). */
+  installOptifine(id: string, path: string): Promise<void>;
   chooseFiles(purpose: FilePurpose, id?: string): Promise<string[]>;
   /** A place to write a new file; null when cancelled. */
   chooseSavePath(title: string, defaultName: string, extension: string): Promise<string | null>;

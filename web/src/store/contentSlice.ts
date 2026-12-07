@@ -132,12 +132,12 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
       });
     },
 
-    async installOptifine(id) {
+    async installOptifine(id, path) {
       const state = await beginOperation(set, async () => {
-        const task = await get().run<string>("install_optifine", { id });
+        const task = await get().run<string>("install_optifine", { id, path });
         return task ? { task } : null;
       });
-      if (state === "running") get().toast(t("正在下载 OptiFine…", "Downloading OptiFine…"));
+      if (state === "running") get().toast(t("正在导入 OptiFine…", "Importing OptiFine…"));
     },
 
     async installMod(id, version, save) {
@@ -166,6 +166,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
         serverDir: { title: t("选择一个空文件夹放服务端", "Choose an empty folder for the server"), directory: true },
         sshKey: { title: t("选择 SSH 私钥", "Choose an SSH private key") },
         skin: { title: t("选择皮肤图片", "Choose skin image"), filters: [{ name: t("皮肤 PNG", "Skin PNG"), extensions: ["png"] }] },
+        optifine: { title: t("选择 OptiFine 安装包 (.jar)", "Choose OptiFine .jar"), filters: [{ name: "OptiFine", extensions: ["jar"] }] },
       }[purpose];
       try {
         return await backend().pick(options);

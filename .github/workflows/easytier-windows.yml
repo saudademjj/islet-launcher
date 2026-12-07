@@ -129,9 +129,9 @@ jobs:
           ls -l release
           TAG="easytier-v$VER"
           NOTES="EasyTier $VER Windows runtime builds (x64 & ARM64) rebuilt from upstream [EasyTier v$VER](https://github.com/EasyTier/EasyTier/releases/tag/v$VER) (LGPL-3.0) without Npcap's proprietary \`Packet.dll\` static import.\n\n- Patch script: [scripts/patch-easytier-no-npcap.py](https://github.com/$GITHUB_REPOSITORY/blob/main/scripts/patch-easytier-no-npcap.py)\n- Build workflow: [.github/workflows/easytier-windows.yml](https://github.com/$GITHUB_REPOSITORY/blob/main/.github/workflows/easytier-windows.yml)\n- Verified zero \`Packet.dll\` / \`wpcap.dll\` PE imports and clean \`--version\` startup on stock Windows runners without Npcap."
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
-            gh release edit "$TAG" --latest=false --title "EasyTier $VER (Windows, no-Npcap)" --notes "$(printf '%b' "$NOTES")"
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* -R "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --latest=false --title "EasyTier $VER (Windows, no-Npcap)" --notes "$(printf '%b' "$NOTES")"
           else
-            gh release create "$TAG" release/* --latest=false --title "EasyTier $VER (Windows, no-Npcap)" --notes "$(printf '%b' "$NOTES")"
+            gh release create "$TAG" release/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "EasyTier $VER (Windows, no-Npcap)" --notes "$(printf '%b' "$NOTES")"
           fi

@@ -1,8 +1,10 @@
-//! EasyTier (https://github.com/EasyTier/EasyTier, LGPL-3.0), run unmodified
-//! as a separate process in no-TUN mode: no virtual adapter and no admin
-//! rights, only port forwarding through its userspace network stack. The
-//! launcher downloads the official release on first use, pinned by version
-//! and SHA-256, unless a copy ships next to the launcher.
+//! EasyTier (https://github.com/EasyTier/EasyTier, LGPL-3.0), run as a
+//! separate process in no-TUN mode: no virtual adapter and no admin rights,
+//! only port forwarding through its userspace network stack. On macOS and
+//! Linux the launcher downloads the official upstream release; on Windows it
+//! downloads Islet's no-Npcap build of v2.6.4 (rebuilt from upstream source
+//! without Npcap's proprietary `Packet.dll`), pinned by version and SHA-256,
+//! unless a copy ships next to the launcher.
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
@@ -19,14 +21,28 @@ use crate::core::paths::AppPaths;
 pub const VERSION: &str = "2.6.4";
 
 /// Release assets of v2.6.4: platform, zip size, SHA-256.
+/// Windows entries point to Islet's no-Npcap builds (zero `Packet.dll` imports);
+/// macOS and Linux entries point to unmodified upstream EasyTier archives.
 const RELEASES: &[(&str, u64, &str)] = &[
-    ("windows-x86_64", 32_657_720, "27af91e270e554709b048bd32327fefd2dfce5062ae1e8701af7550c6f525f84"),
-    ("windows-arm64", 30_136_892, "37023f8a3451c9234b17ee2089a03dc344ce90d803b5b359cb6c46682b0549b4"),
+    ("windows-x86_64", 13_784_329, "659889b085459c3a04e3fb02a3e5efe32ace7b375d5f009a2d87b954341ff785"),
+    ("windows-arm64", 12_942_648, "98cb14b3b32c183c4d5cd926f6da4482e414f83b98d573d7a02b6ae250a50954"),
     ("macos-aarch64", 30_174_017, "4be1882d1aa36d31c1d6ba0596f2cf8a097e371f8da124212324b2e0f8df7e4b"),
     ("macos-x86_64", 33_733_545, "89fc28a6e6995259d76ce3f11775220e8a21c760e94df91a6a9db30a69b6982e"),
     ("linux-x86_64", 25_506_523, "61b659eaedba658fa66fe47d17e1426cdd77e5d02fa15fed447bb4357c09dfd6"),
     ("linux-aarch64", 20_487_230, "f533ec25a7ea714e09f645615012200278058525795cc3bb690ff011aec1a70f"),
 ];
+
+fn release_asset(platform: &str) -> (String, String) {
+    if platform.starts_with("windows-") {
+        let name = format!("easytier-{platform}-v{VERSION}-no-npcap.zip");
+        let url = format!("https://github.com/saudademjj/islet-launcher/releases/download/easytier-v{VERSION}/{name}");
+        (name, url)
+    } else {
+        let name = format!("easytier-{platform}-v{VERSION}.zip");
+        let url = format!("https://github.com/EasyTier/EasyTier/releases/download/v{VERSION}/{name}");
+        (name, url)
+    }
+}
 
 /// GitHub download proxies; the SHA-256 check makes them safe to use. They
 /// come and go and their speeds vary wildly (2026-10-31, from a home line in
@@ -165,7 +181,12 @@ pub fn bundled() -> Option<Binaries> {
 }
 
 pub fn install_dir(paths: &AppPaths) -> PathBuf {
-    paths.root.join("tools").join(format!("easytier-{VERSION}"))
+    let folder = if cfg!(windows) {
+        format!("easytier-{VERSION}-no-npcap")
+    } else {
+        format!("easytier-{VERSION}")
+    };
+    paths.root.join("tools").join(folder)
 }
 
 pub fn installed(paths: &AppPaths) -> Option<Binaries> {
@@ -202,8 +223,7 @@ pub async fn ensure(
     let unsupported = || AppError::new("p2p_platform", pick("联机组件不支持这台电脑的系统或架构。", "P2P multiplayer isn't available for this system or architecture."));
     let platform = asset_platform().ok_or_else(unsupported)?;
     let (_, size, sha256) = RELEASES.iter().find(|(p, ..)| *p == platform).copied().ok_or_else(unsupported)?;
-    let name = format!("easytier-{platform}-v{VERSION}.zip");
-    let official = format!("https://github.com/EasyTier/EasyTier/releases/download/v{VERSION}/{name}");
+    let (name, official) = release_asset(platform);
     let mut sources: Vec<String> = MIRRORS.iter().map(|m| format!("{m}{official}")).collect();
     if prefer_mirror {
         sources.insert(1, official.clone());
@@ -258,8 +278,9 @@ pub async fn ensure(
     Ok(Binaries::in_dir(&root))
 }
 
-/// Takes only the two programs (and Packet.dll, which easytier-core.exe
-/// loads on Windows) by file name, so nothing lands outside `dest`.
+/// Takes only the two programs by file name, so nothing lands outside `dest`.
+/// Windows uses a no-Npcap EasyTier build, so proprietary `Packet.dll` is
+/// never extracted.
 fn extract(archive: &Path, dest: &Path) -> AppResult<()> {
     let unreadable = |error: zip::result::ZipError| AppError::detail("p2p_extract", pick("无法读取联机组件压缩包。", "Couldn't read the networking component archive."), error.to_string());
     std::fs::create_dir_all(dest)?;
@@ -269,8 +290,7 @@ fn extract(archive: &Path, dest: &Path) -> AppResult<()> {
     for index in 0..zip.len() {
         let mut entry = zip.by_index(index).map_err(unreadable)?;
         let name = entry.name().map_err(unreadable)?.rsplit(['/', '\\']).next().unwrap_or_default().to_string();
-        let program = programs.contains(&name);
-        if entry.is_dir() || !(program || name == "Packet.dll") {
+        if entry.is_dir() || !programs.contains(&name) {
             continue;
         }
         let target = dest.join(&name);
@@ -280,7 +300,7 @@ fn extract(archive: &Path, dest: &Path) -> AppResult<()> {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755))?;
         }
-        found += usize::from(program);
+        found += 1;
     }
     if found < programs.len() {
         return Err(AppError::new("p2p_extract", pick("下载的联机组件不完整。", "The downloaded networking component is incomplete.")));
@@ -616,5 +636,37 @@ mod tests {
         std::fs::write(&log, "Error: invalid network secret\n").unwrap();
         assert_eq!(last_error(&log).as_deref(), Some("Error: invalid network secret"));
         assert_eq!(last_error(&dir.path().join("missing.log")), None);
+    }
+
+    #[test]
+    fn windows_uses_no_npcap_assets_and_extract_skips_packet_dll() {
+        use std::io::Write;
+
+        let (win_name, win_url) = release_asset("windows-x86_64");
+        assert_eq!(win_name, format!("easytier-windows-x86_64-v{VERSION}-no-npcap.zip"));
+        assert!(win_url.starts_with("https://github.com/saudademjj/islet-launcher/releases/download/easytier-v"));
+        let (arm_name, arm_url) = release_asset("windows-arm64");
+        assert_eq!(arm_name, format!("easytier-windows-arm64-v{VERSION}-no-npcap.zip"));
+        assert!(arm_url.contains("easytier-v"));
+        let (mac_name, mac_url) = release_asset("macos-aarch64");
+        assert_eq!(mac_name, format!("easytier-macos-aarch64-v{VERSION}.zip"));
+        assert!(mac_url.starts_with("https://github.com/EasyTier/EasyTier/releases/download/v"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("et.zip");
+        {
+            let file = std::fs::File::create(&archive).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            for name in [format!("sub/{}", exe("easytier-core")), format!("sub/{}", exe("easytier-cli")), "sub/Packet.dll".into()] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                zip.write_all(b"bin").unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        let dest = dir.path().join("out");
+        extract(&archive, &dest).unwrap();
+        assert!(dest.join(exe("easytier-core")).is_file());
+        assert!(dest.join(exe("easytier-cli")).is_file());
+        assert!(!dest.join("Packet.dll").exists());
     }
 }

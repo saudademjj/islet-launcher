@@ -284,8 +284,8 @@ pub async fn save_backups(state: State<'_, LauncherState>, id: String, save: Str
 }
 
 #[tauri::command]
-pub async fn install_optifine(state: State<'_, LauncherState>, id: String) -> CmdResult<String> {
-    state.services().install_optifine(&id).map_err(fail)
+pub async fn install_optifine(state: State<'_, LauncherState>, id: String, path: String) -> CmdResult<String> {
+    state.services().install_optifine(&id, PathBuf::from(path)).map_err(fail)
 }
 
 #[tauri::command]

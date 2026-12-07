@@ -468,8 +468,15 @@ impl AppServices {
         completed.installed = true;
         completed.loader_version = loader_version;
         let optifine_marker = self.paths.instance_dir(&instance.id).join("optifine.json");
-        if instance.loader == "vanilla" && std::fs::read(&optifine_marker).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|v| v["minecraft"].as_str() == Some(&instance.version_id)) {
-            crate::core::optifine::install_vanilla(&http, &self.paths, &completed, cancel).await?;
+        let optifine_jar = self.paths.instance_dir(&instance.id).join("optifine-installer.jar");
+        if instance.loader == "vanilla"
+            && optifine_jar.is_file()
+            && std::fs::read(&optifine_marker)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .is_some_and(|v| v["minecraft"].as_str() == Some(&instance.version_id))
+        {
+            crate::core::optifine::install_local_vanilla(&http, &self.paths, &completed, &optifine_jar, cancel).await?;
         }
         self.instances.update(&completed)?;
         Ok(())

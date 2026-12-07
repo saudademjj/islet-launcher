@@ -195,6 +195,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if std::env::args().nth(2).as_deref() == Some("optifine") {
+        let jar = std::env::args()
+            .nth(3)
+            .ok_or("usage: feature_audit <dir> optifine <path/to/OptiFine.jar>")?;
         let plan =
             install::build_plan(&client, &paths, "1.12.2", DownloadSource::Official, &cancel)
                 .await?;
@@ -217,9 +220,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut instance = store.create("OptiFine acceptance", "1.12.2", "release")?;
         instance.installed = true;
         store.update(&instance)?;
-        let file =
-            islet::core::optifine::install_vanilla(&client, &paths, &instance, &cancel)
-                .await?;
+        let file = islet::core::optifine::install_local_vanilla(
+            &client,
+            &paths,
+            &instance,
+            std::path::Path::new(&jar),
+            &cancel,
+        )
+        .await?;
         println!("PASS vanilla OptiFine: {file}, merged launch profile generated");
         return Ok(());
     }

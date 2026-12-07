@@ -21,6 +21,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
     packs: s.localPacks,
     mods: s.localMods,
     open: s.open,
+    openUrl: s.openUrl,
     chooseFiles: s.chooseFiles,
     fileOperation: s.fileOperation,
     installOptifine: s.installOptifine,
@@ -111,16 +112,36 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
                 </Button>
               )}
               {section.kind === "shader" && ["vanilla", "forge", "fabric", "quilt"].includes(instance.loader) && !hasOptifine && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="download"
-                  disabled={s.busy}
-                  title={instance.loader === "vanilla" ? t("为原版直接安装 OptiFine", "Install OptiFine for vanilla") : instance.loader === "forge" ? t("安装 OptiFine 加载光影", "Install OptiFine for shaders") : t("安装 OptiFine 与 OptiFabric（与 Sodium / Iris 不兼容）", "Install OptiFine + OptiFabric (incompatible with Sodium/Iris)")}
-                  onClick={() => void s.installOptifine(instance.id)}
-                >
-                  {t("或装 OptiFine", "Or install OptiFine")}
-                </Button>
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="external"
+                    title={t("前往 OptiFine 官网下载 .jar", "Open optifine.net to download the .jar")}
+                    onClick={() => void s.openUrl("https://optifine.net/downloads")}
+                  >
+                    {t("OptiFine 官网", "OptiFine site")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="plus"
+                    disabled={s.busy}
+                    title={
+                      instance.loader === "vanilla"
+                        ? t("导入从官网下载的 OptiFine .jar 并为原版安装", "Import an OptiFine .jar from optifine.net for vanilla")
+                        : instance.loader === "forge"
+                          ? t("导入从官网下载的 OptiFine .jar 加载光影", "Import an OptiFine .jar from optifine.net for shaders")
+                          : t("导入从官网下载的 OptiFine .jar 并安装 OptiFabric（与 Sodium / Iris 不兼容）", "Import an OptiFine .jar from optifine.net with OptiFabric (incompatible with Sodium/Iris)")
+                    }
+                    onClick={async () => {
+                      const [path] = await s.chooseFiles("optifine");
+                      if (path) void s.installOptifine(instance.id, path);
+                    }}
+                  >
+                    {t("导入 OptiFine", "Import OptiFine")}
+                  </Button>
+                </>
               )}
               <Button
                 size="sm"

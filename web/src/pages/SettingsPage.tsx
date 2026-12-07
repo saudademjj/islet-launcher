@@ -699,9 +699,14 @@ export function SettingsPage() {
                   {t("GPL-3.0 开源。非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联。", "Open source under GPL-3.0. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.")}
                 </span>
               </div>
-              <Button size="sm" variant="ghost" icon="external" onClick={() => void useStore.getState().openUrl(REPOSITORY)}>
-                {t("源代码", "Source code")}
-              </Button>
+              <div className="row gap-8">
+                <Button size="sm" variant="ghost" icon="info" onClick={() => useStore.getState().openModal({ kind: "licenses" })}>
+                  {t("许可证", "Licenses")}
+                </Button>
+                <Button size="sm" variant="ghost" icon="external" onClick={() => void useStore.getState().openUrl(REPOSITORY)}>
+                  {t("源代码", "Source code")}
+                </Button>
+              </div>
             </div>
             <UpdateRows />
           </Section>

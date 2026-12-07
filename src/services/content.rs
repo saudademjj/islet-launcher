@@ -358,9 +358,10 @@ impl AppServices {
         });
         Ok(task_id)
     }
-    /// OptiFine into `mods`, with OptiFabric on Fabric and Quilt. Runs in
-    /// the background; the result arrives as `OperationComplete`.
-    pub fn install_optifine(self: &Arc<Self>, id: &str) -> AppResult<String> {
+    /// Imports a local OptiFine `.jar` into `mods` (with OptiFabric on Fabric
+    /// and Quilt) or runs its local vanilla installer. Runs in the background;
+    /// the result arrives as `OperationComplete`.
+    pub fn install_optifine(self: &Arc<Self>, id: &str, jar_path: PathBuf) -> AppResult<String> {
         self.ensure_idle(id)?;
         let instance = self.instances.get(id)?;
         let task_id = Uuid::new_v4().to_string();
@@ -373,26 +374,19 @@ impl AppServices {
             let result = async {
                 let http = this.http()?;
                 if instance.loader == "vanilla" {
-                    let file = crate::core::optifine::install_vanilla(&http, &this.paths, &instance, &cancel).await?;
-                    return Ok(crate::tr!("已为原版安装 {file}。", "Installed {file} for vanilla."));
+                    let file = crate::core::optifine::install_local_vanilla(&http, &this.paths, &instance, &jar_path, &cancel).await?;
+                    return Ok(crate::tr!("已为原版导入并安装 {file}。", "Imported and installed {file} for vanilla."));
                 }
-                let build = crate::core::optifine::install_matched(&http, &this.paths, &instance, &cancel).await?;
-                let file = build.filename;
+                let file = crate::core::optifine::install_local_mod(&this.paths, &instance, &jar_path)?;
                 if instance.loader == "forge" {
-                    let note = match (&build.forge, &instance.loader_version) {
-                        (Some(rec), Some(cur)) if !crate::core::optifine::forge_matches(rec, cur) => {
-                            crate::tr!("（官方推荐适配 {rec}，当前世界为 Forge {cur}）", " (built for {rec}; this world uses Forge {cur})")
-                        }
-                        _ => String::new(),
-                    };
-                    return Ok(crate::tr!("已安装 {file}{note}，进游戏后在「选项 → 视频设置」里调整。", "Installed {file}{note}; adjust it in game under Options → Video Settings."));
+                    return Ok(crate::tr!("已导入 {file}，进游戏后在「选项 → 视频设置」里调整。", "Imported {file}; adjust it in game under Options → Video Settings."));
                 }
                 let versions = crate::core::modrinth::versions(&http, &instance, "optifabric", ContentKind::Mod).await?;
                 let first = versions.first().ok_or_else(|| {
-                    AppError::new("optifine", crate::tr!("已安装 {file}，但 OptiFabric 还没有适配 {}，暂时无法在 Fabric 上加载 OptiFine。", "Installed {file}, but OptiFabric doesn't support {} yet, so OptiFine can't load on Fabric for now.", instance.version_id))
+                    AppError::new("optifine", crate::tr!("已导入 {file}，但 OptiFabric 还没有适配 {}，暂时无法在 Fabric 上加载 OptiFine。", "Imported {file}, but OptiFabric doesn't support {} yet, so OptiFine can't load on Fabric for now.", instance.version_id))
                 })?;
                 crate::core::modrinth::install(&http, &this.paths, &instance, std::slice::from_ref(&first.id), &cancel).await?;
-                Ok(crate::tr!("已安装 {file} 和 OptiFabric。", "Installed {file} and OptiFabric."))
+                Ok(crate::tr!("已导入 {file} 并安装 OptiFabric。", "Imported {file} and installed OptiFabric."))
             }
             .await;
             lock(&this.operations).remove(&instance.id);
