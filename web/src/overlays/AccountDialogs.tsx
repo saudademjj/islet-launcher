@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { call, toError } from "../api/backend";
+import { call } from "../api/backend";
 import type { Cape, Snapshot } from "../api/types";
 import { Modal } from "../components/overlay";
 import { PlayerFace } from "../components/PlayerFace";
@@ -16,6 +16,7 @@ export function SkinDialog({ accountId }: { accountId: string }) {
     account: s.accounts.find((a) => a.id === accountId) ?? null,
     closeModal: s.closeModal,
     toast: s.toast,
+    toastError: s.toastError,
     chooseFiles: s.chooseFiles,
   }));
   const [slim, setSlim] = useState(s.account?.skinSlim ?? false);
@@ -40,7 +41,7 @@ export function SkinDialog({ accountId }: { accountId: string }) {
       await task();
       s.toast(done, "success");
     } catch (e) {
-      s.toast(toError(e).message, "error");
+      s.toastError(e);
     }
     setBusy(null);
   };

@@ -145,14 +145,32 @@ async fn fetch_bounded(client: &reqwest::Client, url: &str, max_bytes: usize) ->
     Ok(out)
 }
 
-/// The manifest keys for this computer, most specific first.
-fn platform_keys() -> Vec<String> {
-    let os = std::env::consts::OS;
-    let mut keys = vec![format!("{os}-{}", std::env::consts::ARCH)];
+/// True when a Windows executable sits outside an NSIS install folder (no
+/// sibling `uninstall.exe`), meaning it is the standalone portable build.
+pub fn is_windows_portable_exe(exe: &std::path::Path) -> bool {
+    exe.parent()
+        .is_some_and(|dir| !dir.join("uninstall.exe").is_file())
+}
+
+fn platform_keys_for(os: &str, arch: &str, windows_portable: bool) -> Vec<String> {
+    let mut keys = Vec::new();
+    if os == "windows" && windows_portable {
+        keys.push(format!("{os}-{arch}-portable"));
+    }
+    keys.push(format!("{os}-{arch}"));
     if os == "macos" {
         keys.push("macos-universal".into());
     }
     keys
+}
+
+/// The manifest keys for this computer, most specific first.
+fn platform_keys() -> Vec<String> {
+    let windows_portable = cfg!(windows)
+        && std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| is_windows_portable_exe(&exe));
+    platform_keys_for(std::env::consts::OS, std::env::consts::ARCH, windows_portable)
 }
 
 fn valid_sha256_hex(sha256: &str) -> bool {
@@ -250,6 +268,11 @@ pub async fn download(client: &reqwest::Client, paths: &AppPaths, package: &Pack
     download::download_all(tasks, client.clone(), 1, cancel, progress).await?;
     if !target.is_file() {
         return Err(AppError::new("update", crate::core::i18n::pick("更新包没有下载完整，请重试。", "The update package didn't download completely; try again.")));
+    }
+    // Refresh mtime on cache hits so startup cleanup doesn't delete a package
+    // that was just verified or opened during this run.
+    if let Ok(handle) = std::fs::File::options().write(true).open(&target) {
+        let _ = handle.set_modified(std::time::SystemTime::now());
     }
     Ok(target)
 }
@@ -372,6 +395,35 @@ mod tests {
         assert_eq!(file_name("https://example.com/v/MC%20Launcher.dmg"), None);
         assert_eq!(file_name("https://example.com/v/MC-Launcher_0.5.0_x64-setup.exe?x=1").as_deref(), Some("MC-Launcher_0.5.0_x64-setup.exe"));
         assert_eq!(file_name("https://example.com/v/run.sh"), None);
+    }
+
+    #[test]
+    fn platform_keys_prefer_portable_on_windows_portable_and_fallback() {
+        assert_eq!(
+            platform_keys_for("windows", "x86_64", true),
+            vec!["windows-x86_64-portable", "windows-x86_64"]
+        );
+        assert_eq!(
+            platform_keys_for("windows", "aarch64", false),
+            vec!["windows-aarch64"]
+        );
+        assert_eq!(
+            platform_keys_for("macos", "aarch64", false),
+            vec!["macos-aarch64", "macos-universal"]
+        );
+        assert_eq!(
+            platform_keys_for("linux", "x86_64", false),
+            vec!["linux-x86_64"]
+        );
+
+        let dir = std::env::temp_dir().join(format!("islet-portable-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("islet.exe");
+        assert!(is_windows_portable_exe(&exe));
+        std::fs::write(dir.join("uninstall.exe"), b"").unwrap();
+        assert!(!is_windows_portable_exe(&exe));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -36,7 +36,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
           await call("file_operation", { id, operation });
           return { task: null };
         } catch (error) {
-          get().toast(toError(error).message, "error");
+          get().toastError(error);
           return null;
         }
       });
@@ -128,7 +128,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
       void call("load_mod_versions", { id, key, project, kind: get().modSearch.kind }).catch((e) => {
         if (get().modVersions.key !== key) return;
         set({ modVersions: { key, project, versions: [], loading: false } });
-        get().toast(toError(e).message, "error");
+        get().toastError(e);
       });
     },
 
@@ -193,7 +193,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
           await call("relocate_storage", { destination: dir });
           return { task: null };
         } catch (error) {
-          get().toast(toError(error).message, "error");
+          get().toastError(error);
           return null;
         }
       });

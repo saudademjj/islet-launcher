@@ -21,8 +21,8 @@ gh attestation verify Islet-0.5.9-arm64.dmg -R saudademjj/islet-launcher
 
 系统要求：64 位 Windows 10 或 11。ARM 电脑（骁龙等）请下载文件名里带 `arm64` 的版本。
 
-- **安装版** `Islet-<版本>-x64-setup.exe`：双击安装，不需要管理员权限。之后可以在启动器里直接更新。
-- **免安装版** `Islet-<版本>-x64-portable.exe`：放到任意文件夹双击运行；数据仍然保存在 `%APPDATA%\com.saudade.mclauncher`。
+- **安装版** `Islet-<版本>-x64-setup.exe`：双击安装，不需要管理员权限。之后在启动器里点更新会自动完成覆盖并重启。
+- **免安装版** `Islet-<版本>-x64-portable.exe`：放到任意可写文件夹双击运行；数据仍然保存在 `%APPDATA%\com.saudade.mclauncher`，同样支持在启动器里原地更新。
 
 如果出现「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」。
 
@@ -32,7 +32,7 @@ gh attestation verify Islet-0.5.9-arm64.dmg -R saudademjj/islet-launcher
 
 系统要求：macOS 12 或更新。Apple 芯片下载 `arm64`，Intel 芯片下载 `x86_64`。
 
-1. 打开 `Islet-<版本>-arm64.dmg`（Intel 为 `Islet-<版本>-x86_64.dmg`），把「Islet」拖进「应用程序」。
+1. 打开 `Islet-<版本>-arm64.dmg`（Intel 为 `Islet-<版本>-x86_64.dmg`），按窗口提示把左侧的「Islet」拖进右侧的「应用程序」（Applications）文件夹，再从「应用程序」中打开（不要直接从 DMG 镜像里运行）。
 2. 第一次打开如果提示「无法验证开发者」：在「应用程序」里右键点它 →「打开」→「打开」。较新的 macOS 上需要到「系统设置 → 隐私与安全性」底部点「仍要打开」。
 
 从「应用程序」运行时可以在启动器里直接更新。

@@ -88,16 +88,18 @@ function ToastItem({ toast }: { toast: Toast }) {
   const dismiss = useStore((s) => s.dismissToast);
   const copy = useStore((s) => s.copy);
   const [held, setHeld] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const left = useRef(TOAST_MS[toast.kind]);
+  const copyText = toast.detail ? `${toast.message}\n${toast.detail}` : toast.message;
   useEffect(() => {
-    if (held) return;
+    if (held || expanded) return;
     const started = Date.now();
     const timer = window.setTimeout(() => dismiss(toast.id), left.current);
     return () => {
       window.clearTimeout(timer);
       left.current = Math.max(1200, left.current - (Date.now() - started));
     };
-  }, [held, toast.id, dismiss]);
+  }, [held, expanded, toast.id, dismiss]);
   return (
     <m.div
       layout
@@ -112,9 +114,17 @@ function ToastItem({ toast }: { toast: Toast }) {
       onBlur={() => setHeld(false)}
     >
       <Sign mark={toast.kind === "success" ? "check" : toast.kind === "error" ? "alert" : "info"} tone={toast.kind === "success" ? "ok" : toast.kind === "error" ? "danger" : undefined} unit={SMALL_PX} />
-      <span className="toast-text selectable">{toast.message}</span>
+      <div className="toast-body">
+        <span className="toast-text selectable">{toast.message}</span>
+        {expanded && toast.detail && <pre className="toast-detail selectable">{toast.detail}</pre>}
+      </div>
+      {toast.detail && (
+        <button type="button" className="toast-act" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? t("收起", "Hide") : t("详情", "Details")}
+        </button>
+      )}
       {toast.kind === "error" && (
-        <button type="button" className="toast-act" onClick={() => void copy(toast.message, t("错误信息", "Error message"))}>
+        <button type="button" className="toast-act" onClick={() => void copy(copyText, t("错误信息", "Error message"))}>
           {t("复制", "Copy")}
         </button>
       )}

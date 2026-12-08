@@ -29,7 +29,7 @@ import secrets
 import sys
 from pathlib import Path
 
-PLATFORM = re.compile(r"^(macos|windows|linux)-(aarch64|x86_64|universal)$")
+PLATFORM = re.compile(r"^(?:(?:macos|windows|linux)-(?:aarch64|x86_64|universal)|windows-(?:aarch64|x86_64)-portable)$")
 # The launcher only downloads packages whose names are plain (update.rs).
 PLAIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,119}$")
 KNOWN = (".dmg", ".exe", ".msi", ".appimage", ".deb", ".rpm", ".zip")
@@ -239,10 +239,14 @@ def self_test() -> int:
         "--sign-key-env", "UPDATE_SIGNING_KEY",
         "--verify-pubkey", "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
         "windows-x86_64=release/Islet-0.5.7-x64-setup.exe",
+        "windows-x86_64-portable=release/Islet-0.5.7-x64-portable.exe",
         "macos-aarch64=release/Islet-0.5.7-arm64.dmg",
     ])
     assert parsed.manifest == Path("release/latest.json")
-    assert len(parsed.packages) == 2
+    assert len(parsed.packages) == 3
+    assert PLATFORM.match("windows-x86_64-portable")
+    assert PLATFORM.match("windows-aarch64-portable")
+    assert not PLATFORM.match("macos-aarch64-portable")
 
     print("OK: RFC 8032 Ed25519 vectors 1..3, tamper checks, and CLI parsing passed")
     return 0

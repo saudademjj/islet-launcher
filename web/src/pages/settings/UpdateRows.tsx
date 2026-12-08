@@ -1,17 +1,29 @@
 import { useEffect, useState } from "react";
 
 import { call, toError } from "../../api/backend";
-import { Button, Switch } from "../../components/ui";
+import type { ErrorPayload } from "../../api/types";
+import { Button, Notice, Switch } from "../../components/ui";
 import { t } from "../../lib/i18n";
 import { usePick } from "../../store";
 
 /** Checking for a newer launcher. Off entirely when the build has no
     update source. */
 export function UpdateRows() {
-  const s = usePick((s) => ({ settings: s.settings, update: s.update, mutate: s.mutate, checkUpdate: s.checkUpdate, openUrl: s.openUrl, toast: s.toast }));
+  const s = usePick((s) => ({
+    settings: s.settings,
+    update: s.update,
+    installWarning: s.installWarning,
+    mutate: s.mutate,
+    checkUpdate: s.checkUpdate,
+    openUrl: s.openUrl,
+    toast: s.toast,
+    toastError: s.toastError,
+  }));
   const [available, setAvailable] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [installNote, setInstallNote] = useState<string | null>(null);
+  const [installError, setInstallError] = useState<ErrorPayload | null>(null);
   useEffect(() => {
     let live = true;
     call<boolean>("update_source").then(
@@ -23,10 +35,16 @@ export function UpdateRows() {
     };
   }, []);
   if (available === false) {
-    return <span className="field-hint">{t("未配置更新源", "No update source configured")}</span>;
+    return (
+      <>
+        {s.installWarning && <Notice tone="warn" title={s.installWarning} />}
+        <span className="field-hint">{t("未配置更新源", "No update source configured")}</span>
+      </>
+    );
   }
   return (
     <>
+      {s.installWarning && <Notice tone="warn" title={s.installWarning} />}
       <div className="setting-row">
         <span className="setting-name">{t("启动时检查更新", "Check for updates on start")}</span>
         <Switch
@@ -53,11 +71,18 @@ export function UpdateRows() {
                   busy={installing}
                   onClick={async () => {
                     setInstalling(true);
+                    setInstallNote(null);
+                    setInstallError(null);
                     try {
                       const message = await call<string>("install_update");
-                      if (message) s.toast(message, "success");
+                      if (message) {
+                        setInstallNote(message);
+                        s.toast(message, "success");
+                      }
                     } catch (error) {
-                      s.toast(toError(error).message, "error");
+                      const err = toError(error);
+                      setInstallError(err);
+                      s.toastError(err);
                     }
                     setInstalling(false);
                   }}
@@ -81,6 +106,8 @@ export function UpdateRows() {
               busy={checking}
               onClick={async () => {
                 setChecking(true);
+                setInstallNote(null);
+                setInstallError(null);
                 await s.checkUpdate();
                 setChecking(false);
               }}
@@ -90,6 +117,8 @@ export function UpdateRows() {
           </>
         )}
       </div>
+      {installNote && <Notice icon="info" title={installNote} />}
+      {installError && <Notice tone="danger" title={installError.message} detail={installError.detail} />}
     </>
   );
 }

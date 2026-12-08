@@ -16,6 +16,7 @@ export function ConfigDialog({ id, initial }: { id: string; initial?: string }) 
     running: s.runningIds.includes(id),
     openModal: s.openModal,
     toast: s.toast,
+    toastError: s.toastError,
   }));
   const [files, setFiles] = useState<ConfigFile[] | null>(null);
   const [query, setQuery] = useState(initial ?? "");
@@ -101,7 +102,7 @@ export function ConfigDialog({ id, initial }: { id: string; initial?: string }) 
       if (mounted.current && pathRef.current === targetPath) setSaved(targetText);
       s.toast(t("已保存", "Saved"), "success");
     } catch (e) {
-      s.toast(toError(e).message, "error");
+      s.toastError(e);
     } finally {
       if (mounted.current) setSaving(false);
     }

@@ -16,6 +16,7 @@ type UiActionKeys =
   | "refresh"
   | "setPage"
   | "toast"
+  | "toastError"
   | "dismissToast"
   | "copy"
   | "open"
@@ -67,6 +68,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
         ...(snapshot.quitScheduled !== undefined ? { quitScheduled: snapshot.quitScheduled } : {}),
         ...(snapshot.loginConfigured !== undefined ? { loginConfigured: snapshot.loginConfigured } : {}),
         ...(snapshot.systemMemory !== undefined ? { systemMemory: snapshot.systemMemory } : {}),
+        ...(snapshot.installWarning !== undefined ? { installWarning: snapshot.installWarning } : {}),
       });
       // Fall back to individual commands only for test stubs returning a bare Snapshot.
       if (snapshot.quitScheduled === undefined) {
@@ -105,7 +107,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
         if (release) get().toast(t(`有新版本 ${release.version}，在状态栏右下角查看`, `Version ${release.version} is available; see the bottom right of the status bar`), "info");
         else if (!quiet) get().toast(t("已经是最新版本", "You're on the latest version"), "success");
       } catch (error) {
-        if (!quiet) get().toast(toError(error).message, "error");
+        if (!quiet) get().toastError(error);
       }
     },
 
@@ -135,7 +137,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
       try {
         get().applySnapshot(await call<Snapshot>("bootstrap"));
       } catch (error) {
-        get().toast(toError(error).message, "error");
+        get().toastError(error);
       }
     },
 
@@ -149,10 +151,16 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
       set({ page });
     },
 
-    toast(message, kind = "info", action) {
+    toast(message, kind = "info", action, detail = null) {
       const id = ++toastSeq;
+      const trimmed = detail?.trim() ? detail.trim() : null;
       // Each toast times itself out (see Toasts), holding while pointed at.
-      set({ toasts: [...get().toasts.slice(-2), { id, message, kind, action }] });
+      set({ toasts: [...get().toasts.slice(-2), { id, message, detail: trimmed, kind, action }] });
+    },
+
+    toastError(error, action) {
+      const e = toError(error);
+      get().toast(e.message, "error", action, e.detail);
     },
 
     dismissToast(id) {
@@ -186,7 +194,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
       try {
         return await call<T>(command, args);
       } catch (error) {
-        get().toast(toError(error).message, "error");
+        get().toastError(error);
         return undefined;
       }
     },

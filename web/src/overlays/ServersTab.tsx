@@ -1,7 +1,6 @@
 import { AnimatePresence, m } from "motion/react";
 import { useState } from "react";
 
-import { toError } from "../api/backend";
 import type { Instance, ServerEdit } from "../api/types";
 import { JoinButton, ServerCard } from "../components/Server";
 import { Button, Empty, Input } from "../components/ui";
@@ -17,7 +16,7 @@ type Draft = { index: number | null; name: string; address: string };
 /** The instance's multiplayer list: the same servers.dat the game edits,
     with live status and joining straight from the launcher. */
 export function ServersTab({ instance, busy }: { instance: Instance; busy: boolean }) {
-  const s = usePick((s) => ({ toast: s.toast, closeModal: s.closeModal }));
+  const s = usePick((s) => ({ toast: s.toast, toastError: s.toastError, closeModal: s.closeModal }));
   const list = useServerList(instance);
   const pings = useServers((st) => st.pings);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -35,7 +34,7 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
       if (success) s.toast(success, "success");
       return true;
     } catch (error) {
-      s.toast(toError(error).message, "error");
+      s.toastError(error);
       return false;
     } finally {
       setSaving(false);

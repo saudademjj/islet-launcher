@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { call, toError } from "../api/backend";
+import { call } from "../api/backend";
 import type { GameOptions, Instance } from "../api/types";
 import { Button, Segmented, Slider, Switch } from "../components/ui";
 import { useFormGuard } from "../lib/formGuard";
@@ -77,7 +77,7 @@ function Row({ label, hint, value, children }: { label: string; hint?: string; v
 /** The game's own options.txt: language, view and sound, saved for the
     next launch. */
 export function OptionsTab({ instance, busy }: { instance: Instance; busy: boolean }) {
-  const s = usePick((s) => ({ autoChinese: s.settings.autoChinese, toast: s.toast }));
+  const s = usePick((s) => ({ autoChinese: s.settings.autoChinese, toast: s.toast, toastError: s.toastError }));
   const [saved, setSaved] = useState<GameOptions | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -90,7 +90,7 @@ export function OptionsTab({ instance, busy }: { instance: Instance; busy: boole
         setSaved(options);
         setForm(toForm(options, s.autoChinese));
       })
-      .catch((error) => live && s.toast(toError(error).message, "error"));
+      .catch((error) => live && s.toastError(error));
     return () => {
       live = false;
     };
@@ -107,7 +107,7 @@ export function OptionsTab({ instance, busy }: { instance: Instance; busy: boole
       s.toast(t("游戏选项已保存", "Game options saved"), "success");
       return true;
     } catch (error) {
-      s.toast(toError(error).message, "error");
+      s.toastError(error);
       return false;
     } finally {
       setSaving(false);

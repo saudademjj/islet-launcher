@@ -116,7 +116,8 @@ try {
     }
     if ($env:RELEASE_BASE_URL -and $env:RELEASE_PAGE) {
         $Installer = Join-Path $Out "Islet-$Version-$Arch-setup.exe"
-        python scripts\update-manifest.py build\latest.json --version $Version --page $env:RELEASE_PAGE --base-url $env:RELEASE_BASE_URL --notes "$env:RELEASE_NOTES" "$Platform=$Installer"
+        $Portable = Join-Path $Out "Islet-$Version-$Arch-portable.exe"
+        python scripts\update-manifest.py build\latest.json --version $Version --page $env:RELEASE_PAGE --base-url $env:RELEASE_BASE_URL --notes "$env:RELEASE_NOTES" "$Platform=$Installer" "$Platform-portable=$Portable"
         if ($LASTEXITCODE -ne 0) { throw "Update manifest failed." }
     }
     Get-ChildItem $Out | Format-Table Name, Length

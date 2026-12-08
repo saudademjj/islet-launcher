@@ -81,6 +81,9 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           JOBS: 3
         run: |
+          if ! command -v uv >/dev/null 2>&1; then
+            python3 -m pip install --user --break-system-packages --quiet ds-store mac-alias 2>/dev/null || true
+          fi
           npm ci
           ./scripts/package-macos.sh
       - name: Clean up signing keychain
@@ -135,7 +138,9 @@ jobs:
             --sign-key-env UPDATE_SIGNING_KEY \
             --verify-pubkey "$update_pubkey" \
             "windows-x86_64=release/Islet-$version-x64-setup.exe" \
+            "windows-x86_64-portable=release/Islet-$version-x64-portable.exe" \
             "windows-aarch64=release/Islet-$version-arm64-setup.exe" \
+            "windows-aarch64-portable=release/Islet-$version-arm64-portable.exe" \
             "linux-x86_64=release/Islet-$version-x86_64.AppImage" \
             "linux-aarch64=release/Islet-$version-aarch64.AppImage" \
             "macos-aarch64=release/Islet-$version-arm64.dmg" \

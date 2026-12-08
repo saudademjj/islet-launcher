@@ -87,12 +87,35 @@
   margin-top: -2px;
 }
 
-.toast-text {
+.toast-body {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.toast-text {
+  display: block;
   min-width: 0;
   max-height: 126px;
   overflow: auto;
   line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.toast-detail {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 120px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--frame-2);
+  color: var(--on-dark-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 

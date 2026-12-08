@@ -106,6 +106,7 @@ export type ToastKind = "info" | "success" | "error";
 export interface Toast {
   id: number;
   message: string;
+  detail?: string | null;
   kind: ToastKind;
   /** One thing to do about it, e.g. open the log. */
   action?: { label: string; run: () => void };
@@ -233,6 +234,8 @@ export interface State {
   lastOperationOk: boolean;
   /** A newer launcher, once a check found one. */
   update: Release | null;
+  /** Warning when running from a read-only DMG / App Translocation. */
+  installWarning: string | null;
   operationTask: string | null;
   /** A server upload under way: its stage and bytes or seconds. */
   remoteProgress: RemoteProgress | null;
@@ -268,7 +271,8 @@ export interface Actions {
   loadSystemMemory(): void;
 
   setPage(page: Page): void;
-  toast(message: string, kind?: ToastKind, action?: Toast["action"]): void;
+  toast(message: string, kind?: ToastKind, action?: Toast["action"], detail?: string | null): void;
+  toastError(error: unknown, action?: Toast["action"]): void;
   dismissToast(id: number): void;
   copy(text: string, label: string): Promise<void>;
   open(location: Location): Promise<void>;
@@ -440,6 +444,7 @@ export const initialState: State = {
   filesChanged: 0,
   lastOperationOk: true,
   update: null,
+  installWarning: null,
   operationTask: null,
   remoteProgress: null,
   joinAfterFix: null,

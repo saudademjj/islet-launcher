@@ -1,7 +1,7 @@
 import { m } from "motion/react";
 import { useEffect, useState } from "react";
 
-import { call, toError } from "../../api/backend";
+import { call } from "../../api/backend";
 import type { ContentKind, Instance, PackFile } from "../../api/types";
 import { Icon } from "../../components/Icon";
 import { ModIcon } from "../../components/ModIcon";
@@ -40,7 +40,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
       await call("set_resource_packs", { id: instance.id, packs: next });
       await useStore.getState().reloadPacks();
     } catch (error) {
-      useStore.getState().toast(toError(error).message, "error");
+      useStore.getState().toastError(error);
     } finally {
       setReordering(false);
     }

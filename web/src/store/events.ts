@@ -49,7 +49,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           if (modal?.kind === "recycle") void get().openRecycle();
         });
         if ("Ok" in event.data) s.toast(event.data.Ok, "success");
-        else s.toast(event.data.Err.message, "error");
+        else s.toastError(event.data.Err);
         break;
       }
       case "versions": {
@@ -58,7 +58,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           set({ versionsLoading: false, versions: list.versions, latest: list.latest, versionsLoaded: true, versionsFromCache: list.fromCache });
         } else {
           set({ versionsLoading: false });
-          s.toast(event.data.Err.message, "error");
+          s.toastError(event.data.Err);
         }
         break;
       }
@@ -96,7 +96,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           set({ javaRuntimes: [] });
           s.scanJava();
           s.toast(t("已切换存储目录。原目录保留为备份。", "Storage folder switched. The old folder is kept as a backup."), "success");
-        } else s.toast(event.data.Err.message, "error");
+        } else s.toastError(event.data.Err);
         break;
       }
       case "installProgress": {
@@ -145,7 +145,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
         if (event.data.error.code === "cancelled") s.toast(t("下载已取消", "Download cancelled"));
         else {
           set({ lastError: { instanceId: event.data.instanceId, message: event.data.error.message, code: event.data.error.code, detail: event.data.error.detail, what: "install" } });
-          s.toast(event.data.error.message, "error");
+          s.toastError(event.data.error);
         }
         // One world failing doesn't hold up the others in line.
         startQueuedInstall(set, get);
@@ -208,7 +208,12 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           stopping: s.stopping.filter((other) => other !== id),
           launchSince,
         });
-        s.toast(message, "error", s.launchFix(id, code) ?? { label: t("查看日志", "Show log"), run: () => void get().openLogs(id) });
+        s.toast(
+          message,
+          "error",
+          s.launchFix(id, code) ?? { label: t("查看日志", "Show log"), run: () => void get().openLogs(id) },
+          detail,
+        );
         break;
       }
       case "accountsChanged":
@@ -242,7 +247,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
         if (s.loginPending === event.data.loginId || s.auth?.loginId === event.data.loginId) {
           storeRuntime.endedLogins.add(event.data.loginId);
           set({ auth: null, loginPending: null, authBusy: false, launchAfterLogin: null });
-          if (event.data.error.code !== "cancelled") s.toast(event.data.error.message, "error");
+          if (event.data.error.code !== "cancelled") s.toastError(event.data.error);
         } else if (s.authBusy && !s.loginPending) {
           storeRuntime.earlyLoginEnds.set(event.data.loginId, event);
         }

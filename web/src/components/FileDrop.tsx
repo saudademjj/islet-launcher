@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen } from "@tauri-apps/api/event";
-import { call, inTauri, toError } from "../api/backend";
+import { call, inTauri } from "../api/backend";
 import type { Snapshot } from "../api/types";
 import { usePick, useStore } from "../store";
 import { t } from "../lib/i18n";
@@ -90,7 +90,7 @@ export function FileDrop() {
       } else if (jars) await state.fileOperation(target, { kind: "addMods", paths: pending.paths });
       else if (pack) await state.fileOperation(null, { kind: "importPack", path: pending.paths[0] });
       setPending(null);
-    } catch (e) { state.toast(toError(e).message, "error"); }
+    } catch (e) { state.toastError(e); }
     finally { setBusy(false); }
   };
   return <Modal title={t("添加拖入的文件", "Add dropped files")} onClose={() => !busy && setPending(null)} footer={<Button variant="primary" busy={busy} disabled={s.fileBusy || !(jars ? !!target : skin ? !!account : pack)} onClick={() => void execute()}>{t("添加", "Add")}</Button>}>

@@ -1,7 +1,6 @@
 import { AnimatePresence, m, useIsPresent } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-import { toError } from "../api/backend";
 import { Icon } from "../components/Icon";
 import { clockLabel, dayLabel } from "../components/ShotTile";
 import { Button } from "../components/ui";
@@ -14,7 +13,7 @@ import { usePick, useStore, type Modal } from "../store";
 /** Full-size viewer over a solid backdrop: arrows step through the day's
     pictures, the bar names and acts on the current one. */
 export function ShotViewer({ id, name, back }: { id: string; name: string; back?: Modal }) {
-  const s = usePick((s) => ({ instance: s.instances.find((i) => i.id === id) ?? null, open: s.open, toast: s.toast, closeModal: s.closeModal }));
+  const s = usePick((s) => ({ instance: s.instances.find((i) => i.id === id) ?? null, open: s.open, toast: s.toast, toastError: s.toastError, closeModal: s.closeModal }));
   const present = useIsPresent();
   const shots = useShots((st) => st.lists[id]) ?? [];
   const index = shots.findIndex((shot) => shot.name === name);
@@ -65,7 +64,7 @@ export function ShotViewer({ id, name, back }: { id: string; name: string; back?
         useStore.setState({ modal: { kind: "shot", id, name: next.name, back } });
       } else s.closeModal();
     } catch (error) {
-      s.toast(toError(error).message, "error");
+      s.toastError(error);
     } finally {
       setDeleting(false);
     }

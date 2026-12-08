@@ -228,6 +228,7 @@ export interface BootstrapSnapshot extends Snapshot {
   loginConfigured?: boolean;
   systemMemory?: SystemMemory;
   startupLaunch?: string | null;
+  installWarning?: string | null;
 }
 
 export interface VersionSummary {

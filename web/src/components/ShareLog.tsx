@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { call, toError } from "../api/backend";
+import { call } from "../api/backend";
 import { useStore } from "../store";
 import { Button } from "./ui";
 import { t } from "../lib/i18n";
@@ -27,7 +27,7 @@ export function ShareLogButton({ instanceId }: { instanceId: string }) {
           const url = await call<string>("upload_log", { id: instanceId });
           await useStore.getState().copy(url, t("日志链接", "Log link"));
         } catch (error) {
-          useStore.getState().toast(toError(error).message, "error");
+          useStore.getState().toastError(error);
         }
         setBusy(false);
       }}

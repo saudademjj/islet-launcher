@@ -22,7 +22,7 @@ export async function beginInstall(set: SliceSet, get: SliceGet, id: string, lau
     return true;
   } catch (error) {
     storeRuntime.installStarting = false;
-    store.toast(toError(error).message, "error");
+    store.toastError(error);
     // A world that can't start downloading doesn't hold up the rest.
     startQueuedInstall(set, get);
     return false;
@@ -68,7 +68,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
       set({ versionsLoading: true });
       void call("load_versions", { force }).catch((e) => {
         set({ versionsLoading: false });
-        get().toast(toError(e).message, "error");
+        get().toastError(e);
       });
     },
 
@@ -86,7 +86,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         await call("scan_java_directory", { path: dir });
       } catch (error) {
         set({ javaScanning: false });
-        get().toast(toError(error).message, "error");
+        get().toastError(error);
       }
     },
 
@@ -135,7 +135,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         },
         (error) => {
           if (!force) set({ stopping: get().stopping.filter((other) => other !== id) });
-          get().toast(toError(error).message, "error");
+          get().toastError(error);
         },
       );
     },
@@ -197,7 +197,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         if (get().launchToken !== token || get().launchPending !== id) return;
         const { [id]: _failed, ...launchSince } = get().launchSince;
         set({ launchPending: null, launchSince, logs: [], logsInstance: null });
-        get().toast(toError(error).message, "error");
+        get().toastError(error);
       }
     },
 
@@ -227,7 +227,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
       try {
         analysis = await call<CrashAnalysis>("analyze_crash", { instanceId, sinceMs });
       } catch (error) {
-        get().toast(toError(error).message, "error");
+        get().toastError(error);
       }
       // Do not cover a retry or a different run that started while the
       // analysis was in flight. Every launch attempt bumps launchToken.
@@ -292,7 +292,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         if (attempt !== storeRuntime.loginAttempt) return;
         set({ authBusy: false });
         const e = toError(error);
-        s.toast(e.message, "error");
+        s.toastError(e);
         if (e.code === "client_id" || (!s.loginConfigured && !s.settings.clientId)) set({ page: "settings", showAzureHelp: true });
       }
     },

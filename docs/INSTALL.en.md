@@ -21,8 +21,8 @@ In-app updates enforce Ed25519 signature verification on `latest.json.sig` using
 
 Requires 64-bit Windows 10 or 11. On an ARM PC (Snapdragon and the like), get the files with `arm64` in their names.
 
-- **Installer** `Islet-<version>-x64-setup.exe`: double-click to install, no administrator rights needed. Updates install from inside the launcher.
-- **Portable** `Islet-<version>-x64-portable.exe`: put it in any folder and double-click. Your data still lives in `%APPDATA%\com.saudade.mclauncher`.
+- **Installer** `Islet-<version>-x64-setup.exe`: double-click to install, no administrator rights needed. In-app updates upgrade smoothly and relaunch automatically.
+- **Portable** `Islet-<version>-x64-portable.exe`: put it in any writable folder and double-click. Your data still lives in `%APPDATA%\com.saudade.mclauncher`, and in-app updates swap it in place.
 
 If you see "Windows protected your PC", click **More info → Run anyway**.
 
@@ -32,7 +32,7 @@ Islet draws its interface with the system's WebView2. Windows 11 and up-to-date 
 
 Requires macOS 12 or later. Get `arm64` for Apple silicon, `x86_64` for Intel.
 
-1. Open `Islet-<version>-arm64.dmg` (`Islet-<version>-x86_64.dmg` on Intel) and drag **Islet** into **Applications**.
+1. Open `Islet-<version>-arm64.dmg` (`Islet-<version>-x86_64.dmg` on Intel), drag **Islet** into **Applications** inside the DMG window, and launch it from **Applications** (rather than running directly from the mounted disk image).
 2. If the first launch says the developer cannot be verified, right-click Islet in **Applications** → **Open** → **Open**. On newer macOS, go to **System Settings → Privacy & Security** and click **Open Anyway** near the bottom.
 
 When it runs from **Applications**, Islet can update itself.

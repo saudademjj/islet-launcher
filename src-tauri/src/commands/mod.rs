@@ -103,6 +103,8 @@ pub struct BootstrapSnapshot {
     pub login_configured: bool,
     pub system_memory: SystemMemory,
     pub startup_launch: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_warning: Option<String>,
 }
 
 #[tauri::command]
@@ -131,12 +133,14 @@ pub async fn bootstrap(
     } else {
         None
     };
+    let install_warning = crate::self_update::install_warning();
     Ok(BootstrapSnapshot {
         snapshot,
         quit_scheduled: crate::quit_is_scheduled(),
         login_configured,
         system_memory,
         startup_launch,
+        install_warning,
     })
 }
 
@@ -217,65 +221,143 @@ pub async fn relocate_storage(state: State<'_, LauncherState>, destination: Stri
 pub async fn check_update(state: State<'_, LauncherState>) -> CmdResult<Option<islet::core::update::Release>> {
     let services = state.services();
     let client = services.http_client().map_err(fail)?;
-    islet::core::update::check(&client, env!("CARGO_PKG_VERSION")).await.map_err(fail)
+    islet::core::update::check(&client, env!("CARGO_PKG_VERSION"))
+        .await
+        .map_err(|err| {
+            tracing::warn!(
+                code = err.code(),
+                detail = ?err.detail_text(),
+                "update check failed: {}",
+                err.user_message()
+            );
+            fail(err)
+        })
 }
 
 /// Downloads this computer's package of the newer release, checks its
-/// SHA-256 and opens it: the disk image on macOS, the installer on Windows,
-/// the new AppImage on Linux (the launcher then quits so its files can be
-/// replaced). Other Linux packages are shown in their folder.
+/// SHA-256 and installs it:
+/// - macOS: stages and swaps the `.app` in place, or opens the verified `.dmg`
+///   with clear guidance when running from a read-only disk image / App Translocation.
+/// - Windows: runs the NSIS updater in passive mode (`/P /UPDATE /R`) after
+///   this process exits, or swaps the portable `.exe` in place with rollback.
+/// - Linux: swaps the AppImage in place, or reveals other packages in their folder.
 #[tauri::command]
 pub async fn install_update(app: AppHandle, state: State<'_, LauncherState>) -> CmdResult<String> {
+    use crate::self_update::{PrepareError, PrepareOutcome};
     use islet::core::i18n::pick;
+
     let services = state.services();
-    if services.activity() != islet::services::Activity::Idle { return Err(fail(AppError::new("update", pick("请先结束游戏和后台任务再更新。", "Finish games and background tasks before updating.")))); }
+    if services.activity() != islet::services::Activity::Idle {
+        return Err(fail(AppError::new(
+            "update",
+            pick("请先结束游戏和后台任务再更新。", "Finish games and background tasks before updating."),
+        )));
+    }
     let client = services.http_client().map_err(fail)?;
     // The address comes from the manifest again, never from the page.
     let release = islet::core::update::check(&client, env!("CARGO_PKG_VERSION"))
         .await
-        .map_err(fail)?
+        .map_err(|err| {
+            tracing::warn!(code = err.code(), detail = ?err.detail_text(), "update re-check failed: {}", err.user_message());
+            fail(err)
+        })?
         .ok_or_else(|| fail(AppError::new("update", pick("已经是最新版本。", "You're on the latest version."))))?;
     let package = release
         .package
         .ok_or_else(|| fail(AppError::new("update", pick("这个版本没有可以直接安装的更新包，请从下载页获取。", "This release has no package to install directly; get it from the download page."))))?;
-    let file = islet::core::update::download(&client, &services.paths, &package).await.map_err(fail)?;
-    let failed = |e: String| fail(AppError::detail("update", pick("无法打开更新包。", "Couldn't open the update package."), e));
-    if services.activity() != islet::services::Activity::Idle { return Err(fail(AppError::new("update", pick("更新包已下载；请先结束游戏和后台任务再安装。", "Update downloaded; finish games and background tasks before installing.")))); }
-    #[cfg(windows)]
-    {
-        if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("msi")) {
-            std::process::Command::new("msiexec.exe").arg("/i").arg(&file).spawn().map_err(|e| failed(e.to_string()))?;
-        } else if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
-            std::process::Command::new(&file).spawn().map_err(|e| failed(e.to_string()))?;
+    let file = islet::core::update::download(&client, &services.paths, &package)
+        .await
+        .map_err(|err| {
+            tracing::warn!(code = err.code(), detail = ?err.detail_text(), "update download failed: {}", err.user_message());
+            fail(err)
+        })?;
+    tracing::info!(version = %release.version, path = %file.display(), "verified update package downloaded");
+
+    let open_failed = |e: String| {
+        tracing::warn!(detail = %e, "couldn't open or launch update package");
+        fail(AppError::detail(
+            "update",
+            pick("无法打开更新包。", "Couldn't open the update package."),
+            e,
+        ))
+    };
+    let prepare_failed = |err: PrepareError| {
+        tracing::warn!(detail = ?err.detail, "update preparation failed: {}", err.message);
+        fail(match err.detail {
+            Some(detail) => AppError::detail("update", err.message, detail),
+            None => AppError::new("update", err.message),
+        })
+    };
+    let open_or_reveal = |open_file: bool, message: String| -> CmdResult<String> {
+        let opened = if open_file {
+            app.opener()
+                .open_path(file.to_string_lossy(), None::<&str>)
+                .or_else(|err| {
+                    tracing::warn!(error = %err, path = %file.display(), "open_path failed; falling back to reveal_item_in_dir");
+                    app.opener().reveal_item_in_dir(&file)
+                })
         } else {
-            return Err(fail(AppError::new("update", pick("更新包不是 Windows 安装程序。", "This package isn't a Windows installer."))));
-        }
-        crate::quit(&app);
-        Ok(String::new())
+            app.opener().reveal_item_in_dir(&file)
+        };
+        opened.map_err(|e| open_failed(e.to_string()))?;
+        tracing::info!(open_file, path = %file.display(), "handed off update package for manual install");
+        Ok(message)
+    };
+
+    if services.activity() != islet::services::Activity::Idle {
+        return Err(fail(AppError::new(
+            "update",
+            pick("更新包已下载；请先结束游戏和后台任务再安装。", "Update downloaded; finish games and background tasks before installing."),
+        )));
     }
-    #[cfg(not(windows))]
-    {
+
+    let outcome: Option<PrepareOutcome> = {
+        #[cfg(windows)]
+        {
+            Some(crate::self_update::prepare_windows(&file).map_err(prepare_failed)?)
+        }
         #[cfg(target_os = "macos")]
         {
-            if file.extension().is_some_and(|ext| ext == "dmg") {
-                let mut helper = crate::self_update::prepare(&file, &services.paths.cache).await.map_err(failed)?;
-                if services.activity() != islet::services::Activity::Idle { return Err(fail(AppError::new("update", pick("请先结束游戏和后台任务再安装更新。", "Finish games and background tasks before installing.")))); }
-                helper.spawn().map_err(|e| failed(e.to_string()))?;
-                crate::quit(&app);
-                return Ok(String::new());
+            if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dmg")) {
+                Some(crate::self_update::prepare(&file, &services.paths.cache).await.map_err(prepare_failed)?)
+            } else {
+                None
             }
         }
         #[cfg(target_os = "linux")]
         {
-            if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("appimage")) && std::env::var_os("APPIMAGE").is_some() {
-                let mut helper = crate::self_update::prepare_appimage(&file).map_err(failed)?;
-                helper.spawn().map_err(|e| failed(e.to_string()))?;
-                crate::quit(&app);
-                return Ok(String::new());
+            if file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("appimage"))
+                && std::env::var_os("APPIMAGE").is_some()
+            {
+                Some(crate::self_update::prepare_appimage(&file).map_err(prepare_failed)?)
+            } else {
+                None
             }
         }
-        app.opener().reveal_item_in_dir(&file).map_err(|e| failed(e.to_string()))?;
-        Ok(pick("更新包已下载，已在文件夹中显示。", "Update downloaded and shown in its folder.").into())
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+        {
+            None
+        }
+    };
+
+    match outcome {
+        Some(PrepareOutcome::Ready(mut helper)) => {
+            if services.activity() != islet::services::Activity::Idle {
+                return Err(fail(AppError::new(
+                    "update",
+                    pick("请先结束游戏和后台任务再安装更新。", "Finish games and background tasks before installing."),
+                )));
+            }
+            helper.spawn().map_err(|e| open_failed(e.to_string()))?;
+            tracing::info!(version = %release.version, "update helper started; quitting launcher to apply update");
+            crate::quit(&app);
+            Ok(String::new())
+        }
+        Some(PrepareOutcome::Manual { message, open_file }) => open_or_reveal(open_file, message),
+        None => open_or_reveal(
+            false,
+            pick("更新包已下载，已在文件夹中显示。", "Update downloaded and shown in its folder.").into(),
+        ),
     }
 }
 

@@ -101,11 +101,79 @@ else
   codesign --verify --strict "$APP"
 fi
 
-# A disk image for sharing.
+# A disk image for sharing: includes an Applications symlink, volume icon,
+# and Finder drag-to-install layout so players install into /Applications
+# instead of launching directly from the read-only DMG (which triggers
+# App Translocation and prevents in-app self-updates).
 if [ "${DMG:-1}" = "1" ]; then
   DMG_PATH="$ROOT/build/Islet-$VERSION-$(uname -m).dmg"
-  rm -f "$DMG_PATH"
-  hdiutil create -volname "$APP_NAME" -srcfolder "$APP" -ov -format UDZO "$DMG_PATH" >/dev/null
+  DMG_STAGE="$(mktemp -d "${TMPDIR:-/tmp}/islet-dmg-stage.XXXXXX")"
+  DMG_RW="$ROOT/build/.Islet-$VERSION-rw.dmg"
+  DMG_MOUNT=""
+  DMG_TMP_MOUNT=""
+  cleanup_dmg() {
+    if [ -n "${DMG_MOUNT:-}" ] && [ -d "$DMG_MOUNT" ]; then
+      hdiutil detach "$DMG_MOUNT" >/dev/null 2>&1 || hdiutil detach -force "$DMG_MOUNT" >/dev/null 2>&1 || true
+    fi
+    if [ -n "${DMG_TMP_MOUNT:-}" ] && [ -d "$DMG_TMP_MOUNT" ]; then
+      rmdir "$DMG_TMP_MOUNT" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$DMG_STAGE" "$DMG_RW"
+  }
+  trap cleanup_dmg EXIT
+
+  rm -f "$DMG_PATH" "$DMG_RW"
+  ditto "$APP" "$DMG_STAGE/$APP_NAME.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+
+  BG_SRC="$ROOT/src-tauri/icons/dmg-background.png"
+  ICON_SRC="$ROOT/src-tauri/icons/icon.icns"
+  if [ -f "$BG_SRC" ]; then
+    mkdir -p "$DMG_STAGE/.background"
+    cp "$BG_SRC" "$DMG_STAGE/.background/background.png"
+  fi
+  if [ -f "$ICON_SRC" ]; then
+    cp "$ICON_SRC" "$DMG_STAGE/.VolumeIcon.icns"
+  fi
+
+  # Allocate enough space for the app bundle, Finder .DS_Store, and filesystem overhead.
+  STAGE_KB="$(du -sk "$DMG_STAGE" | awk '{ print $1 }')"
+  RW_MB=$(( (STAGE_KB / 1024) + 32 ))
+  hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -fs HFS+ -size "${RW_MB}m" -ov -format UDRW "$DMG_RW" >/dev/null
+
+  DMG_MOUNT="/Volumes/$APP_NAME"
+  # Avoid colliding with an already-mounted Islet DMG on a developer Mac.
+  if [ -e "$DMG_MOUNT" ]; then
+    DMG_TMP_MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/islet-dmg-mount.XXXXXX")"
+    DMG_MOUNT="$DMG_TMP_MOUNT"
+    hdiutil attach -readwrite -noverify -noautoopen -mountpoint "$DMG_MOUNT" "$DMG_RW" >/dev/null
+  else
+    hdiutil attach -readwrite -noverify -noautoopen "$DMG_RW" >/dev/null
+  fi
+
+  if [ -d "$DMG_MOUNT/.background" ]; then
+    chflags hidden "$DMG_MOUNT/.background" 2>/dev/null || true
+    command -v SetFile >/dev/null 2>&1 && SetFile -a V "$DMG_MOUNT/.background" 2>/dev/null || true
+  fi
+  if [ -f "$DMG_MOUNT/.VolumeIcon.icns" ] && command -v SetFile >/dev/null 2>&1; then
+    SetFile -a C "$DMG_MOUNT" 2>/dev/null || true
+  fi
+
+  # Write deterministic Finder window layout (.DS_Store) offline via Python
+  # ds-store + mac-alias (no Finder GUI or macOS TCC permission required).
+  if [ "${DMG_LAYOUT:-1}" = "1" ] && [ -f "$ROOT/scripts/dmg-layout.py" ]; then
+    if ! python3 "$ROOT/scripts/dmg-layout.py" "$DMG_MOUNT" "$APP_NAME.app"; then
+      echo "==> note: Finder DMG layout skipped; Applications symlink preserved"
+    fi
+  fi
+
+  sync
+  hdiutil detach "$DMG_MOUNT" >/dev/null 2>&1 || { sleep 1; hdiutil detach -force "$DMG_MOUNT" >/dev/null; }
+  DMG_MOUNT=""
+  hdiutil convert "$DMG_RW" -format UDZO -imagekey zlib-level=9 -ov -o "$DMG_PATH" >/dev/null
+  cleanup_dmg
+  trap - EXIT
+
   [ -n "$SIGN_IDENTITY" ] && codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG_PATH"
   echo "dmg: $DMG_PATH"
   # The DMG's entry in the update manifest, once its upload address is known.
