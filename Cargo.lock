@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "islet"
-version = "0.5.9"
+version = "0.5.10"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
@@ -2479,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "islet-app"
-version = "0.5.9"
+version = "0.5.10"
 dependencies = [
  "async-channel",
  "islet",
