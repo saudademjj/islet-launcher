@@ -318,3 +318,120 @@ fn paper_project_kit_and_deploy() {
     islet(&host_dir, &["schedule", "0", "0"]);
     services.remote_forget(&project.id).unwrap();
 }
+
+#[test]
+fn large_loopback_upload_handles_backpressure_and_early_exit() {
+    if !cfg!(target_os = "linux") || !Path::new("/usr/sbin/sshd").is_file() {
+        return;
+    }
+    let Ok(user) = std::env::var("USER") else {
+        return;
+    };
+    let root = tempfile::tempdir().unwrap();
+    let ssh = root.path().join("ssh");
+    std::fs::create_dir_all(&ssh).unwrap();
+    let probe_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let ssh_port = probe_listener.local_addr().unwrap().port();
+    drop(probe_listener);
+    let _sshd = sshd(&ssh, ssh_port);
+
+    let target = Target {
+        host: "127.0.0.1".into(),
+        port: ssh_port,
+        user,
+        auth: "key".into(),
+        key_path: Some(ssh.join("client").display().to_string()),
+        dir: root.path().join("host").display().to_string(),
+        ..Target::default()
+    };
+
+    // Build a 64 MiB deterministic payload (large enough to exceed the SSH
+    // window many times over on loopback and overflow russh's per-channel queue
+    // if incoming messages are not drained concurrently).
+    let payload_path = root.path().join("payload.bin");
+    let total_bytes: u64 = 64 * 1024 * 1024;
+    {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&payload_path).unwrap();
+        let block: Vec<u8> = (0..1024 * 1024).map(|i| (i % 251) as u8).collect();
+        for _ in 0..64 {
+            f.write_all(&block).unwrap();
+        }
+        f.sync_all().unwrap();
+    }
+
+    // Also prepare a 64 MiB gzipped tar archive to exercise the real `tar -xzf -`
+    // unpack path (where `tar` may exit 0 right after seeing the gzip trailer).
+    let archive_src = root.path().join("archive-src");
+    let archive_path = root.path().join("archive.tar.gz");
+    std::fs::create_dir_all(&archive_src).unwrap();
+    std::fs::write(archive_src.join("start.sh"), "#!/bin/sh\n").unwrap();
+    std::fs::write(archive_src.join("islet.sh"), "#!/bin/sh\n").unwrap();
+    std::fs::hard_link(&payload_path, archive_src.join("blob.bin")).unwrap();
+    islet::core::remote::pack(&archive_src, &archive_path, false).unwrap();
+
+    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    runtime.block_on(async {
+        let session = Session::connect(&target, None).await.unwrap();
+
+        // 1. 64 MiB loopback upload while the remote emits >200 stderr lines
+        //    during the transfer. Previously deadlocked russh's session loop.
+        let last_progress = std::sync::atomic::AtomicU64::new(0);
+        let progress = |sent: u64| {
+            last_progress.store(sent, std::sync::atomic::Ordering::Relaxed);
+        };
+        let noisy_script = "i=0; while [ $i -lt 220 ]; do echo \"warn-$i\" >&2; i=$((i+1)); done; wc -c";
+        let output = tokio::time::timeout(
+            Duration::from_secs(30),
+            session.upload(noisy_script, &payload_path, &progress),
+        )
+        .await
+        .expect("64 MiB loopback upload timed out (backpressure deadlock)")
+        .unwrap();
+        assert!(output.ok(), "unexpected failure: {output:?}");
+        assert_eq!(output.stdout.trim(), total_bytes.to_string());
+        assert!(output.stderr.contains("warn-219"), "stderr truncated: {}", output.stderr);
+        assert_eq!(last_progress.load(std::sync::atomic::Ordering::Relaxed), total_bytes);
+
+        // 2. Real `tar -xzf -` archive upload on loopback.
+        let unpack_dir = root.path().join("unpacked");
+        let tar_progress = |_: u64| {};
+        let tar_out = tokio::time::timeout(
+            Duration::from_secs(30),
+            session.upload(
+                &islet::core::remote::unpack_script(&unpack_dir.display().to_string(), false),
+                &archive_path,
+                &tar_progress,
+            ),
+        )
+        .await
+        .expect("tar loopback upload timed out")
+        .unwrap();
+        assert!(tar_out.ok(), "tar unpack failed: {tar_out:?}");
+        assert_eq!(std::fs::metadata(unpack_dir.join("blob.bin")).unwrap().len(), total_bytes);
+
+        // 3. Remote exits early with a non-zero status while the send window is
+        //    under heavy pressure: must not hang and must preserve remote stderr.
+        let fail_out = tokio::time::timeout(
+            Duration::from_secs(20),
+            session.upload("head -c 65536 >/dev/null; echo 'disk full' >&2; exit 28", &payload_path, &tar_progress),
+        )
+        .await
+        .expect("early-error upload timed out")
+        .unwrap();
+        assert_eq!(fail_out.status, Some(28));
+        assert!(fail_out.stderr.contains("disk full"), "stderr lost: {:?}", fail_out.stderr);
+
+        // 4. Remote closes early with exit 0 before reading the full upload:
+        //    must return an error rather than silently treating a truncated upload as success.
+        let truncated = tokio::time::timeout(
+            Duration::from_secs(20),
+            session.upload("head -c 65536 >/dev/null; exit 0", &payload_path, &tar_progress),
+        )
+        .await
+        .expect("early-close upload timed out");
+        assert!(truncated.is_err(), "truncated upload unexpectedly succeeded: {truncated:?}");
+
+        session.close().await;
+    });
+}

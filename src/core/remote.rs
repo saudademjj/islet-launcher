@@ -266,40 +266,127 @@ impl Session {
 
     /// Runs `script` with `sh` in the user's home, feeding it `input`.
     async fn exec(&self, script: &str, input: Option<Input<'_>>, mut sink: Option<&mut tokio::fs::File>) -> AppResult<Output> {
-        let mut channel = self.handle.channel_open_session().await.map_err(|e| ssh_error("SSH 连接断开了。", "The SSH connection dropped.", e))?;
+        let channel = self.handle.channel_open_session().await.map_err(|e| ssh_error("SSH 连接断开了。", "The SSH connection dropped.", e))?;
         channel.exec(true, format!("sh -c {}", quote(script))).await.map_err(|e| ssh_error("无法在服务器上运行命令。", "Couldn't run a command on the server.", e))?;
-        if let Some((reader, progress)) = input {
-            let mut buffer = vec![0u8; 256 * 1024];
-            let mut sent = 0u64;
-            // A few reports a second are enough for a progress bar.
-            let mut reported = std::time::Instant::now();
-            loop {
-                let read = reader.read(&mut buffer).await?;
-                if read == 0 {
-                    progress(sent);
-                    break;
-                }
-                channel.data_bytes(buffer[..read].to_vec()).await.map_err(|e| ssh_error("上传中断了。", "The upload was interrupted.", e))?;
-                sent += read as u64;
-                if reported.elapsed() >= Duration::from_millis(250) {
-                    reported = std::time::Instant::now();
-                    progress(sent);
-                }
-            }
-            channel.eof().await.map_err(|e| ssh_error("上传中断了。", "The upload was interrupted.", e))?;
-        }
+        let (mut rx, tx) = channel.split();
         let mut output = Output::default();
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
-        while let Some(message) = channel.wait().await {
-            match message {
-                ChannelMsg::Data { data } => match sink.as_mut() {
-                    Some(file) => file.write_all(&data).await?,
-                    None => stdout.extend_from_slice(&data),
-                },
-                ChannelMsg::ExtendedData { data, .. } => stderr.extend_from_slice(&data),
-                ChannelMsg::ExitStatus { exit_status } => output.status = Some(exit_status),
-                _ => {}
+
+        let recv = async {
+            while let Some(message) = rx.wait().await {
+                match message {
+                    ChannelMsg::Data { data } => match sink.as_mut() {
+                        Some(file) => file.write_all(&data).await?,
+                        None => stdout.extend_from_slice(&data),
+                    },
+                    ChannelMsg::ExtendedData { data, .. } => stderr.extend_from_slice(&data),
+                    ChannelMsg::ExitStatus { exit_status } => output.status = Some(exit_status),
+                    _ => {}
+                }
             }
+            Ok::<(), AppError>(())
+        };
+
+        if let Some((reader, progress)) = input {
+            // Drain incoming channel messages concurrently with uploads: on a
+            // fast loopback link, unread window/output messages can fill
+            // russh's bounded per-channel queue and stall the session loop,
+            // while an early remote close with a zero send window would park
+            // `data_bytes` forever unless the send future is dropped when `rx`
+            // ends.
+            let mut sent = 0u64;
+            let mut in_flight = false;
+            let mut eof_reached = false;
+            enum Outcome {
+                SendDone(AppResult<()>),
+                RecvDone(AppResult<()>),
+            }
+            let outcome = {
+                let send = async {
+                    let mut buffer = vec![0u8; 256 * 1024];
+                    // A few reports a second are enough for a progress bar.
+                    let mut reported = std::time::Instant::now();
+                    loop {
+                        let read = match reader.read(&mut buffer).await {
+                            Ok(0) => {
+                                eof_reached = true;
+                                progress(sent);
+                                break;
+                            }
+                            Ok(n) => n,
+                            Err(err) => {
+                                let _ = tx.close().await;
+                                return Err(AppError::from(err));
+                            }
+                        };
+                        in_flight = true;
+                        tx.data_bytes(buffer[..read].to_vec())
+                            .await
+                            .map_err(|e| ssh_error("上传中断了。", "The upload was interrupted.", e))?;
+                        in_flight = false;
+                        sent += read as u64;
+                        if reported.elapsed() >= Duration::from_millis(250) {
+                            reported = std::time::Instant::now();
+                            progress(sent);
+                        }
+                    }
+                    tx.eof()
+                        .await
+                        .map_err(|e| ssh_error("上传中断了。", "The upload was interrupted.", e))
+                };
+                tokio::pin!(send);
+                tokio::pin!(recv);
+                tokio::select! {
+                    res = &mut send => {
+                        if matches!(&res, Err(AppError::Io(_))) {
+                            Outcome::SendDone(res)
+                        } else {
+                            if res.is_err() {
+                                let _ = tx.close().await;
+                            }
+                            recv.await?;
+                            Outcome::SendDone(res)
+                        }
+                    }
+                    res = &mut recv => Outcome::RecvDone(res),
+                }
+            };
+            match outcome {
+                Outcome::SendDone(Ok(())) => {}
+                Outcome::SendDone(Err(err)) => {
+                    if matches!(err, AppError::Io(_)) {
+                        return Err(err);
+                    }
+                    let finished_cleanly = eof_reached && output.ok();
+                    let remote_failed = output.status.is_some_and(|s| s != 0);
+                    if !finished_cleanly && !remote_failed {
+                        return Err(err);
+                    }
+                }
+                Outcome::RecvDone(Err(err)) => {
+                    let _ = tx.close().await;
+                    return Err(err);
+                }
+                Outcome::RecvDone(Ok(())) => {
+                    // Remote closed the channel before `send` returned (e.g.
+                    // `tar -xzf -` exited 0 right after the final chunk, or
+                    // failed partway through). Check if all bytes were sent.
+                    let all_sent = eof_reached || (!in_flight && reader.read(&mut [0u8; 1]).await? == 0);
+                    if all_sent {
+                        if !eof_reached {
+                            progress(sent);
+                        }
+                    } else if !output.status.is_some_and(|s| s != 0) {
+                        return Err(ssh_error(
+                            "上传中断了。",
+                            "The upload was interrupted.",
+                            "remote closed channel before upload finished",
+                        ));
+                    }
+                }
+            }
+        } else {
+            recv.await?;
         }
         output.stdout = String::from_utf8_lossy(&stdout).into_owned();
         output.stderr = String::from_utf8_lossy(&stderr).into_owned();
