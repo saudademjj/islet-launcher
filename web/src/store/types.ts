@@ -131,7 +131,6 @@ export type FilePurpose =
   | "pack"
   | "storage"
   | "java"
-  | "java-root"
   | "resourcePacks"
   | "shaders"
   | "datapacks"
@@ -140,8 +139,7 @@ export type FilePurpose =
   | "gameDir"
   | "serverDir"
   | "sshKey"
-  | "skin"
-  | "optifine";
+  | "skin";
 
 export type InstanceState = "running" | "starting" | "installing" | "queued" | "ready" | "notInstalled";
 
@@ -353,7 +351,7 @@ export interface Actions {
   /** `save` picks the save a datapack goes into. */
   installMod(id: string, version: string, save?: string): Promise<void>;
   /** Imports a local OptiFine .jar (with OptiFabric on Fabric and Quilt). */
-  installOptifine(id: string, path: string): Promise<void>;
+  installOptifine(id: string): Promise<void>;
   chooseFiles(purpose: FilePurpose, id?: string): Promise<string[]>;
   /** A place to write a new file; null when cancelled. */
   chooseSavePath(title: string, defaultName: string, extension: string): Promise<string | null>;

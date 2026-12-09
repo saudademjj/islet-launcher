@@ -1,5 +1,4 @@
 //! Instance lifecycle, Java runtimes, launch/install, logs, crash analysis, and game options commands.
-use std::path::PathBuf;
 
 use tauri::State;
 
@@ -111,12 +110,15 @@ pub async fn configure_instance(
 
 #[tauri::command]
 pub async fn configure_launch(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     id: String,
     launch: LaunchConfig,
     account_id: Option<String>,
 ) -> CmdResult<LocalSnapshot> {
     let services = state.services();
+    let instance = services.instances.get(&id).map_err(fail)?;
+    super::review_launch_options(&app, &services, Some(&instance), &launch).await?;
     services.configure_launch(&id, launch, account_id).map_err(fail)?;
     Ok(services.snapshot())
 }
@@ -213,9 +215,27 @@ pub async fn load_java_runtimes(state: State<'_, LauncherState>) -> CmdResult<()
 }
 
 #[tauri::command]
-pub async fn scan_java_directory(state: State<'_, LauncherState>, path: String) -> CmdResult<()> {
-    state.services().scan_java_directory(PathBuf::from(path));
-    Ok(())
+pub async fn scan_java_directory(app: tauri::AppHandle, state: State<'_, LauncherState>) -> CmdResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    let dir = blocking(move || super::dialog_path(app.dialog().file()
+        .set_title(islet::core::i18n::pick("选择可信目录以检测其中的 Java", "Choose a trusted directory to probe for Java"))
+        .blocking_pick_folder())).await?;
+    let Some(dir) = dir else { return Ok(false) };
+    state.services().scan_java_directory(dir);
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn choose_java_binary(app: tauri::AppHandle, state: State<'_, LauncherState>) -> CmdResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let services = state.services();
+    blocking(move || {
+        let selected = super::dialog_path(app.dialog().file()
+            .set_title(islet::core::i18n::pick("选择信任并允许运行的 Java", "Choose the Java executable you trust to run"))
+            .blocking_pick_file())?;
+        selected.map(|p| islet::core::java::detect::approve_selected(&services.paths, &p)
+            .map(|path| path.to_string_lossy().into_owned())).transpose()
+    }).await
 }
 
 #[tauri::command]
@@ -269,12 +289,19 @@ pub async fn cancel_task(state: State<'_, LauncherState>, task_id: String) -> Cm
 
 #[tauri::command]
 pub async fn launch_instance(
+    app: tauri::AppHandle,
     state: State<'_, LauncherState>,
     id: String,
     world: Option<String>,
     server: Option<String>,
 ) -> CmdResult<()> {
-    state.services().launch_instance(&id, world, server).map_err(fail)?;
+    let services = state.services();
+    let instance = services.instances.get(&id).map_err(fail)?;
+    if instance.installed {
+        super::review_launch_options(&app, &services, None, &services.settings.get().launch).await?;
+        super::review_launch_options(&app, &services, Some(&instance), &instance.launch).await?;
+    }
+    services.launch_instance(&id, world, server).map_err(fail)?;
     crate::tray::wake_watcher();
     Ok(())
 }

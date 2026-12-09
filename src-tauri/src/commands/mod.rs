@@ -43,6 +43,54 @@ pub(super) async fn blocking<T: Send + 'static>(
         .map_err(fail)
 }
 
+fn dialog_path(file: Option<tauri_plugin_dialog::FilePath>) -> Result<Option<PathBuf>, AppError> {
+    file.map(|file| file.into_path().map_err(|err| AppError::detail(
+        "dialog", islet::core::i18n::pick("请选择本机文件。", "Choose a local file."), err.to_string(),
+    ))).transpose()
+}
+
+async fn confirm(app: &AppHandle, title: &'static str, message: String) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    let (send, recv) = tokio::sync::oneshot::channel();
+    app.dialog().message(message).title(title).kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancel).show(move |ok| { let _ = send.send(ok); });
+    recv.await.unwrap_or(false)
+}
+
+async fn review_launch_options(
+    app: &AppHandle, services: &islet::services::AppServices,
+    instance: Option<&islet::core::instances::Instance>, config: &islet::core::instances::LaunchConfig,
+) -> CmdResult<()> {
+    use islet::core::{i18n::pick, launch::approval};
+    let id = instance.map(|i| i.id.as_str());
+    config.validate().map_err(fail)?;
+    if approval::approved(&services.paths, id, config).map_err(fail)? {
+        return Ok(());
+    }
+    let scope = match instance {
+        Some(i) => islet::tr!("世界 {:?} ({})", "World {:?} ({})", i.name, i.id),
+        None => pick("所有世界的全局设置", "Global settings for all worlds").to_owned(),
+    };
+    let options = approval::fields(config).into_iter().filter(|(_, v)| !v.trim().is_empty())
+        .map(|(label, value)| format!("{label}\n{value:?}")).collect::<Vec<_>>().join("\n\n");
+    // Escape control characters and page long values. Only a complete review
+    // of the backend snapshot can authorize it.
+    const PAGE_CHARS: usize = 600;
+    let page_count = options.chars().count().div_ceil(PAGE_CHARS);
+    let mut chars = options.chars();
+    for page in 1..=page_count {
+        let details: String = chars.by_ref().take(PAGE_CHARS).collect();
+        let message = islet::tr!(
+            "{scope}\n以下高级设置可在本机运行程序。仅在你信任这些内容时确认。 ({page}/{page_count})\n\n{details}",
+            "{scope}\nThese options can run programs on your computer. Confirm only if you trust these contents. ({page}/{page_count})\n\n{details}"
+        );
+        if !confirm(app, pick("授权高级启动选项", "Approve advanced launch options"), message).await {
+            return Err(fail(AppError::new("launch_trust", pick("已取消高级启动授权。", "Advanced launch approval was cancelled."))));
+        }
+    }
+    approval::remember(&services.paths, id, config).map_err(fail)
+}
+
 /// The interface language as resolved by the page (system follows the
 /// WebView's locale); the backend writes its messages in it.
 #[tauri::command]
@@ -184,11 +232,16 @@ pub fn frontend_log(level: String, message: String) {
 
 #[tauri::command]
 pub async fn update_settings(
+    app: AppHandle,
     state: State<'_, LauncherState>,
     settings: Settings,
 ) -> CmdResult<LocalSnapshot> {
     let services = state.services();
-    let old_discord_id = services.settings.get().discord_application_id;
+    let previous = services.settings.get();
+    if previous.launch != settings.launch {
+        review_launch_options(&app, &services, None, &settings.launch).await?;
+    }
+    let old_discord_id = previous.discord_application_id;
     let new_discord_id = settings.discord_application_id.clone();
     let result = services.update_settings(settings).map_err(fail);
     if result.is_ok() {
@@ -221,7 +274,7 @@ pub async fn relocate_storage(state: State<'_, LauncherState>, destination: Stri
 pub async fn check_update(state: State<'_, LauncherState>) -> CmdResult<Option<islet::core::update::Release>> {
     let services = state.services();
     let client = services.http_client().map_err(fail)?;
-    islet::core::update::check(&client, env!("CARGO_PKG_VERSION"))
+    islet::core::update::check(&client, &services.paths, env!("CARGO_PKG_VERSION"))
         .await
         .map_err(|err| {
             tracing::warn!(
@@ -246,6 +299,8 @@ pub async fn install_update(app: AppHandle, state: State<'_, LauncherState>) -> 
     use crate::self_update::{PrepareError, PrepareOutcome};
     use islet::core::i18n::pick;
 
+    static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _install = INSTALL.try_lock().map_err(|_| fail(AppError::new("update", pick("更新正在进行中。", "An update is already in progress."))))?;
     let services = state.services();
     if services.activity() != islet::services::Activity::Idle {
         return Err(fail(AppError::new(
@@ -255,7 +310,7 @@ pub async fn install_update(app: AppHandle, state: State<'_, LauncherState>) -> 
     }
     let client = services.http_client().map_err(fail)?;
     // The address comes from the manifest again, never from the page.
-    let release = islet::core::update::check(&client, env!("CARGO_PKG_VERSION"))
+    let release = islet::core::update::check(&client, &services.paths, env!("CARGO_PKG_VERSION"))
         .await
         .map_err(|err| {
             tracing::warn!(code = err.code(), detail = ?err.detail_text(), "update re-check failed: {}", err.user_message());
@@ -263,9 +318,9 @@ pub async fn install_update(app: AppHandle, state: State<'_, LauncherState>) -> 
         })?
         .ok_or_else(|| fail(AppError::new("update", pick("已经是最新版本。", "You're on the latest version."))))?;
     let package = release
-        .package
+        .package.as_ref()
         .ok_or_else(|| fail(AppError::new("update", pick("这个版本没有可以直接安装的更新包，请从下载页获取。", "This release has no package to install directly; get it from the download page."))))?;
-    let file = islet::core::update::download(&client, &services.paths, &package)
+    let file = islet::core::update::download(&client, &services.paths, package)
         .await
         .map_err(|err| {
             tracing::warn!(code = err.code(), detail = ?err.detail_text(), "update download failed: {}", err.user_message());
@@ -340,6 +395,7 @@ pub async fn install_update(app: AppHandle, state: State<'_, LauncherState>) -> 
         }
     };
 
+    release.check_fresh(&services.paths, env!("CARGO_PKG_VERSION")).map_err(fail)?;
     match outcome {
         Some(PrepareOutcome::Ready(mut helper)) => {
             if services.activity() != islet::services::Activity::Idle {

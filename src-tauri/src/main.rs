@@ -267,6 +267,7 @@ fn main() {
             commands::load_versions,
             commands::load_java_runtimes,
             commands::scan_java_directory,
+            commands::choose_java_binary,
             commands::download_java,
             commands::load_loader_versions,
             commands::search_mods,

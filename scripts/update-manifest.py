@@ -27,6 +27,7 @@ import os
 import re
 import secrets
 import sys
+import time
 from pathlib import Path
 
 PLATFORM = re.compile(r"^(?:(?:macos|windows|linux)-(?:aarch64|x86_64|universal)|windows-(?:aarch64|x86_64)-portable)$")
@@ -328,7 +329,8 @@ def main() -> int:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
         if manifest.get("version") != args.version:
             manifest = {}
-    manifest.update({"version": args.version, "url": args.page})
+    issued = int(time.time())
+    manifest.update({"version": args.version, "url": args.page, "issuedAt": issued, "expiresAt": issued + 90 * 86400})
     if args.notes or "notes" not in manifest:
         manifest["notes"] = args.notes
     downloads = manifest.setdefault("downloads", {})
@@ -342,7 +344,10 @@ def main() -> int:
             sys.exit(f"no such package: {path}")
         if not PLAIN_NAME.match(path.name) or not path.name.lower().endswith(KNOWN):
             sys.exit(f"the launcher won't download {path.name!r}: use letters, digits and . _ - + and a package extension")
-        downloads[platform] = {"url": base + path.name, "sha256": sha256(path)}
+        size = path.stat().st_size
+        if not 0 < size <= 128 * 1024 * 1024:
+            sys.exit(f"update packages must be between 1 byte and 128 MiB: {path}")
+        downloads[platform] = {"url": base + path.name, "sha256": sha256(path), "size": size}
         print(f"{platform}: {path.name} {downloads[platform]['sha256']}")
 
     args.manifest.parent.mkdir(parents=True, exist_ok=True)

@@ -291,8 +291,9 @@ impl Host {
 }
 
 /// Answers requests on one connection until the guest hangs up or goes
-/// quiet for a minute.
+/// quiet. Initial requests get one heartbeat interval to identify the guest.
 async fn handle<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, host: &Host) -> std::io::Result<()> {
+    let mut deadline = tokio::time::Instant::now() + HEARTBEAT;
     loop {
         let read = async {
             let length = stream.read_u8().await?;
@@ -300,18 +301,21 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, host: &Host) -
             stream.read_exact(&mut kind).await?;
             Ok::<_, std::io::Error>((kind, read_frame(&mut stream).await?))
         };
-        let Ok(request) = tokio::time::timeout(Duration::from_secs(60), read).await else {
+        let Ok(request) = tokio::time::timeout_at(deadline, read).await else {
             return Ok(());
         };
         let (kind, body) = request?;
         let (status, answer) = host.answer(&String::from_utf8_lossy(&kind), body);
+        if kind == b"c:player_ping" && status == 0 {
+            deadline = tokio::time::Instant::now() + GUEST_TIMEOUT;
+        }
         let write = async {
             stream.write_u8(status).await?;
             stream.write_u32(answer.len() as u32).await?;
             stream.write_all(&answer).await?;
             stream.flush().await
         };
-        let Ok(written) = tokio::time::timeout(Duration::from_secs(15), write).await else {
+        let Ok(written) = tokio::time::timeout_at(deadline, write).await else {
             return Ok(());
         };
         written?;
@@ -320,21 +324,20 @@ async fn handle<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, host: &Host) -
 
 /// The host's service, until the task running it is aborted.
 pub async fn serve(listener: tokio::net::TcpListener, host: std::sync::Arc<Host>) {
-    let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_GUESTS));
+    let mut connections = tokio::task::JoinSet::new();
     loop {
-        let Ok(permit) = slots.clone().acquire_owned().await else {
-            break;
-        };
-        let Ok((stream, _)) = listener.accept().await else {
-            drop(permit);
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            continue;
-        };
-        let host = host.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let _ = handle(stream, &host).await;
-        });
+        tokio::select! {
+            biased;
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) if connections.len() < MAX_GUESTS => {
+                    let host = host.clone();
+                    connections.spawn(async move { handle(stream, &host).await });
+                }
+                Ok(_) => {} // Close excess connections instead of queuing stale clients.
+                Err(_) => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
     }
 }
 
@@ -393,6 +396,13 @@ mod tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn idle_connection_releases_its_handler() {
+        let (_client, server) = tokio::io::duplex(64);
+        let host = Host::new(Profile::new("Host", "id"), 25565);
+        tokio::time::timeout(HEARTBEAT + Duration::from_secs(2), handle(server, &host)).await.unwrap().unwrap();
+    }
+
     /// Two real EasyTier cores on this computer, peered directly: the guest
     /// finds the host's service by its hostname, forwards a port to it, is
     /// told the game's port, and reaches the game through a second forward.
@@ -417,7 +427,7 @@ mod tests {
         }
 
         // The "game": echoes what it is sent.
-        let game = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let game = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let game_port = game.local_addr().unwrap().port();
         tokio::spawn(async move {
             while let Ok((mut socket, _)) = game.accept().await {
@@ -434,7 +444,7 @@ mod tests {
         let (name, secret) = (room.network_name(), room.network_secret());
         let port = || easytier::free_port(true).unwrap();
         let (host_rpc, host_listen, guest_rpc, guest_listen) = (port(), port(), port(), port());
-        let service = tokio::net::TcpListener::bind("0.0.0.0:0").await.unwrap();
+        let service = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let service_port = service.local_addr().unwrap().port();
         let host = std::sync::Arc::new(Host::new(Profile::new("Steve", "host-id"), game_port));
         tokio::spawn(serve(service, host.clone()));
@@ -444,9 +454,18 @@ mod tests {
         let host_net = easytier::Network { name: &name, secret: &secret, hostname: &host_name, nodes: &nowhere, rpc_port: host_rpc, listen_port: host_listen, ip: Some(HOST_IP) };
         let host_core = Core(easytier::spawn(&binaries, &easytier::scaffolding_host_args(&host_net, service_port, game_port), &logs.path().join("host.log")).unwrap());
         // EasyTier doesn't peer over loopback; this computer's LAN address.
-        let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
-        probe.connect("192.0.2.1:9").unwrap();
-        let lan = probe.local_addr().unwrap().ip();
+        // On a VPN the default egress address may belong to a tunnel.
+        let lan: std::net::Ipv4Addr = match std::env::var("ISLET_EASYTIER_TEST_LAN_IP") {
+            Ok(ip) => ip.parse().expect("a local physical IPv4 address"),
+            Err(_) => {
+                let probe = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+                probe.connect("192.0.2.1:9").unwrap();
+                match probe.local_addr().unwrap().ip() {
+                    std::net::IpAddr::V4(ip) => ip,
+                    _ => unreachable!(),
+                }
+            }
+        };
         let to_host = vec![format!("tcp://{lan}:{host_listen}")];
         let guest_net = easytier::Network { name: &name, secret: &secret, hostname: "Alex", nodes: &to_host, rpc_port: guest_rpc, listen_port: guest_listen, ip: None };
         let guest_core = Core(easytier::spawn(&binaries, &easytier::scaffolding_guest_args(&guest_net), &logs.path().join("guest.log")).unwrap());

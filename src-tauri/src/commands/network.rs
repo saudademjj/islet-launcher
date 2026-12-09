@@ -1,5 +1,7 @@
 //! Multiplayer server list, status pings, mod sync checks, and remote SSH server management commands.
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+use islet::core::i18n::pick;
 
 use islet::core::servers;
 
@@ -48,8 +50,16 @@ pub async fn remote_info(state: State<'_, LauncherState>, id: String) -> CmdResu
 }
 
 #[tauri::command]
-pub async fn remote_connect(state: State<'_, LauncherState>, id: String, target: islet::core::remote::Target, secret: Option<String>) -> CmdResult<islet::core::remote::Probe> {
-    state.services().remote_connect(&id, target, secret).await.map_err(fail)
+pub async fn remote_connect(app: AppHandle, state: State<'_, LauncherState>, id: String, target: islet::core::remote::Target, secret: Option<String>) -> CmdResult<islet::core::remote::Probe> {
+    let server = format!("{}@{}:{}", target.user, target.host, target.port);
+    let method = if target.auth == "key" {
+        islet::tr!("私钥 {:?}", "Private key {:?}", target.key_path.as_deref().unwrap_or_default())
+    } else { pick("密码", "Password").to_owned() };
+    state.services().remote_connect(&id, target, secret, move |fingerprint| async move {
+        let message = islet::tr!("请与服务器管理员核对 {server} 的主机指纹，确认后将登录。\n\n{fingerprint}\n\n{method}",
+                                 "Verify the host fingerprint for {server} with its administrator before signing in.\n\n{fingerprint}\n\n{method}");
+        super::confirm(&app, pick("信任 SSH 服务器", "Trust SSH server"), message).await
+    }).await.map_err(fail)
 }
 
 #[tauri::command]
@@ -58,8 +68,16 @@ pub async fn remote_settings(state: State<'_, LauncherState>, id: String, target
 }
 
 #[tauri::command]
-pub async fn remote_forget(state: State<'_, LauncherState>, id: String) -> CmdResult<()> {
-    state.services().remote_forget(&id).map_err(fail)
+pub async fn remote_forget(app: AppHandle, state: State<'_, LauncherState>, id: String) -> CmdResult<bool> {
+    let services = state.services();
+    let Some(target) = islet::core::remote::load(&services.paths, &id) else { return Ok(true) };
+    let server = format!("{}@{}:{}", target.user, target.host, target.port);
+    if !super::confirm(&app, pick("忘记 SSH 服务器", "Forget SSH server"),
+        islet::tr!("移除 {server} 的已保存指纹和登录凭据？", "Remove the saved host fingerprint and credentials for {server}?")).await {
+        return Ok(false);
+    }
+    services.remote_forget(&id, &target).map_err(fail)?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -83,6 +101,13 @@ pub async fn remote_log(state: State<'_, LauncherState>, id: String, lines: u32)
 }
 
 #[tauri::command]
-pub async fn remote_download_backup(state: State<'_, LauncherState>, id: String, name: String, destination: String) -> CmdResult<()> {
-    state.services().remote_download_backup(&id, &name, std::path::Path::new(&destination)).await.map_err(fail)
+pub async fn remote_download_backup(app: AppHandle, state: State<'_, LauncherState>, id: String, name: String) -> CmdResult<bool> {
+    let backup = islet::core::remote::backup_name(&name).map_err(fail)?;
+    let filename = backup.trim_start_matches("backups/").to_owned();
+    let destination = blocking(move || super::dialog_path(app.dialog().file()
+        .set_title(pick("保存服务器备份", "Save server backup"))
+        .set_file_name(filename).add_filter("Tar / gzip", &["gz"]).blocking_save_file())).await?;
+    let Some(path) = destination else { return Ok(false) };
+    state.services().remote_download_backup(&id, &name, &path).await.map_err(fail)?;
+    Ok(true)
 }

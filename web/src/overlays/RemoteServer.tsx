@@ -88,7 +88,6 @@ export function RemoteServer({ id }: { id: string }) {
     closeModal: s.closeModal,
     openUrl: s.openUrl,
     chooseFiles: s.chooseFiles,
-    chooseSavePath: s.chooseSavePath,
     fileOperation: s.fileOperation,
     copy: s.copy,
     open: s.open,
@@ -171,7 +170,12 @@ export function RemoteServer({ id }: { id: string }) {
 
   if (!s.instance || !info || !form) return null;
   const instance = s.instance;
-  const set = (patch: Partial<Form>) => setForm((old) => (old ? { ...old, ...patch } : old));
+  const set = (patch: Partial<Form>) => setForm((old) => {
+    if (!old) return old;
+    const loginChanged = (["host", "port", "user", "auth", "keyPath"] as const)
+      .some((key) => patch[key] !== undefined && patch[key] !== old[key]);
+    return { ...old, ...patch, secret: loginChanged ? "" : patch.secret ?? old.secret };
+  });
   // A project's dialog opens from the server page and goes back to it.
   const back = () => (instance.server ? s.closeModal() : s.openModal({ kind: "manage", id, tab: "tools" }));
   const run = async (label: string, work: () => Promise<void>) => {
@@ -192,7 +196,10 @@ export function RemoteServer({ id }: { id: string }) {
   const supported = SUPPORTED.includes(instance.loader);
   const memoryOk = memoryValid(form.memory);
   const keepOk = Number(form.keep) >= 1 && Number(form.keep) <= 100;
-  const connectionOk = !!form.host.trim() && portOk(form.port) && !!form.user.trim() && !!form.dir.trim() && (form.auth === "password" ? !!form.secret || info.hasSecret : !!form.keyPath);
+  const saved = info.target;
+  const hasSecret = info.hasSecret && saved?.host === form.host.trim() && saved.port === Number(form.port)
+    && saved.user === form.user.trim() && saved.auth === form.auth && (form.auth !== "key" || saved.keyPath === form.keyPath);
+  const connectionOk = !!form.host.trim() && portOk(form.port) && !!form.user.trim() && !!form.dir.trim() && (form.auth === "password" ? !!form.secret || hasSecret : !!form.keyPath);
   const settingsOk = portOk(form.gamePort) && memoryOk && keepOk;
   const target = () => targetFrom(form, info.target);
 
@@ -232,15 +239,13 @@ export function RemoteServer({ id }: { id: string }) {
     });
   const download = (name: string) =>
     run("download", async () => {
-      const file = name.split("/").pop() ?? "world.tar.gz";
-      const destination = await s.chooseSavePath(t("保存备份", "Save backup"), file, "gz");
-      if (!destination) return;
-      await call("remote_download_backup", { id, name, destination });
-      s.toast(t("备份已下载", "Backup downloaded"), "success");
+      if (await call<boolean>("remote_download_backup", { id, name })) {
+        s.toast(t("备份已下载", "Backup downloaded"), "success");
+      }
     });
   const forget = () =>
     run("forget", async () => {
-      await call("remote_forget", { id });
+      if (!await call<boolean>("remote_forget", { id })) return;
       setProbe(null);
       setStatus(null);
       setEditing(false);
@@ -327,7 +332,7 @@ export function RemoteServer({ id }: { id: string }) {
               </Field>
               {form.auth === "password" ? (
                 <Field label={t("密码", "Password")}>
-                  <Input type="password" autoComplete="off" value={form.secret} placeholder={info.hasSecret ? "••••••••" : ""} style={{ width: 260 }} onChange={(e) => set({ secret: e.target.value })} />
+                  <Input type="password" autoComplete="off" value={form.secret} placeholder={hasSecret ? "••••••••" : ""} style={{ width: 260 }} onChange={(e) => set({ secret: e.target.value })} />
                 </Field>
               ) : (
                 <div className="row gap-12 wrap" style={{ alignItems: "flex-end" }}>

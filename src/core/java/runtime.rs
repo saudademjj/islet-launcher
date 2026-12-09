@@ -39,12 +39,19 @@ struct RuntimeStamp {
 fn read_runtime_stamp(root: &Path) -> Option<JavaInstallation> {
     let raw = std::fs::read(root.join(".complete")).ok()?;
     let mut stamp: RuntimeStamp = serde_json::from_slice(&raw).ok()?;
-    let binary = root.join(&stamp.relative);
+    if stamp.relative.as_os_str().is_empty()
+        || !stamp.relative.components().all(|p| matches!(p, std::path::Component::Normal(_))) {
+        return None;
+    }
+    let binary = std::fs::canonicalize(root.join(&stamp.relative)).ok()?;
+    if !binary.starts_with(std::fs::canonicalize(root).ok()?) || binary.file_name()? != platform::java_executable() {
+        return None;
+    }
     let (bytes, modified_ms) = detect::file_stamp(&binary)?;
     if bytes != stamp.bytes || modified_ms != stamp.modified_ms {
         return None;
     }
-    stamp.java.path = binary.to_string_lossy().into_owned();
+    stamp.java.path = platform::simplify_verbatim(&binary.to_string_lossy()).to_owned();
     Some(stamp.java)
 }
 
@@ -92,10 +99,11 @@ pub async fn find_installed_java(
     }
     let arch = platform::normalize_arch(arch).to_string();
     if let Some(path) = override_path.filter(|p| *p != "auto") {
+        let paths = paths.clone();
         let path = PathBuf::from(path);
-        let java = tokio::task::spawn_blocking(move || detect::inspect(&path))
+        let java = tokio::task::spawn_blocking(move || detect::trusted_override(&paths, &path).map(|binary| detect::inspect(&binary)))
             .await
-            .map_err(|err| AppError::detail("java_path", crate::core::i18n::pick("检测 Java 失败。", "Couldn't check Java."), err.to_string()))?
+            .map_err(|err| AppError::detail("java_path", crate::core::i18n::pick("检测 Java 失败。", "Couldn't check Java."), err.to_string()))??
             .ok_or_else(|| {
                 AppError::new(
                     "java_path",
@@ -604,7 +612,10 @@ fn find_java_binary(root: &Path) -> Option<PathBuf> {
         }
         None
     }
-    walk(root, 0)
+    let binary = walk(root, 0)?;
+    let canonical = std::fs::canonicalize(&binary).ok()?;
+    (canonical.starts_with(std::fs::canonicalize(root).ok()?) && canonical.file_name()? == platform::java_executable())
+        .then_some(binary)
 }
 fn cancelled() -> AppError {
     AppError::new("cancelled", crate::core::i18n::pick("操作已取消。", "Cancelled."))

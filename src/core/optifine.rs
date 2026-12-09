@@ -155,13 +155,18 @@ fn find_installed_profile(versions_dir: &Path, profiles_json: &Path, base_id: &s
     matches.pop().map(|(_, path)| path)
 }
 
+pub enum VanillaInstaller<'a> {
+    Selected(&'a Path),
+    Cached,
+}
+
 /// Runs the user-downloaded OptiFine `.jar` installer against a vanilla world,
 /// caching a local copy inside the instance so repairs can reapply it offline.
 pub async fn install_local_vanilla(
     client: &reqwest::Client,
     paths: &AppPaths,
     instance: &Instance,
-    jar_path: &Path,
+    installer: VanillaInstaller<'_>,
     cancel: &CancellationToken,
 ) -> AppResult<String> {
     if !instance.installed {
@@ -170,16 +175,27 @@ pub async fn install_local_vanilla(
             pick("请先安装原版游戏，再导入 OptiFine。", "Install vanilla Minecraft first before importing OptiFine."),
         ));
     }
-    let filename = validate_local_jar(jar_path)?;
+    AppPaths::validate_instance_id(&instance.id)?;
     let instance_dir = paths.instance_dir(&instance.id);
     std::fs::create_dir_all(&instance_dir)?;
     let cached_installer = instance_dir.join("optifine-installer.jar");
-    if !same_file(jar_path, &cached_installer) {
-        std::fs::copy(jar_path, &cached_installer)?;
+    let approval = paths.root.join("trusted-optifine").join(&instance.id);
+    let selected = matches!(installer, VanillaInstaller::Selected(_));
+    let source = match installer {
+        VanillaInstaller::Selected(path) => path,
+        VanillaInstaller::Cached => &cached_installer,
+    };
+    let filename = jar_filename(source)?;
+    // Run the private snapshot whose bytes were checked. A repair may only
+    // run the same bytes previously selected for this world.
+    let stage = tempfile::tempdir_in(&paths.cache)?;
+    let staged_jar = stage.path().join("installer.jar");
+    std::fs::copy(source, &staged_jar)?;
+    let digest = crate::core::util::file_sha256(&staged_jar)?;
+    if !selected && !std::fs::read_to_string(&approval).is_ok_and(|expected| expected == digest) {
+        return Err(AppError::new("optifine_trust", pick("请重新选择可信的 OptiFine 安装包以恢复光影。", "Select the trusted OptiFine installer again to restore shaders.")));
     }
-
-    let stage = paths.cache.join("optifine");
-    std::fs::create_dir_all(&stage)?;
+    validate_local_jar(&staged_jar)?;
     let base: crate::core::mojang::version::VersionJson =
         serde_json::from_slice(&std::fs::read(paths.version_json(&instance.version_id))?)?;
     let dir = paths.version_cache_dir(&base.id);
@@ -191,7 +207,7 @@ pub async fn install_local_vanilla(
     }
     let profiles = paths.cache.join("launcher_profiles.json");
     crate::core::util::atomic_write(&profiles, br#"{"profiles":{}}"#)?;
-    let helper = stage.join("InstallOptiFine.java");
+    let helper = stage.path().join("InstallOptiFine.java");
     crate::core::util::atomic_write(
         &helper,
         br#"class InstallOptiFine { public static void main(String[] a) throws Exception { Class.forName("optifine.Installer").getMethod("doInstall", java.io.File.class).invoke(null, new java.io.File(a[0])); } }"#,
@@ -209,10 +225,10 @@ pub async fn install_local_vanilla(
     let mut command = tokio::process::Command::from(crate::core::platform::quiet_command(&java.path));
     command
         .args(["-Djava.awt.headless=true", "-cp"])
-        .arg(&cached_installer)
+        .arg(&staged_jar)
         .arg(&helper)
         .arg(&paths.cache)
-        .current_dir(&stage)
+        .current_dir(stage.path())
         .kill_on_drop(true);
     command
         .stdin(std::process::Stdio::null())
@@ -244,6 +260,12 @@ pub async fn install_local_vanilla(
     let overlay: crate::core::mojang::version::VersionJson = serde_json::from_slice(&std::fs::read(profile)?)?;
     let merged = crate::core::loaders::merge(&base, overlay)?;
     crate::core::util::atomic_write(&instance_dir.join("launch-version.json"), &serde_json::to_vec_pretty(&merged)?)?;
+    if selected {
+        let mut tmp = tempfile::NamedTempFile::new_in(&instance_dir)?;
+        std::io::copy(&mut std::fs::File::open(&staged_jar)?, tmp.as_file_mut())?;
+        tmp.persist(&cached_installer).map_err(|err| err.error)?;
+        crate::core::util::atomic_write(&approval, digest.as_bytes())?;
+    }
     crate::core::util::atomic_write(
         &instance_dir.join("optifine.json"),
         &serde_json::to_vec(&serde_json::json!({ "minecraft": instance.version_id, "filename": filename }))?,
@@ -263,6 +285,17 @@ mod tests {
         zip.start_file(entry_name, zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(b"cafebabe").unwrap();
         zip.finish().unwrap();
+    }
+
+    #[tokio::test]
+    async fn unapproved_cached_installer_stops_before_any_installation() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path()).unwrap();
+        let instance = Instance { id: uuid::Uuid::new_v4().to_string(), installed: true, ..Instance::default() };
+        std::fs::create_dir_all(paths.instance_dir(&instance.id)).unwrap();
+        write_fake_optifine_jar(&paths.instance_dir(&instance.id).join("optifine-installer.jar"), "optifine/Config.class");
+        let result = install_local_vanilla(&reqwest::Client::new(), &paths, &instance, VanillaInstaller::Cached, &CancellationToken::new()).await;
+        assert_eq!(result.unwrap_err().code(), "optifine_trust");
     }
 
     #[test]

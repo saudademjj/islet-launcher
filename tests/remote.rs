@@ -152,7 +152,7 @@ fn deploy_manage_update_and_join() {
         memory_mb: 1536,
         ..Target::default()
     };
-    let probe = runtime.block_on(services.remote_connect(&world.id, target.clone(), None)).unwrap();
+    let probe = runtime.block_on(services.remote_connect(&world.id, target.clone(), None, |_| std::future::ready(true))).unwrap();
     println!("probe: {probe:?}");
     assert_eq!(probe.os, "Linux");
     assert!(!probe.deployed);
@@ -228,7 +228,7 @@ fn deploy_manage_update_and_join() {
     assert!(services.check_server_mods(&friend.id, &address).unwrap().is_none());
     assert!(api.exists());
 
-    services.remote_forget(&world.id).unwrap();
+    services.remote_forget(&world.id, &services.remote_info(&world.id).unwrap().target.unwrap()).unwrap();
     assert!(services.remote_info(&world.id).unwrap().target.is_none());
 }
 
@@ -298,7 +298,7 @@ fn paper_project_kit_and_deploy() {
         memory_mb: 0,
         ..Target::default()
     };
-    runtime.block_on(services.remote_connect(&project.id, target, None)).unwrap();
+    runtime.block_on(services.remote_connect(&project.id, target, None, |_| std::future::ready(true))).unwrap();
     services.file_operation(&project.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
     println!("deploy: {}", operation(&events, &runtime));
     let status = runtime.block_on(services.remote_status(&project.id)).unwrap();
@@ -316,7 +316,7 @@ fn paper_project_kit_and_deploy() {
 
     runtime.block_on(services.remote_action(&project.id, "stop")).unwrap();
     islet(&host_dir, &["schedule", "0", "0"]);
-    services.remote_forget(&project.id).unwrap();
+    services.remote_forget(&project.id, &services.remote_info(&project.id).unwrap().target.unwrap()).unwrap();
 }
 
 #[test]
@@ -339,6 +339,7 @@ fn large_loopback_upload_handles_backpressure_and_early_exit() {
         host: "127.0.0.1".into(),
         port: ssh_port,
         user,
+        fingerprint: Some(russh::keys::load_public_key(ssh.join("host.pub")).unwrap().fingerprint(russh::keys::HashAlg::Sha256).to_string()),
         auth: "key".into(),
         key_path: Some(ssh.join("client").display().to_string()),
         dir: root.path().join("host").display().to_string(),

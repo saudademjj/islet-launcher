@@ -132,9 +132,9 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
       });
     },
 
-    async installOptifine(id, path) {
+    async installOptifine(id) {
       const state = await beginOperation(set, async () => {
-        const task = await get().run<string>("install_optifine", { id, path });
+        const task = await get().run<string | null>("install_optifine", { id });
         return task ? { task } : null;
       });
       if (state === "running") get().toast(t("正在导入 OptiFine…", "Importing OptiFine…"));
@@ -150,13 +150,15 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
     },
 
     async chooseFiles(purpose) {
+      if (purpose === "java") {
+        const path = await get().run<string | null>("choose_java_binary");
+        return path ? [path] : [];
+      }
       const options = {
         mods: { title: t("添加模组", "Add mods"), multiple: true, filters: [{ name: t("模组", "Mods"), extensions: ["jar", "litemod"] }] },
         restore: { title: t("恢复备份", "Restore backup"), filters: [{ name: t("备份", "Backups"), extensions: ["zip"] }] },
         pack: { title: t("选择整合包", "Choose modpack"), filters: [{ name: t("整合包（Modrinth .mrpack / CurseForge .zip）", "Modpack (Modrinth .mrpack / CurseForge .zip)"), extensions: ["mrpack", "zip"] }] },
         storage: { title: t("选择空文件夹作为下载与游戏数据目录", "Choose an empty folder for downloads and game data"), directory: true },
-        java: { title: t("选择 Java", "Choose Java") },
-        "java-root": { title: t("选择要扫描的 Java 目录", "Choose a folder to scan for Java"), directory: true },
         resourcePacks: { title: t("添加资源包", "Add resource packs"), multiple: true, filters: [{ name: t("资源包", "Resource packs"), extensions: ["zip"] }] },
         shaders: { title: t("添加光影", "Add shader packs"), multiple: true, filters: [{ name: t("光影包", "Shader packs"), extensions: ["zip"] }] },
         datapacks: { title: t("添加数据包", "Add datapacks"), multiple: true, filters: [{ name: t("数据包", "Datapacks"), extensions: ["zip"] }] },
@@ -166,7 +168,6 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
         serverDir: { title: t("选择一个空文件夹放服务端", "Choose an empty folder for the server"), directory: true },
         sshKey: { title: t("选择 SSH 私钥", "Choose an SSH private key") },
         skin: { title: t("选择皮肤图片", "Choose skin image"), filters: [{ name: t("皮肤 PNG", "Skin PNG"), extensions: ["png"] }] },
-        optifine: { title: t("选择 OptiFine 安装包 (.jar)", "Choose OptiFine .jar"), filters: [{ name: "OptiFine", extensions: ["jar"] }] },
       }[purpose];
       try {
         return await backend().pick(options);

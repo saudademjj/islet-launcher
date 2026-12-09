@@ -137,10 +137,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
                           ? t("导入从官网下载的 OptiFine .jar 加载光影", "Import an OptiFine .jar from optifine.net for shaders")
                           : t("导入从官网下载的 OptiFine .jar 并安装 OptiFabric（与 Sodium / Iris 不兼容）", "Import an OptiFine .jar from optifine.net with OptiFabric (incompatible with Sodium/Iris)")
                     }
-                    onClick={async () => {
-                      const [path] = await s.chooseFiles("optifine");
-                      if (path) void s.installOptifine(instance.id, path);
-                    }}
+                    onClick={() => void s.installOptifine(instance.id)}
                   >
                     {t("导入 OptiFine", "Import OptiFine")}
                   </Button>

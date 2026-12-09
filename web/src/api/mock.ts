@@ -194,7 +194,7 @@ function snapshot(): Snapshot {
     accounts: [...accounts],
     instances: [...instances],
     // ?platform=windows previews the title bar the Windows build draws.
-    appInfo: { version: "0.5.10", dataDir: "~/Library/Application Support/com.saudade.mclauncher", platform: new URLSearchParams(location.search).get("platform") ?? "macos", arch: "aarch64", curseforgeConfigured: false },
+    appInfo: { version: "0.5.11", dataDir: "~/Library/Application Support/com.saudade.mclauncher", platform: new URLSearchParams(location.search).get("platform") ?? "macos", arch: "aarch64", curseforgeConfigured: false },
   };
 }
 
@@ -390,8 +390,8 @@ function p2pStatus() {
     world: p2pRoom.role === "guest" && !(e >= 3 && !/^(U\/)?ZZZZ/.test(p2pRoom.code)) ? null : world,
     members: p2pRoom.code.startsWith("U/") && (p2pRoom.role === "host" || e >= 3)
       ? [
-          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.10", host: true, me: p2pRoom.role === "host" },
-          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.10", host: false, me: false })),
+          { name: p2pRoom.role === "host" ? p2pRoom.name : "Alex_Builds", vendor: "Islet 0.5.11", host: true, me: p2pRoom.role === "host" },
+          ...players.filter((p) => !p.host).map((p) => ({ name: p.name, vendor: "Islet 0.5.11", host: false, me: false })),
         ]
       : [],
     notice: p2pRoom.role === "guest" && p2pRoom.code.startsWith("U/ZZZZ") && e >= 8 ? "连不上房主的房间服务。" : null,
@@ -490,7 +490,11 @@ const commands: Record<string, (args: any) => unknown> = {
   },
   load_versions: () => later(500, () => emit({ type: "versions", data: { Ok: { latest: { release: "26.3", snapshot: "26w18a" }, versions: versions(), fromCache: false } } })),
   load_java_runtimes: () => later(600, () => emit({ type: "javaRuntimes", data: java })),
-  scan_java_directory: () => later(600, () => emit({ type: "javaRuntimes", data: java })),
+  choose_java_binary: () => java[0]?.path ?? null,
+  scan_java_directory: () => {
+    later(600, () => emit({ type: "javaRuntimes", data: java }));
+    return true;
+  },
   download_java: ({ major }) => {
     later(1500, () => emit({ type: "operationComplete", data: { Ok: `Java ${major} 已就绪` } }));
     return "task-java";
@@ -661,6 +665,7 @@ const commands: Record<string, (args: any) => unknown> = {
   },
   remote_forget: () => {
     remoteTarget = null;
+    return true;
   },
   remote_status: () => ({
     state: { running: remoteRunning, ready: remoteRunning, backups: remoteBackups, scheduled: "cron" },
@@ -686,7 +691,7 @@ const commands: Record<string, (args: any) => unknown> = {
       "[12:04:12] [Server thread/INFO]: Alex_Builds joined the game",
       "[12:06:40] [Server thread/INFO]: Builder joined the game",
     ].join("\n"),
-  remote_download_backup: () => new Promise((resolve) => setTimeout(resolve, 600)),
+  remote_download_backup: () => new Promise((resolve) => setTimeout(() => resolve(true), 600)),
   list_screenshots: () => [...shots],
   recycle_screenshot: ({ name }) => {
     shots = shots.filter((shot) => shot.name !== name);
@@ -831,8 +836,8 @@ const commands: Record<string, (args: any) => unknown> = {
     instances = instances.map((i) => (i.id === id ? { ...i, versionId, installed: false } : i));
     return snapshot();
   },
-  install_optifine: ({ path }) => {
-    const file = String(path ?? "OptiFine_1.20.1_HD_U_I6.jar").split(/[\\/]/).pop() || "OptiFine_1.20.1_HD_U_I6.jar";
+  install_optifine: () => {
+    const file = "OptiFine_1.20.1_HD_U_I6.jar";
     later(900, () => emit({ type: "operationComplete", data: { Ok: `已导入 ${file} 并安装 OptiFabric。` } }));
     return "task-optifine";
   },
@@ -1012,7 +1017,6 @@ export const mockBackend: Backend = {
   },
   async pick(options) {
     if (options.directory) return ["/Users/demo/Games"];
-    if (options.filters?.some((f) => f.name === "OptiFine")) return ["/Users/demo/Downloads/OptiFine_1.20.1_HD_U_I6.jar"];
     return options.multiple ? ["/Users/demo/Downloads/appleskin-3.0.6.jar"] : ["/Users/demo/Downloads/demo.mrpack"];
   },
   async pickSave(options) {

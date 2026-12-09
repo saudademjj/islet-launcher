@@ -56,6 +56,37 @@ async fn retries_hash_failure_without_double_counting_and_reuses_verified_file()
 }
 
 #[tokio::test]
+async fn bounded_download_rejects_oversize_with_or_without_content_length() {
+    let dir = tempfile::tempdir().unwrap();
+    let task = DownloadTask::new("fixture", "unused", vec![], dir.path().join("package"), None, Some(4));
+    for response in [
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n12345",
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n123\r\n2\r\n45\r\n0\r\n\r\n",
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/fixture", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let request = std::io::BufReader::new(&socket);
+            for line in std::io::BufRead::lines(request) {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            socket.write_all(response.as_bytes()).unwrap();
+        });
+        let progress = DownloadProgress::default();
+        let mut partial = Partial::for_task(&task);
+        let mut accounting = FileBytes { progress: &progress, added: 0, unknown: false, committed: false };
+        let result = attempt_download(&loopback_client(), &url, &task, &CancellationToken::new(), &mut partial, &mut accounting, None, true).await;
+        server.join().unwrap();
+        assert_eq!(result.unwrap_err().code(), "download_size");
+        assert!(!task.dest.exists());
+        assert!(!partial.path.exists());
+    }
+}
+
+#[tokio::test]
 async fn broken_mirror_falls_back_once_and_is_skipped_after_repeated_failures() {
     use std::sync::atomic::AtomicUsize;
     // The mirror drops every connection; the official server answers.

@@ -590,6 +590,13 @@ async fn finish_single_stream(
     accounting: &mut FileBytes<'_>,
     floor: Option<u64>,
 ) -> AppResult<()> {
+    if let (Some(expected), Some(length)) = (task.size, response.content_length()) {
+        let offset = if resumed { partial.len } else { 0 };
+        if length > expected.saturating_sub(offset) {
+            partial.restart(accounting);
+            return Err(AppError::new("download_size", crate::tr!("{} 超出预期大小。", "{} is larger than expected.", task.label)));
+        }
+    }
     if !resumed
         && partial.len == 0
         && floor.is_none()

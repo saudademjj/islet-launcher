@@ -1,3 +1,5 @@
+pub mod approval;
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::BufReader;

@@ -281,6 +281,7 @@ pub struct AppServices {
     installing: Mutex<HashMap<String, String>>,
     operations: Mutex<HashSet<String>>,
     /// Passwords of worlds' servers for this session, by world id.
+    remote_config: Mutex<()>,
     remote_secrets: Mutex<HashMap<String, String>>,
 }
 
@@ -319,6 +320,7 @@ impl AppServices {
             starting: Mutex::new(HashSet::new()),
             installing: Mutex::new(HashMap::new()),
             operations: Mutex::new(HashSet::new()),
+            remote_config: Mutex::new(()),
             remote_secrets: Mutex::new(HashMap::new()),
         }))
     }
@@ -410,6 +412,10 @@ impl AppServices {
         settings.launch.validate()?;
         crate::core::net::check(&settings)?;
         let previous = self.settings.get();
+        if settings.java_path != previous.java_path {
+            crate::core::java::detect::validate_setting(&self.paths, settings.java_path.as_deref())?;
+        }
+        crate::core::launch::approval::check_change(&self.paths, None, &previous.launch, &settings.launch)?;
         let saved = self.settings.update(|current| *current = settings)?;
         // Only rebuild the pooled HTTP client (and reload OS TLS roots) when
         // the proxy route actually changed.

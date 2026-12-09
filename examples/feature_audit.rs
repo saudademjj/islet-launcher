@@ -224,7 +224,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             &client,
             &paths,
             &instance,
-            std::path::Path::new(&jar),
+            islet::core::optifine::VanillaInstaller::Selected(std::path::Path::new(&jar)),
             &cancel,
         )
         .await?;

@@ -112,7 +112,7 @@ pub fn write(paths: &AppPaths, id: &str, version_id: &str, patch: &GameOptions) 
             lines[pos] = line;
             let mut idx = 0;
             lines.retain(|entry| {
-                let keep = idx == pos || !entry.split_once(':').is_some_and(|(k, _)| k.trim() == key);
+                let keep = idx == pos || entry.split_once(':').is_none_or(|(k, _)| k.trim() != key);
                 idx += 1;
                 keep
             });

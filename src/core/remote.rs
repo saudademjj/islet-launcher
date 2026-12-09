@@ -92,7 +92,7 @@ impl Target {
     /// The fields a person typed, checked before anything connects.
     pub fn validate(&self) -> AppResult<()> {
         let bad = |zh: &'static str, en: &'static str| Err(AppError::new("remote_target", pick(zh, en)));
-        if self.host.trim().is_empty() || self.host.chars().any(|c| c.is_whitespace() || c == '/' || c == '@') {
+        if self.host.trim().is_empty() || self.host.chars().any(|c| c.is_whitespace() || c.is_control() || c == '/' || c == '@') {
             return bad("请填写服务器的 IP 或域名。", "Enter the server's IP address or domain.");
         }
         if self.user.trim().is_empty() || !self.user.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
@@ -102,6 +102,9 @@ impl Target {
             return bad("端口要在 1 到 65535 之间。", "Ports go from 1 to 65535.");
         }
         safe_dir(&self.dir)?;
+        if !matches!(self.auth.as_str(), "key" | "password") {
+            return bad("未知的 SSH 登录方式。", "Unknown SSH authentication method.");
+        }
         if self.auth == "key" && self.key_path.as_deref().is_none_or(|p| p.trim().is_empty()) {
             return bad("请选择私钥文件。", "Choose the private key file.");
         }
@@ -218,6 +221,22 @@ type Input<'a> = (&'a mut (dyn tokio::io::AsyncRead + Unpin + Send), &'a (dyn Fn
 
 impl Session {
     pub async fn connect(target: &Target, secret: Option<&str>) -> AppResult<Self> {
+        if target.auth == "password" && secret.is_none_or(str::is_empty) {
+            return Err(AppError::new("remote_password", pick(
+                "请在服务器设置中选择「修改连接」并重新输入 SSH 密码。",
+                "Choose Change connection in server settings and enter the SSH password again.",
+            )));
+        }
+        if target.fingerprint.as_deref().is_none_or(str::is_empty) {
+            return Err(AppError::new("remote_trust", pick("请先连接并核对服务器指纹。", "Connect and verify the server fingerprint first.")));
+        }
+        Self::connect_confirmed(target, secret, false, |_| std::future::ready(false)).await
+    }
+
+    /// First-use approval happens on this SSH transport, before any authentication.
+    pub(crate) async fn connect_confirmed<F: Future<Output = bool>>(
+        target: &Target, secret: Option<&str>, changed_login: bool, confirm: impl FnOnce(String) -> F,
+    ) -> AppResult<Self> {
         target.validate()?;
         let config = Arc::new(client::Config {
             inactivity_timeout: Some(Duration::from_secs(120)),
@@ -246,6 +265,10 @@ impl Session {
                 return Err(ssh_error("连不上服务器的 SSH，检查地址和端口。", "Couldn't connect over SSH; check the address and port.", error));
             }
         };
+        let fingerprint = seen.filter(|s| !s.is_empty()).ok_or_else(|| AppError::new("remote_trust", pick("未收到服务器指纹。", "No server fingerprint was received.")))?;
+        if (target.fingerprint.is_none() || changed_login) && !confirm(fingerprint.clone()).await {
+            return Err(AppError::new("remote_trust", pick("已取消对这台 SSH 服务器的信任。", "SSH server trust was declined.")));
+        }
         let user = target.user.trim().to_string();
         let accepted = if target.auth == "key" {
             let path = target.key_path.clone().unwrap_or_default();
@@ -261,7 +284,7 @@ impl Session {
         if !accepted.success() {
             return Err(ssh_error("用户名、密码或密钥不对，服务器拒绝了登录。", "The server refused the user name, password or key.", format!("{accepted:?}")));
         }
-        Ok(Self { handle, fingerprint: seen.unwrap_or_default() })
+        Ok(Self { handle, fingerprint })
     }
 
     /// Runs `script` with `sh` in the user's home, feeding it `input`.
@@ -376,7 +399,7 @@ impl Session {
                         if !eof_reached {
                             progress(sent);
                         }
-                    } else if !output.status.is_some_and(|s| s != 0) {
+                    } else if output.status.is_none_or(|s| s == 0) {
                         return Err(ssh_error(
                             "上传中断了。",
                             "The upload was interrupted.",
@@ -414,8 +437,8 @@ impl Session {
     }
 
     /// Writes what `script` prints to a local file.
-    pub async fn download(&self, script: &str, file: &Path) -> AppResult<Output> {
-        let mut writer = tokio::fs::File::create(file).await?;
+    pub async fn download(&self, script: &str, file: std::fs::File) -> AppResult<Output> {
+        let mut writer = tokio::fs::File::from_std(file);
         let output = self.exec(script, None, Some(&mut writer)).await?;
         writer.flush().await?;
         Ok(output)
@@ -584,6 +607,58 @@ pub fn backup_name(name: &str) -> AppResult<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn login_requires_native_approval_or_a_matching_pin() {
+        use russh::keys::{PrivateKey, ssh_key::private::Ed25519Keypair};
+        use russh::server;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        struct TestServer(Arc<AtomicBool>);
+        impl server::Handler for TestServer {
+            type Error = russh::Error;
+            async fn auth_password(&mut self, _: &str, _: &str) -> Result<server::Auth, Self::Error> {
+                self.0.store(true, Ordering::SeqCst);
+                Ok(server::Auth::Accept)
+            }
+        }
+
+        for (pin_matches, changed_login, approved, expect_login) in [
+            (None, false, false, false),
+            (None, false, true, true),
+            (Some(false), false, true, false),
+            (Some(true), false, false, true),
+            (Some(true), true, false, false),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let key = PrivateKey::from(Ed25519Keypair::from_seed(&[17; 32]));
+            let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
+            let target = Target {
+                host: "127.0.0.1".into(), port: listener.local_addr().unwrap().port(), dir: "test".into(),
+                fingerprint: pin_matches.map(|matches| if matches { fingerprint.clone() } else { "a different host key".into() }),
+                ..Default::default()
+            };
+            let logged_in = Arc::new(AtomicBool::new(false));
+            let server = TestServer(logged_in.clone());
+            let task = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let config = server::Config { keys: vec![key], ..Default::default() };
+                if let Ok(session) = server::run_stream(Arc::new(config), socket, server).await {
+                    let _ = session.await;
+                }
+            });
+            let result = Session::connect_confirmed(&target, Some("test fixture"), changed_login, |seen| {
+                assert!(pin_matches.is_none() || changed_login);
+                assert_eq!(seen, fingerprint);
+                assert!(!logged_in.load(Ordering::SeqCst));
+                std::future::ready(approved)
+            }).await;
+            assert_eq!(result.is_ok(), expect_login);
+            if let Ok(session) = result { session.close().await }
+            tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
+            assert_eq!(logged_in.load(Ordering::SeqCst), expect_login);
+        }
+    }
 
     #[test]
     fn quoting_survives_quotes() {

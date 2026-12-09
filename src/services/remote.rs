@@ -42,8 +42,21 @@ pub struct RemoteStatus {
     pub ping: Option<ServerStatus>,
 }
 
-fn secret_key(id: &str) -> String {
-    format!("ssh:{id}")
+/// Bind a password or private-key passphrase to the verified host and login.
+fn secret_key(id: &str, target: &Target) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let pin = target.fingerprint.as_deref().filter(|pin| !pin.is_empty())?;
+    let fields = (&target.host, target.port, &target.user, &target.auth, &target.key_path, pin);
+    let digest = Sha256::digest(serde_json::to_vec(&fields).ok()?);
+    Some(format!("ssh:{id}:{}", hex::encode(digest)))
+}
+
+fn same_endpoint(a: &Target, b: &Target) -> bool {
+    a.host == b.host && a.port == b.port
+}
+
+fn config_changed() -> AppError {
+    AppError::new("remote_changed", pick("服务器设置已变更，请重新打开后再试。", "The server settings changed. Reopen them and try again."))
 }
 
 fn not_set_up() -> AppError {
@@ -56,20 +69,26 @@ fn pack_dir(services: &AppServices, id: &str) -> PathBuf {
 }
 
 impl AppServices {
-    fn remote_secret(&self, id: &str) -> Option<String> {
-        if let Some(secret) = lock(&self.remote_secrets).get(id) {
+    fn remote_secret(&self, id: &str, target: &Target) -> Option<String> {
+        let key = secret_key(id, target)?;
+        if let Some(secret) = lock(&self.remote_secrets).get(&key) {
             return Some(secret.clone());
         }
-        crate::core::keychain::load_secret(&secret_key(id))
+        crate::core::keychain::load_secret(&key)
     }
 
-    /// Keeps the password for this session, and in the system keychain when
-    /// there is one.
-    fn set_remote_secret(&self, id: &str, secret: &str) {
-        lock(&self.remote_secrets).insert(id.to_string(), secret.to_string());
-        if let Err(error) = crate::core::keychain::save_secret(&secret_key(id), secret) {
-            tracing::warn!(%error, "the server password stays in memory only");
+    fn remove_remote_secret(&self, key: &str) {
+        lock(&self.remote_secrets).remove(key);
+        crate::core::keychain::delete_secret(key);
+    }
+
+    // Serialize the compare and write, without holding a lock during SSH or a dialog.
+    fn save_remote_target(&self, id: &str, previous: Option<&Target>, target: &Target) -> AppResult<()> {
+        let _guard = lock(&self.remote_config);
+        if remote::load(&self.paths, id).as_ref() != previous {
+            return Err(config_changed());
         }
+        remote::save(&self.paths, id, target)
     }
 
     pub fn remote_info(&self, id: &str) -> AppResult<RemoteInfo> {
@@ -81,9 +100,10 @@ impl AppServices {
             .map(|entry| entry.path())
             .find(|path| path.extension().is_some_and(|e| e == "mrpack"))
             .map(|path| path.display().to_string());
+        let target = remote::load(&self.paths, id);
         Ok(RemoteInfo {
-            target: remote::load(&self.paths, id),
-            has_secret: self.remote_secret(id).is_some(),
+            has_secret: target.as_ref().is_some_and(|t| self.remote_secret(id, t).is_some()),
+            target,
             default_dir: remote::default_dir(&instance.name, id),
             pack,
         })
@@ -91,37 +111,48 @@ impl AppServices {
 
     async fn remote_session(&self, id: &str) -> AppResult<(Target, Session)> {
         let target = remote::load(&self.paths, id).ok_or_else(not_set_up)?;
-        let session = Session::connect(&target, self.remote_secret(id).as_deref()).await?;
+        let session = Session::connect(&target, self.remote_secret(id, &target).as_deref()).await?;
         Ok((target, session))
     }
 
     /// Connects with these settings and looks around the host. On success
     /// the settings, the host key and the password are kept for the world.
-    pub async fn remote_connect(&self, id: &str, mut target: Target, secret: Option<String>) -> AppResult<Probe> {
+    pub async fn remote_connect<F: Future<Output = bool>>(
+        &self, id: &str, mut target: Target, secret: Option<String>, confirm: impl FnOnce(String) -> F,
+    ) -> AppResult<Probe> {
         self.instances.get(id)?;
+        target.validate()?;
         let previous = remote::load(&self.paths, id);
-        // Preserve the pinned host key whenever host and port are unchanged so
-        // an IPC call omitting `fingerprint` can never silently unpin a server;
-        // only changing host/port or calling `remote_forget` resets the pin.
-        if let Some(prev) = &previous {
-            if prev.host != target.host || prev.port != target.port {
-                target.fingerprint = None;
-            } else if prev.fingerprint.is_some() {
-                target.fingerprint = prev.fingerprint.clone();
-            }
+        let same_host = previous.as_ref().filter(|p| same_endpoint(p, &target));
+        target.fingerprint = same_host.and_then(|p| p.fingerprint.clone()).filter(|pin| !pin.is_empty());
+        target.deployed_at = same_host.filter(|p| p.user == target.user && p.dir == target.dir).and_then(|p| p.deployed_at);
+        let secret = secret.filter(|s| !s.is_empty()).or_else(|| self.remote_secret(id, &target));
+        if target.auth == "password" && secret.is_none() {
+            return Err(AppError::new("remote_password", pick("请为这台服务器和账号重新输入 SSH 密码。", "Enter the SSH password for this server and account.")));
         }
-        target.deployed_at = previous.as_ref().and_then(|p| p.deployed_at).filter(|_| previous.as_ref().is_some_and(|p| p.host == target.host && p.dir == target.dir));
-        let secret = secret.filter(|s| !s.is_empty()).or_else(|| self.remote_secret(id));
-        let session = Session::connect(&target, secret.as_deref()).await?;
+        let changed_login = same_host.is_some_and(|p| p.user != target.user || p.auth != target.auth || p.key_path != target.key_path);
+        let session = Session::connect_confirmed(&target, secret.as_deref(), changed_login, confirm).await?;
         let probe = remote::parse_probe(&session.run_ok(&remote::probe_script(&target.dir), "无法读取服务器信息。", "Couldn't look around the server.").await?);
         target.fingerprint = Some(session.fingerprint.clone());
         session.close().await;
         if probe.os != "Linux" {
             return Err(AppError::detail("remote", pick("目前只支持 Linux 服务器。", "Only Linux servers are supported for now."), probe.os));
         }
+        let _guard = lock(&self.remote_config);
+        if remote::load(&self.paths, id) != previous {
+            return Err(config_changed());
+        }
         remote::save(&self.paths, id, &target)?;
-        if let Some(secret) = &secret {
-            self.set_remote_secret(id, secret);
+        let key = secret_key(id, &target).expect("authenticated host has a fingerprint");
+        if let Some(old) = previous.as_ref().and_then(|p| secret_key(id, p)).filter(|old| old != &key) {
+            self.remove_remote_secret(&old);
+        }
+        crate::core::keychain::delete_secret(&format!("ssh:{id}"));
+        if let Some(secret) = secret {
+            if let Err(error) = crate::core::keychain::save_secret(&key, &secret) {
+                tracing::warn!(%error, "the server password stays in memory only");
+            }
+            lock(&self.remote_secrets).insert(key, secret);
         }
         Ok(probe)
     }
@@ -129,7 +160,8 @@ impl AppServices {
     /// Changes how a deployed server is kept (memory, port, schedule…)
     /// without uploading it again.
     pub async fn remote_settings(&self, id: &str, target: Target) -> AppResult<()> {
-        let mut saved = remote::load(&self.paths, id).ok_or_else(not_set_up)?;
+        let previous = remote::load(&self.paths, id).ok_or_else(not_set_up)?;
+        let mut saved = previous.clone();
         saved.memory_mb = target.memory_mb;
         saved.game_port = target.game_port;
         saved.online_mode = true;
@@ -139,18 +171,24 @@ impl AppServices {
         saved.keep_backups = target.keep_backups;
         saved.validate()?;
         if saved.deployed_at.is_some() {
-            let session = Session::connect(&saved, self.remote_secret(id).as_deref()).await?;
+            let session = Session::connect(&saved, self.remote_secret(id, &saved).as_deref()).await?;
             let result = session.run_ok(&remote::configure_script(&saved), "改设置失败。", "Couldn't change the settings.").await;
             session.close().await;
             result?;
         }
-        remote::save(&self.paths, id, &saved)
+        self.save_remote_target(id, Some(&previous), &saved)
     }
 
-    pub fn remote_forget(&self, id: &str) -> AppResult<()> {
+    pub fn remote_forget(&self, id: &str, expected: &Target) -> AppResult<()> {
+        let _guard = lock(&self.remote_config);
+        if remote::load(&self.paths, id).as_ref() != Some(expected) {
+            return Err(config_changed());
+        }
         remote::forget(&self.paths, id)?;
-        lock(&self.remote_secrets).remove(id);
-        crate::core::keychain::delete_secret(&secret_key(id));
+        if let Some(key) = secret_key(id, expected) {
+            self.remove_remote_secret(&key);
+        }
+        crate::core::keychain::delete_secret(&format!("ssh:{id}"));
         Ok(())
     }
 
@@ -197,25 +235,20 @@ impl AppServices {
     /// Copies a backup from the host to `destination`.
     pub async fn remote_download_backup(&self, id: &str, name: &str, destination: &Path) -> AppResult<()> {
         let name = remote::backup_name(name)?;
-        let (target, session) = self.remote_session(id).await?;
-        let mut partial_os = destination.as_os_str().to_os_string();
-        partial_os.push(format!(".part-{}", uuid::Uuid::new_v4().simple()));
-        let partial = PathBuf::from(partial_os);
-        let output = session.download(&format!("{}&& cat {}", remote::cd(&target.dir), remote::quote(name)), &partial).await;
-        session.close().await;
-        match output {
-            Ok(output) if output.ok() => {
-                crate::core::util::replace_file(&partial, destination).inspect_err(|_| {
-                    let _ = std::fs::remove_file(&partial);
-                })?;
-                Ok(())
-            }
-            other => {
-                let _ = std::fs::remove_file(&partial);
-                let detail = other.map(|o| o.stderr).unwrap_or_else(|e| e.to_string());
-                Err(AppError::detail("remote", pick("下载备份失败。", "Couldn't download the backup."), detail))
-            }
+        if !destination.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().ends_with(".tar.gz")) {
+            return Err(AppError::new("remote", pick("请使用 .tar.gz 扩展名保存备份。", "Save the backup with a .tar.gz extension.")));
         }
+        let (target, session) = self.remote_session(id).await?;
+        let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let (file, partial) = tempfile::NamedTempFile::new_in(parent)?.into_parts();
+        let output = session.download(&format!("{}&& cat {}", remote::cd(&target.dir), remote::quote(name)), file).await;
+        session.close().await;
+        let output = output?;
+        if !output.ok() {
+            return Err(AppError::detail("remote", pick("下载备份失败。", "Couldn't download the backup."), output.stderr));
+        }
+        partial.persist(destination).map_err(|err| err.error)?;
+        Ok(())
     }
 
     fn remote_progress(&self, id: &str, stage: &str, done: u64, total: u64) {
@@ -231,11 +264,8 @@ impl AppServices {
         let report = |zh: &'static str, en: &'static str, done: u64, total: u64| self.remote_progress(id, pick(zh, en), done, total);
 
         report("连接服务器", "Connecting", 0, 0);
-        let session = runtime.block_on(Session::connect(&target, self.remote_secret(id).as_deref()))?;
-        if target.fingerprint.is_none() {
-            target.fingerprint = Some(session.fingerprint.clone());
-            remote::save(&self.paths, id, &target)?;
-        }
+        let session = runtime.block_on(Session::connect(&target, self.remote_secret(id, &target).as_deref()))?;
+        let previous = target.clone();
         let probe = remote::parse_probe(&runtime.block_on(session.run_ok(&remote::probe_script(&target.dir), "无法读取服务器信息。", "Couldn't look around the server."))?);
         if probe.os != "Linux" {
             return Err(AppError::detail("remote", pick("目前只支持 Linux 服务器。", "Only Linux servers are supported for now."), probe.os));
@@ -339,7 +369,7 @@ impl AppServices {
             let address = target.public_address();
             let reachable = runtime.block_on(crate::core::servers::ping(&self.http()?, &address)).is_ok();
             target.deployed_at = Some(crate::core::util::now_millis());
-            remote::save(&self.paths, id, &target)?;
+            self.save_remote_target(id, Some(&previous), &target)?;
 
             let what = if crate::core::instances::runs_plugins(&instance.loader) { crate::core::i18n::pick("插件", "plugins") } else { crate::core::i18n::pick("模组", "mods") };
             let mut message = if update {
@@ -402,5 +432,43 @@ echo {sum} | sha256sum -c - >/dev/null 2>&1 || {{ rm -f .islet/jre.tar.gz; exit 
             return Err(AppError::detail("remote", pick("在服务器上安装 Java 失败。", "Couldn't install Java on the server."), output.stderr));
         }
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn editing_a_saved_host_does_not_offer_its_password_or_replace_its_pin() {
+        let (_root, services, id) = super::super::tests::crash_services();
+        let target = Target { host: "original.example".into(), dir: "world".into(), fingerprint: Some("pinned".into()), ..Default::default() };
+        remote::save(&services.paths, &id, &target).unwrap();
+        let key = secret_key(&id, &target).unwrap();
+        lock(&services.remote_secrets).insert(key, "test fixture".into());
+        let changed = Target { host: "new.example".into(), fingerprint: target.fingerprint.clone(), ..target.clone() };
+        let error = services.remote_connect(&id, changed, None, |_| std::future::ready(false)).await.unwrap_err();
+        assert_eq!(error.code(), "remote_password");
+        assert_eq!(remote::load(&services.paths, &id).unwrap(), target);
+    }
+
+    #[test]
+    fn saved_credentials_require_the_same_verified_login() {
+        let target = Target { host: "server.example".into(), fingerprint: Some("pinned-key".into()), ..Default::default() };
+        let key = secret_key("world", &target).unwrap();
+        let edits = [
+            Target { host: "other.example".into(), ..target.clone() },
+            Target { port: 2022, ..target.clone() },
+            Target { user: "player".into(), ..target.clone() },
+            Target { auth: "key".into(), ..target.clone() },
+            Target { key_path: Some("other-key".into()), ..target.clone() },
+            Target { fingerprint: Some("other-pin".into()), ..target.clone() },
+        ];
+        for other in edits {
+            assert_ne!(secret_key("world", &other).unwrap(), key);
+        }
+        assert_ne!(secret_key("other-world", &target).unwrap(), key);
+        assert!(secret_key("world", &Target { fingerprint: None, ..target }).is_none());
     }
 }

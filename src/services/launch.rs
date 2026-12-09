@@ -35,6 +35,7 @@ impl AppServices {
         loader: &str,
     ) -> AppResult<()> {
         self.ensure_idle(id)?;
+        crate::core::java::detect::validate_setting(&self.paths, java.as_deref())?;
         self.instances.configure(id, name, memory, java, loader)
     }
 
@@ -48,6 +49,8 @@ impl AppServices {
             && self.accounts.get(account).is_none() {
                 return Err(AppError::new("account", crate::core::i18n::pick("这个账号不存在。", "This account doesn't exist.")));
             }
+        let previous = self.instances.get(id)?;
+        launch::approval::check_change(&self.paths, Some(id), &previous.launch, &launch)?;
         self.instances.configure_launch(id, launch, account_id)
     }
 
@@ -371,6 +374,11 @@ impl AppServices {
         if !account.owns_game() {
             return Err(crate::core::accounts::owner_required());
         }
+        // Check the same snapshots that are merged and passed to the game.
+        // Imported instances and settings from older versions have no approval.
+        launch::approval::require(&self.paths, None, &settings.launch)?;
+        launch::approval::require(&self.paths, Some(instance_id), &instance.launch)?;
+        let launch_config = instance.launch.over(&settings.launch);
         let version = load_version(&self.paths, instance)?;
         if matches!(target, LaunchTarget::World(_)) && !launch::supports_quick_play(&version) {
             return Err(AppError::new(
@@ -413,7 +421,6 @@ impl AppServices {
             .await
         };
         let (session, java) = tokio::try_join!(self.session_for_account(account), resolve_java)?;
-        let launch_config = instance.launch.over(&settings.launch);
         let jvm_args = launch::split_args(&launch_config.jvm_args)?;
         let options = launch::LaunchOptions {
             arch: arch.to_string(),

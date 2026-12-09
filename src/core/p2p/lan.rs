@@ -99,8 +99,9 @@ fn loopback_sender() -> std::io::Result<tokio::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
-    let _ = socket.set_multicast_loop_v4(true);
-    let _ = socket.set_multicast_if_v4(&Ipv4Addr::LOCALHOST);
+    socket.set_multicast_if_v4(&Ipv4Addr::LOCALHOST)?;
+    socket.set_multicast_loop_v4(true)?;
+    socket.set_multicast_ttl_v4(0)?;
     socket.set_nonblocking(true)?;
     tokio::net::UdpSocket::from_std(socket.into())
 }
@@ -108,31 +109,16 @@ fn loopback_sender() -> std::io::Result<tokio::net::UdpSocket> {
 /// Announces `port` until the task is dropped. `motd` can change while it
 /// runs (the host's world name arrives with the first status reply).
 pub async fn announce(motd: Arc<Mutex<String>>, port: u16) {
-    let default_sock = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok();
-    let loopback_sock = loopback_sender().ok();
-    if default_sock.is_none() && loopback_sock.is_none() {
-        tracing::warn!("p2p: can't open a socket for LAN announcements");
+    let Ok(socket) = loopback_sender() else {
+        tracing::debug!("p2p: loopback discovery unavailable, use the local address");
         return;
-    }
+    };
     let target = SocketAddrV4::new(GROUP, PORT);
     let mut tick = tokio::time::interval(Duration::from_millis(1500));
     loop {
         tick.tick().await;
         let text = announcement(&motd.lock().map(|m| m.clone()).unwrap_or_default(), port);
-        let sent_default = match &default_sock {
-            Some(sock) => match sock.send_to(text.as_bytes(), target).await {
-                Ok(_) => true,
-                Err(error) => {
-                    tracing::debug!("p2p: LAN announcement failed: {error}");
-                    false
-                }
-            },
-            None => false,
-        };
-        if !sent_default
-            && let Some(sock) = &loopback_sock
-            && let Err(error) = sock.send_to(text.as_bytes(), target).await
-        {
+        if let Err(error) = socket.send_to(text.as_bytes(), target).await {
             tracing::debug!("p2p: loopback LAN announcement failed: {error}");
         }
     }

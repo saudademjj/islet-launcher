@@ -17,6 +17,19 @@ pub fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
+pub(crate) fn file_sha256(path: &Path) -> AppResult<String> {
+    use sha2::{Digest, Sha256};
+    let mut file = fs::File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 { break }
+        hash.update(&buf[..n]);
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
 /// File modification time in Unix milliseconds, or `0` if unavailable.
 pub fn modified_ms(meta: &fs::Metadata) -> i64 {
     meta.modified()
@@ -68,21 +81,32 @@ pub fn reject_symlinks_under(root: &Path, target: &Path) -> AppResult<()> {
     let relative = target.strip_prefix(root).map_err(|_| {
         AppError::new("unsafe_path", crate::core::i18n::pick("路径超出了允许的目录。", "Path escapes the allowed folder."))
     })?;
-    if let Ok(meta) = fs::symlink_metadata(root)
-        && meta.file_type().is_symlink()
-    {
-        return Err(AppError::new("unsafe_path", crate::core::i18n::pick("不允许通过符号链接访问目录。", "Symbolic links aren't allowed here.")));
+    fn check(path: &Path) -> AppResult<()> {
+        let meta = match fs::symlink_metadata(path) {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        #[cfg(windows)]
+        let link = {
+            use std::os::windows::fs::MetadataExt;
+            use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+            meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        };
+        #[cfg(not(windows))]
+        let link = meta.file_type().is_symlink();
+        if link {
+            return Err(AppError::new("unsafe_path", crate::core::i18n::pick("不允许符号链接路径。", "Symbolic links aren't allowed here.")));
+        }
+        Ok(())
     }
+    check(root)?;
     let mut current = root.to_path_buf();
     for component in relative.components() {
         match component {
             Component::Normal(part) => {
                 current.push(part);
-                if let Ok(meta) = fs::symlink_metadata(&current)
-                    && meta.file_type().is_symlink()
-                {
-                    return Err(AppError::new("unsafe_path", crate::core::i18n::pick("不允许符号链接路径。", "Symbolic links aren't allowed here.")));
-                }
+                check(&current)?;
             }
             _ => {
                 return Err(AppError::new("unsafe_path", crate::core::i18n::pick("路径包含非法段。", "Path contains an invalid segment.")));
@@ -235,6 +259,7 @@ where
     R: Read + Seek,
     F: FnMut(&str) -> AppResult<Option<PathBuf>>,
 {
+    reject_symlinks_under(dest_root, dest_root)?;
     fs::create_dir_all(dest_root)?;
     let mut created_dirs: HashSet<PathBuf> = HashSet::new();
     created_dirs.insert(dest_root.to_path_buf());
@@ -261,7 +286,14 @@ where
         {
             return Err(AppError::new(code, crate::core::i18n::pick(too_large_zh, too_large_en)));
         }
+        // Stripping an archive prefix can map its directory entry to the root.
+        if entry.is_dir() && relative.as_os_str().is_empty() {
+            continue;
+        }
+        let name = relative.to_str().ok_or_else(|| AppError::new("archive_path", crate::core::i18n::pick("压缩包路径无效。", "Invalid archive path.")))?;
+        let relative = crate::core::java::runtime::safe_local_archive_path(name)?;
         let dest = dest_root.join(relative);
+        reject_symlinks_under(dest_root, &dest)?;
         if entry.is_dir() {
             if created_dirs.insert(dest.clone()) {
                 fs::create_dir_all(&dest)?;
@@ -275,22 +307,26 @@ where
         }
         let remaining = max_bytes.saturating_sub(total);
         let mut limited = entry.take(remaining.saturating_add(1));
-        let mut out = BufWriter::with_capacity(64 * 1024, fs::File::create(&dest)?);
+        // Replace complete files, including hard-linked destinations, without
+        // opening an existing inode for writing.
+        let mut tmp = tempfile::NamedTempFile::new_in(dest.parent().expect("entry has a parent"))?;
+        let mut out = BufWriter::with_capacity(64 * 1024, tmp.as_file_mut());
         let mut copied = 0u64;
         loop {
             let n = limited.read(&mut buf)?;
             if n == 0 {
                 break;
             }
-            out.write_all(&buf[..n])?;
             copied = copied.saturating_add(n as u64);
+            if copied > remaining {
+                return Err(AppError::new(code, crate::core::i18n::pick(too_large_zh, too_large_en)));
+            }
+            out.write_all(&buf[..n])?;
         }
         out.flush()?;
-        total = total.saturating_add(copied);
-        if total > max_bytes {
-            let _ = fs::remove_file(&dest);
-            return Err(AppError::new(code, crate::core::i18n::pick(too_large_zh, too_large_en)));
-        }
+        drop(out);
+        tmp.persist(&dest).map_err(|err| err.error)?;
+        total += copied;
     }
     Ok(total)
 }
@@ -453,6 +489,42 @@ mod tests {
         atomic_write(&path, b"old").unwrap();
         atomic_write(&path, b"new").unwrap();
         assert_eq!(fs::read(path).unwrap(), b"new");
+    }
+
+    fn extract_fixture(root: &Path, mapped: &Path) -> AppResult<u64> {
+        let data = std::io::Cursor::new(Vec::new());
+        let mut writer = zip::ZipWriter::new(data);
+        writer.start_file("entry.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"new").unwrap();
+        let mut archive = zip::ZipArchive::new(writer.finish().unwrap()).unwrap();
+        extract_zip_filtered(&mut archive, root, 32, "zip", "过大", "Too large", |_| Ok(Some(mapped.to_owned())))
+    }
+
+    #[test]
+    fn extractor_checks_the_selected_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("out");
+        let outside = dir.path().join("outside");
+        for path in [outside.as_path(), Path::new("../outside"), Path::new(r"..\outside"), Path::new("C:/outside")] {
+            assert!(extract_fixture(&root, path).is_err());
+        }
+        assert!(!outside.exists());
+        std::fs::write(&outside, b"original").unwrap();
+        std::fs::hard_link(&outside, root.join("inside")).unwrap();
+        assert_eq!(extract_fixture(&root, Path::new("inside")).unwrap(), 3);
+        assert_eq!(fs::read(&outside).unwrap(), b"original");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extractor_refuses_linked_directories_and_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("out");
+        fs::create_dir(&root).unwrap();
+        std::os::unix::fs::symlink(dir.path(), root.join("link")).unwrap();
+        assert!(extract_fixture(&root, Path::new("link/file")).is_err());
+        assert!(!dir.path().join("file").exists());
+        assert!(extract_fixture(&root, Path::new("link")).is_err());
     }
 
     #[test]

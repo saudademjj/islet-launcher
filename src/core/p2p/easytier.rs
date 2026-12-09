@@ -462,9 +462,7 @@ pub async fn add_port_forward(cli: &Path, rpc_port: u16, bind: &str, destination
 pub fn guest_args(net: &Network, local_port: u16, host_ip: &str, game_port: u16) -> Vec<String> {
     let mut args = common_args(net);
     args.extend(["--tcp-whitelist".into(), "0".into(), "--udp-whitelist".into(), "0".into()]);
-    // All interfaces: Minecraft joins a LAN world at the announcement's
-    // source address, which is this computer's LAN address.
-    args.extend(["--port-forward".into(), format!("tcp://0.0.0.0:{local_port}/{host_ip}:{game_port}")]);
+    args.extend(["--port-forward".into(), format!("tcp://127.0.0.1:{local_port}/{host_ip}:{game_port}")]);
     args
 }
 
@@ -622,7 +620,7 @@ mod tests {
         let guest = guest_args(&Network { ip: None, ..net }, 40000, "10.126.126.1", 25565).join(" ");
         assert!(guest.contains(" -d "));
         assert!(guest.contains("--tcp-whitelist 0 --udp-whitelist 0"));
-        assert!(guest.contains("--port-forward tcp://0.0.0.0:40000/10.126.126.1:25565"));
+        assert!(guest.contains("--port-forward tcp://127.0.0.1:40000/10.126.126.1:25565"));
         let host = scaffolding_host_args(&net, 31234, 25565).join(" ");
         assert!(host.contains("--tcp-whitelist 31234 25565 --udp-whitelist 25565"));
         assert!(!scaffolding_guest_args(&net).join(" ").contains("--port-forward"));

@@ -1,6 +1,4 @@
 //! Mods, packs, modpacks, saves, configs, screenshots, and background file operations.
-use std::path::PathBuf;
-
 use tauri::State;
 
 use islet::core::content::{self as core_content, ContentKind, ModFile};
@@ -214,8 +212,13 @@ pub async fn save_backups(state: State<'_, LauncherState>, id: String, save: Str
 }
 
 #[tauri::command]
-pub async fn install_optifine(state: State<'_, LauncherState>, id: String, path: String) -> CmdResult<String> {
-    state.services().install_optifine(&id, PathBuf::from(path)).map_err(fail)
+pub async fn install_optifine(app: tauri::AppHandle, state: State<'_, LauncherState>, id: String) -> CmdResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    use islet::core::i18n::pick;
+    let file = blocking(move || super::dialog_path(app.dialog().file()
+        .set_title(pick("选择要运行的官方 OptiFine 安装包", "Choose the official OptiFine installer to run"))
+        .add_filter("OptiFine", &["jar"]).blocking_pick_file())).await?;
+    file.map(|path| state.services().install_optifine(&id, path).map_err(fail)).transpose()
 }
 
 #[tauri::command]

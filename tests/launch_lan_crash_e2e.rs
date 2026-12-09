@@ -125,7 +125,8 @@ mod unix_e2e {
         let root = tempfile::tempdir().unwrap();
         let paths = AppPaths::from_root(root.path()).unwrap();
         install_minimal_version(&paths);
-        let fake_java = write_fake_java(root.path(), "fake-java", "exit 0");
+        let fake_java = write_fake_java(root.path(), "java", "exit 0");
+        islet::core::java::detect::approve_selected(&paths, &fake_java).unwrap();
 
         let (sender, events) = async_channel::unbounded();
         let services = AppServices::new(paths.clone(), sender).unwrap();

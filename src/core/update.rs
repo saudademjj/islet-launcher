@@ -26,6 +26,8 @@ pub const OFFICIAL_UPDATE_PUBKEY: &str = "e+MCX42PdGRjRDPOY0H58Es1fnIaKejPj8OMEo
 const SIGNATURE_DOMAIN: &[u8] = b"islet-update-v1\n";
 const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 const MAX_SIGNATURE_BYTES: usize = 4 * 1024;
+const MAX_PACKAGE_BYTES: u64 = 128 * 1024 * 1024;
+const MANIFEST_LIFETIME: i64 = 90 * 86400;
 
 /// The manifest: `{"version": "0.5.0", "notes": "…", "url": "https://…",
 /// "downloads": {"macos-aarch64": {"url": "https://…", "sha256": "…"}}}`.
@@ -34,6 +36,10 @@ const MAX_SIGNATURE_BYTES: usize = 4 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct Release {
     pub version: String,
+    #[serde(default, skip_serializing)]
+    issued_at: i64,
+    #[serde(default, skip_serializing)]
+    expires_at: i64,
     #[serde(default)]
     pub notes: String,
     /// The release page.
@@ -50,13 +56,14 @@ pub struct Release {
 #[serde(untagged)]
 pub enum Download {
     Url(String),
-    Checked { url: String, sha256: Option<String> },
+    Checked { url: String, sha256: Option<String>, size: Option<u64> },
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Package {
     pub url: String,
     pub sha256: String,
+    pub size: u64,
 }
 
 pub fn source() -> Option<&'static str> {
@@ -179,17 +186,17 @@ fn valid_sha256_hex(sha256: &str) -> bool {
 
 fn package_for(downloads: &std::collections::HashMap<String, Download>) -> Option<Package> {
     platform_keys().iter().find_map(|key| match downloads.get(key)? {
-        Download::Checked { url, sha256: Some(sha256) }
-            if is_safe_https_url(url) && valid_sha256_hex(sha256) =>
+        Download::Checked { url, sha256: Some(sha256), size: Some(size) }
+            if is_safe_https_url(url) && valid_sha256_hex(sha256) && (1..=MAX_PACKAGE_BYTES).contains(size) =>
         {
-            Some(Package { url: url.clone(), sha256: sha256.to_ascii_lowercase() })
+            Some(Package { url: url.clone(), sha256: sha256.to_ascii_lowercase(), size: *size })
         }
         _ => None,
     })
 }
 
 /// The newer release, if there is one and its Ed25519 signature is valid.
-pub async fn check(client: &reqwest::Client, current: &str) -> AppResult<Option<Release>> {
+pub async fn check(client: &reqwest::Client, paths: &AppPaths, current: &str) -> AppResult<Option<Release>> {
     let Some(url) = source() else {
         return Err(AppError::new("update_source", crate::core::i18n::pick("这个版本的启动器没有配置更新地址。", "This launcher build has no update source.")));
     };
@@ -239,7 +246,63 @@ pub async fn check(client: &reqwest::Client, current: &str) -> AppResult<Option<
         return Err(AppError::new("update_source", crate::core::i18n::pick("更新信息里的下载地址无效。", "The download address in the update info is invalid.")));
     }
     release.package = package_for(&release.downloads);
-    Ok(newer(&release.version, current).then_some(release))
+    let available = release.check_fresh(paths, current)?;
+    Ok(available.then_some(release))
+}
+
+#[derive(Serialize, Deserialize)]
+struct SeenRelease {
+    version: String,
+    issued_at: i64,
+}
+
+fn version(text: &str) -> AppResult<semver::Version> {
+    semver::Version::parse(text.trim().trim_start_matches('v')).map_err(|_| {
+        AppError::new("update_version", crate::core::i18n::pick("更新版本号无效。", "Invalid update version."))
+    })
+}
+
+impl Release {
+    /// Also checked immediately before installing, in case a newer manifest
+    /// arrived or this one expired while its package was downloading.
+    pub fn check_fresh(&self, paths: &AppPaths, current: &str) -> AppResult<bool> {
+        self.accept_at(paths, current, chrono::Utc::now().timestamp())
+    }
+
+    fn accept_at(&self, paths: &AppPaths, current: &str, now: i64) -> AppResult<bool> {
+        if self.issued_at <= 0 || self.issued_at > now.saturating_add(300) || self.expires_at <= now
+            || self.expires_at <= self.issued_at || self.expires_at.saturating_sub(self.issued_at) > MANIFEST_LIFETIME {
+            return Err(AppError::new("update_expired", crate::core::i18n::pick(
+                "无法确认更新清单的有效期。请检查系统时间，或前往官方发布页。",
+                "The update manifest is outside its validity period. Check the system clock or visit the official releases page.",
+            )));
+        }
+        // The launcher is single-instance. Serialize checks and atomic writes
+        // so concurrent requests cannot lower the persisted version floor.
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let path = paths.root.join("update-history.json");
+        let seen = match std::fs::read(&path) {
+            Ok(bytes) => Some(serde_json::from_slice::<SeenRelease>(&bytes)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        let candidate = version(&self.version)?;
+        let installed = candidate.cmp_precedence(&version(current)?);
+        let against_seen = seen.as_ref().map(|s| version(&s.version).map(|v|
+            candidate.cmp_precedence(&v).then(self.issued_at.cmp(&s.issued_at))
+        )).transpose()?;
+        if installed.is_lt() || against_seen.is_some_and(|order| order.is_lt()) {
+            return Err(AppError::new("update_rollback", crate::core::i18n::pick(
+                "更新源返回了较旧的清单，请检查官方发布页。", "The update source returned an older manifest. Check the official releases page.",
+            )));
+        }
+        if against_seen != Some(std::cmp::Ordering::Equal) {
+            let record = SeenRelease { version: self.version.clone(), issued_at: self.issued_at };
+            crate::core::util::atomic_write(&path, &serde_json::to_vec(&record)?)?;
+        }
+        Ok(installed.is_gt())
+    }
 }
 
 /// The package's own file name, if it is a plain installer or image name.
@@ -253,15 +316,15 @@ fn file_name(url: &str) -> Option<String> {
 /// Downloads the package into the cache and checks its SHA-256. Returns
 /// the file, ready to open.
 pub async fn download(client: &reqwest::Client, paths: &AppPaths, package: &Package) -> AppResult<PathBuf> {
-    if !is_safe_https_url(&package.url) || !valid_sha256_hex(&package.sha256) {
-        return Err(AppError::new("update", crate::core::i18n::pick("更新包的地址或校验值无效。", "The update package URL or checksum is invalid.")));
+    if !is_safe_https_url(&package.url) || !valid_sha256_hex(&package.sha256) || !(1..=MAX_PACKAGE_BYTES).contains(&package.size) {
+        return Err(AppError::new("update", crate::core::i18n::pick("更新包的地址、大小或校验值无效。", "The update package URL, size or checksum is invalid.")));
     }
     let cancel = CancellationToken::new();
     let name = file_name(&package.url).ok_or_else(|| AppError::new("update", crate::core::i18n::pick("更新包的文件名无效。", "The update package has an invalid file name.")))?;
     let folder = paths.cache.join("updates");
     std::fs::create_dir_all(&folder)?;
     let target = folder.join(&name);
-    let task = DownloadTask::new(crate::core::i18n::pick("启动器更新", "Launcher update"), package.url.clone(), vec![], target.clone(), None, None)
+    let task = DownloadTask::new(crate::core::i18n::pick("启动器更新", "Launcher update"), package.url.clone(), vec![], target.clone(), None, Some(package.size))
         .with_sha256(package.sha256.clone());
     let tasks = vec![task];
     let progress = Arc::new(DownloadProgress::new(&tasks));
@@ -279,24 +342,10 @@ pub async fn download(client: &reqwest::Client, paths: &AppPaths, package: &Pack
 
 /// "0.10.0" is newer than "0.9.3"; a pre-release suffix sorts before the release.
 pub fn newer(candidate: &str, current: &str) -> bool {
-    fn parts(version: &str) -> (Vec<u64>, bool) {
-        let version = version.trim().trim_start_matches('v');
-        let (core, pre) = match version.split_once('-') {
-            Some((core, _)) => (core, true),
-            None => (version, false),
-        };
-        (core.split('.').map(|p| p.parse().unwrap_or(0)).collect(), pre)
+    match (version(candidate), version(current)) {
+        (Ok(a), Ok(b)) => a.cmp_precedence(&b).is_gt(),
+        _ => false,
     }
-    let (a, a_pre) = parts(candidate);
-    let (b, b_pre) = parts(current);
-    let len = a.len().max(b.len());
-    for i in 0..len {
-        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
-        if x != y {
-            return x > y;
-        }
-    }
-    !a_pre && b_pre
 }
 
 #[cfg(test)]
@@ -385,10 +434,10 @@ mod tests {
         assert!(package_for(&downloads).is_none());
         let key = platform_keys().remove(0);
         // Embedded credentials in HTTPS URL must be rejected.
-        downloads.insert(key.clone(), Download::Checked { url: "https://user:pass@example.com/MC-0.5.0.dmg".into(), sha256: Some(hash.clone()) });
+        downloads.insert(key.clone(), Download::Checked { url: "https://user:pass@example.com/MC-0.5.0.dmg".into(), sha256: Some(hash.clone()), size: Some(1024) });
         assert!(package_for(&downloads).is_none());
 
-        downloads.insert(key, Download::Checked { url: "https://example.com/MC-0.5.0.dmg".into(), sha256: Some(hash.clone()) });
+        downloads.insert(key, Download::Checked { url: "https://example.com/MC-0.5.0.dmg".into(), sha256: Some(hash.clone()), size: Some(1024) });
         assert_eq!(package_for(&downloads).unwrap().sha256, hash);
         let parsed: Download = serde_json::from_str(r#"{"url":"https://example.com/a.exe","sha256":null}"#).unwrap();
         assert!(matches!(parsed, Download::Checked { sha256: None, .. }));
@@ -427,8 +476,41 @@ mod tests {
     }
 
     #[test]
+    fn freshness_survives_restarts_and_rejects_stale_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path()).unwrap();
+        let mut release: Release = serde_json::from_str(r#"{"version":"2.0.0","url":"https://example.com"}"#).unwrap();
+        assert!(release.accept_at(&paths, "1.0.0", 1000).is_err());
+        release.issued_at = 900;
+        release.expires_at = 1100;
+        assert!(release.accept_at(&paths, "1.0.0", 1000).unwrap());
+        let reopened = AppPaths::from_root(dir.path()).unwrap();
+        assert!(!release.accept_at(&reopened, "2.0.0", 1000).unwrap());
+        assert_eq!(release.accept_at(&reopened, "1.0.0", 1100).unwrap_err().code(), "update_expired");
+        release.issued_at -= 1;
+        assert_eq!(release.accept_at(&reopened, "1.0.0", 1000).unwrap_err().code(), "update_rollback");
+        release.version = "1.9.0".into();
+        release.issued_at = 950;
+        assert_eq!(release.accept_at(&reopened, "1.0.0", 1000).unwrap_err().code(), "update_rollback");
+        release.version = "3.0.0".into();
+        release.expires_at = release.issued_at + MANIFEST_LIFETIME + 1;
+        assert_eq!(release.accept_at(&reopened, "1.0.0", 1000).unwrap_err().code(), "update_expired");
+    }
+
+    #[test]
+    fn package_size_must_be_signed_and_bounded() {
+        let key = platform_keys().remove(0);
+        for size in [None, Some(0), Some(MAX_PACKAGE_BYTES + 1)] {
+            let entry = Download::Checked { url: "https://example.com/Islet.dmg".into(), sha256: Some("a".repeat(64)), size };
+            assert!(package_for(&[(key.clone(), entry)].into_iter().collect()).is_none());
+        }
+    }
+
+    #[test]
     fn versions_compare_by_number() {
         assert!(newer("0.10.0", "0.9.3"));
+        assert!(newer("1.0.0-rc.10", "1.0.0-rc.2"));
+        assert!(!newer("1.0.0+rebuild", "1.0.0"));
         assert!(newer("v0.5.0", "0.4.9"));
         assert!(!newer("0.4.0", "0.4.0"));
         assert!(!newer("0.4.0-beta.1", "0.4.0"));

@@ -79,11 +79,9 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
     },
 
     async scanJavaDirectory() {
-      const [dir] = await get().chooseFiles("java-root");
-      if (!dir) return;
       set({ javaScanning: true });
       try {
-        await call("scan_java_directory", { path: dir });
+        if (!await call<boolean>("scan_java_directory")) set({ javaScanning: false });
       } catch (error) {
         set({ javaScanning: false });
         get().toastError(error);

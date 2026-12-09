@@ -7,12 +7,12 @@
 想确认下载的文件完整无误，除了核对 Release 页 `SHA256SUMS.txt` 里的 SHA-256，也可以用 GitHub CLI 验证该安装包由本仓库公开工作流构建（SLSA Build Provenance）：
 
 ```powershell
-Get-FileHash .\Islet-0.5.10-x64-setup.exe -Algorithm SHA256   # Windows
+Get-FileHash .\Islet-0.5.11-x64-setup.exe -Algorithm SHA256   # Windows
 ```
 
 ```bash
-shasum -a 256 Islet-0.5.10-arm64.dmg                        # macOS / Linux
-gh attestation verify Islet-0.5.10-arm64.dmg -R saudademjj/islet-launcher
+shasum -a 256 Islet-0.5.11-arm64.dmg                        # macOS / Linux
+gh attestation verify Islet-0.5.11-arm64.dmg -R saudademjj/islet-launcher
 ```
 
 应用内自动更新在解析 `latest.json` 前会强制使用内置 Ed25519 公钥校验 `latest.json.sig` 数字签名（公钥：`e+MCX42PdGRjRDPOY0H58Es1fnIaKejPj8OMEoAW1KA=`），签名无效或缺失时会直接拒绝更新。

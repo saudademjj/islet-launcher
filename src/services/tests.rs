@@ -46,6 +46,23 @@ async fn session_requires_verified_ownership_and_keychain_token() {
     );
 }
 
+#[test]
+fn direct_settings_changes_require_launch_approval() {
+    use crate::core::{instances::LaunchConfig, launch::approval};
+
+    let (_root, services, id) = crash_services();
+    let config = LaunchConfig { post_exit: "example".into(), ..LaunchConfig::default() };
+    let mut settings = services.settings.get();
+    settings.launch = config.clone();
+    assert_eq!(services.update_settings(settings.clone()).unwrap_err().code(), "launch_trust");
+    assert_eq!(services.configure_launch(&id, config.clone(), None).unwrap_err().code(), "launch_trust");
+    approval::remember(&services.paths, None, &config).unwrap();
+    services.update_settings(settings).unwrap();
+    assert!(services.configure_launch(&id, config.clone(), None).is_err());
+    approval::remember(&services.paths, Some(&id), &config).unwrap();
+    services.configure_launch(&id, config, None).unwrap();
+}
+
 #[tokio::test]
 async fn log_reader_keeps_reading_after_non_utf8_line() {
     // "中文" in GBK, as a Chinese-locale Windows JVM prints it, then CRLF.
@@ -73,7 +90,7 @@ fn instance_memory_overrides_automatic_and_manual_settings() {
     assert_eq!(resolve_memory_mb(None, false, 6144, 16384, 0), 6144);
 }
 
-fn crash_services() -> (tempfile::TempDir, Arc<AppServices>, String) {
+pub(super) fn crash_services() -> (tempfile::TempDir, Arc<AppServices>, String) {
     let root = tempfile::tempdir().unwrap();
     let paths = AppPaths::from_root(root.path()).unwrap();
     let (events, _receiver) = async_channel::unbounded();

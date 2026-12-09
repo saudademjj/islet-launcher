@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "islet"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "async-channel",
  "base64 0.23.1",
@@ -2457,6 +2457,7 @@ dependencies = [
  "reqwest 0.12.28",
  "ring",
  "russh",
+ "semver",
  "serde",
  "serde_json",
  "sha1 0.11.0",
@@ -2479,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "islet-app"
-version = "0.5.10"
+version = "0.5.11"
 dependencies = [
  "async-channel",
  "islet",

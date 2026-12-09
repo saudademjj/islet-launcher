@@ -4,8 +4,11 @@ use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::core::platform::{java_executable, normalize_arch, quiet_command, simplify_verbatim};
 use serde::{Deserialize, Serialize};
+
+use crate::core::error::{AppError, AppResult};
+use crate::core::paths::AppPaths;
+use crate::core::platform::{java_executable, normalize_arch, quiet_command, simplify_verbatim};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -79,13 +82,19 @@ pub fn find_all() -> Vec<JavaInstallation> {
 pub fn find_all_in(roots: &[PathBuf], explicit: &[PathBuf]) -> Vec<JavaInstallation> {
     let mut candidates = candidate_paths();
     for root in roots {
-        scan_jvms(root, 7, &mut candidates);
+        let Ok(root) = std::fs::canonicalize(root) else { continue };
+        let mut found = Vec::new();
+        scan_jvms(&root, 7, &mut found);
+        candidates.extend(found.into_iter().filter_map(|path| {
+            let binary = canonical_java(&path).ok()?;
+            binary.starts_with(&root).then_some(binary)
+        }));
     }
     candidates.extend(explicit.iter().map(|p| resolve_binary(p)));
     let mut seen = HashSet::new();
     let mut unique = Vec::new();
     for candidate in candidates {
-        let Ok(canonical) = std::fs::canonicalize(&candidate) else {
+        let Ok(canonical) = canonical_java(&candidate) else {
             continue;
         };
         if seen.insert(canonical.clone()) {
@@ -136,6 +145,67 @@ pub fn resolve_binary(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+fn invalid_custom_java() -> AppError {
+    AppError::new("java_path", crate::core::i18n::pick(
+        "请选择可信 Java 安装中的 java 程序。自定义运行时须通过「选择」授权。",
+        "Choose the java executable from a trusted installation. Use the file chooser to approve a custom runtime.",
+    ))
+}
+
+/// Resolve both the input and its links before making a trust decision or probing it.
+fn canonical_java(path: &Path) -> AppResult<PathBuf> {
+    if !path.is_absolute() { return Err(invalid_custom_java()) }
+    let resolved = std::fs::canonicalize(resolve_binary(path)).map_err(|_| invalid_custom_java())?;
+    let name = resolved.file_name().and_then(|name| name.to_str()).ok_or_else(invalid_custom_java)?;
+    if !name.eq_ignore_ascii_case(java_executable()) || !resolved.is_file() {
+        return Err(invalid_custom_java());
+    }
+    Ok(resolved)
+}
+
+fn approval_file(paths: &AppPaths, canonical: &Path) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let key = Sha256::digest(canonical.as_os_str().as_encoded_bytes());
+    paths.root.join("trusted-java").join(hex::encode(key))
+}
+
+/// Records a runtime from a file or directory the user selected in a native dialog.
+pub fn approve_selected(paths: &AppPaths, path: &Path) -> AppResult<PathBuf> {
+    let binary = canonical_java(path)?;
+    crate::core::util::atomic_write(&approval_file(paths, &binary), crate::core::util::file_sha256(&binary)?.as_bytes())?;
+    Ok(PathBuf::from(simplify_verbatim(binary.to_str().ok_or_else(invalid_custom_java)?)))
+}
+
+fn has_approval(paths: &AppPaths, binary: &Path) -> bool {
+    std::fs::read_to_string(approval_file(paths, binary)).ok()
+        .is_some_and(|digest| crate::core::util::file_sha256(binary).is_ok_and(|actual| actual == digest))
+}
+
+pub fn trusted_override(paths: &AppPaths, path: &Path) -> AppResult<PathBuf> {
+    let binary = canonical_java(path)?;
+    let managed = std::fs::canonicalize(&paths.java).is_ok_and(|root| binary.starts_with(root))
+        && binary.parent().and_then(Path::file_name).is_some_and(|name| name == "bin");
+    if managed || has_approval(paths, &binary)
+        || candidate_paths().iter().any(|p| std::fs::canonicalize(p).is_ok_and(|p| p == binary))
+    {
+        Ok(binary)
+    } else {
+        Err(invalid_custom_java())
+    }
+}
+
+pub(crate) fn approved_custom(paths: &AppPaths, path: &Path) -> Option<PathBuf> {
+    let binary = canonical_java(path).ok()?;
+    has_approval(paths, &binary).then_some(binary)
+}
+
+pub(crate) fn validate_setting(paths: &AppPaths, value: Option<&str>) -> AppResult<()> {
+    if let Some(path) = value.map(str::trim).filter(|s| !s.is_empty() && *s != "auto") {
+        trusted_override(paths, Path::new(path))?;
+    }
+    Ok(())
+}
+
 pub fn inspect(java_binary: &Path) -> Option<JavaInstallation> {
     inspect_inner(java_binary, true).0
 }
@@ -152,7 +222,9 @@ fn inspect_inner(java_binary: &Path, persist: bool) -> (Option<JavaInstallation>
         .get(&resolved)
         && *cached_stamp == stamp
     {
-        return (Some(cached.clone()), false);
+        let mut cached = cached.clone();
+        cached.path = simplify_verbatim(&java_binary.to_string_lossy()).to_owned();
+        return (Some(cached), false);
     }
     let Ok(mut child) = quiet_command(java_binary)
         .args(["-XshowSettings:properties", "-version"])
@@ -240,7 +312,7 @@ fn parse_properties(path: &Path, text: &str) -> Option<JavaInstallation> {
     let specification = get("java.specification.version").unwrap_or_else(|| version.clone());
     let major = parse_major(&specification)?;
     Some(JavaInstallation {
-        path: path.to_string_lossy().into_owned(),
+        path: simplify_verbatim(&path.to_string_lossy()).to_owned(),
         version,
         major,
         arch: normalize_arch(&get("os.arch")?).to_string(),
@@ -389,6 +461,23 @@ fn candidate_paths() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn custom_binary_needs_approval_bound_to_its_path_and_contents() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path().join("data")).unwrap();
+        let java = dir.path().join(java_executable());
+        std::fs::write(&java, b"runtime fixture").unwrap();
+        assert!(trusted_override(&paths, &java).is_err());
+        let chosen = approve_selected(&paths, &java).unwrap();
+        assert_eq!(trusted_override(&paths, &chosen).unwrap(), std::fs::canonicalize(&java).unwrap());
+        std::fs::write(&java, b"changed fixture").unwrap();
+        assert!(approved_custom(&paths, &java).is_none());
+        assert!(trusted_override(&paths, &java).is_err());
+        let other = dir.path().join("other-program");
+        std::fs::write(&other, b"fixture").unwrap();
+        assert!(approve_selected(&paths, &other).is_err());
+    }
+
     #[test]
     fn parses_windows_java_with_spaces_and_arch_alias() {
         let java = parse_properties(Path::new(r"C:\Program Files\Java\bin\java.exe"), "java.version = 21.0.4\njava.specification.version = 21\nos.arch = amd64\njava.vendor = Eclipse Adoptium").unwrap();

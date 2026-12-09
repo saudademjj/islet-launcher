@@ -374,7 +374,7 @@ impl AppServices {
             let result = async {
                 let http = this.http()?;
                 if instance.loader == "vanilla" {
-                    let file = crate::core::optifine::install_local_vanilla(&http, &this.paths, &instance, &jar_path, &cancel).await?;
+                    let file = crate::core::optifine::install_local_vanilla(&http, &this.paths, &instance, crate::core::optifine::VanillaInstaller::Selected(&jar_path), &cancel).await?;
                     return Ok(crate::tr!("已为原版导入并安装 {file}。", "Imported and installed {file} for vanilla."));
                 }
                 let file = crate::core::optifine::install_local_mod(&this.paths, &instance, &jar_path)?;

@@ -93,22 +93,30 @@ impl AppServices {
     }
 
     pub fn load_java_runtimes(self: &Arc<Self>) {
+        self.list_java_runtimes(None);
+    }
+
+    fn list_java_runtimes(self: &Arc<Self>, selected_root: Option<PathBuf>) {
         if let Some(runtime) = &self.runtime {
             let this = self.clone();
             runtime.spawn_blocking(move || {
-                let explicit = this
-                    .instances
-                    .list()
-                    .into_iter()
-                    .filter_map(|i| i.java_path)
+                let explicit = this.instances.list().into_iter().filter_map(|i| i.java_path)
                     .chain(this.settings.get().java_path)
-                    .filter(|p| p != "auto")
-                    .map(PathBuf::from)
+                    .filter_map(|p| detect::approved_custom(&this.paths, std::path::Path::new(&p)))
                     .collect::<Vec<_>>();
-                this.send(UiEvent::JavaRuntimes(detect::find_all_in(
-                    std::slice::from_ref(&this.paths.java),
-                    &explicit,
-                )));
+                let selected = selected_root.and_then(|dir| std::fs::canonicalize(dir).ok());
+                let roots: Vec<_> = std::iter::once(this.paths.java.clone()).chain(selected.iter().cloned()).collect();
+                let runtimes = detect::find_all_in(&roots, &explicit);
+                if let Some(root) = selected {
+                    for java in &runtimes {
+                        let path = std::path::Path::new(&java.path);
+                        if std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(&root))
+                            && let Err(error) = detect::approve_selected(&this.paths, path) {
+                            tracing::warn!(%error, "could not remember selected Java installation");
+                        }
+                    }
+                }
+                this.send(UiEvent::JavaRuntimes(runtimes));
             });
         }
     }
@@ -127,25 +135,9 @@ impl AppServices {
     }
 
     pub fn scan_java_directory(self: &Arc<Self>, path: PathBuf) {
-        let this = self.clone();
-        if let Some(runtime) = &self.runtime {
-            runtime.spawn_blocking(move || {
-                let explicit = this
-                    .instances
-                    .list()
-                    .into_iter()
-                    .filter_map(|i| i.java_path)
-                    .chain(this.settings.get().java_path)
-                    .filter(|p| p != "auto")
-                    .map(PathBuf::from)
-                    .collect::<Vec<_>>();
-                this.send(UiEvent::JavaRuntimes(detect::find_all_in(
-                    &[this.paths.java.clone(), path],
-                    &explicit,
-                )));
-            });
-        }
+        self.list_java_runtimes(Some(path));
     }
+
     pub fn download_java(self: &Arc<Self>, major: u32) -> AppResult<String> {
         self.ensure_all_idle()?;
         let task_id = Uuid::new_v4().to_string();
@@ -475,8 +467,15 @@ impl AppServices {
                 .ok()
                 .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
                 .is_some_and(|v| v["minecraft"].as_str() == Some(&instance.version_id))
+            && let Err(err) = crate::core::optifine::install_local_vanilla(
+                &http, &self.paths, &completed, crate::core::optifine::VanillaInstaller::Cached, cancel,
+            ).await
         {
-            crate::core::optifine::install_local_vanilla(&http, &self.paths, &completed, &optifine_jar, cancel).await?;
+            if err.code() == "optifine_trust" {
+                // Vanilla is ready, so the player can use the importer to approve the installer again.
+                self.instances.update(&completed)?;
+            }
+            return Err(err);
         }
         self.instances.update(&completed)?;
         Ok(())

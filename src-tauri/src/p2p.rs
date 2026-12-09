@@ -298,10 +298,12 @@ fn player_name(name: &str) -> String {
 /// Hosts the world on `game_port` in a new Scaffolding room.
 async fn open_host(app: &tauri::AppHandle, game_port: u16, name: &str, nodes: Vec<String>, binaries: easytier::Binaries) -> Result<Session, ErrorPayload> {
     let services = app.state::<crate::LauncherState>().services();
-    let [rpc_port, listen_port, service_port] = free_ports([false, true, false])?;
-    let listener = tokio::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, service_port))
+    // EasyTier's no-TUN proxy connects to loopback after room authentication.
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| AppError::detail("p2p_start", pick("无法启动房间服务。", "Couldn't start the room service."), error.to_string()).to_payload())?;
+    let service_port = listener.local_addr().map_err(|err| payload(err.into()))?.port();
+    let [rpc_port, listen_port] = free_ports([false, true])?;
     let host = Arc::new(scaffolding::Host::new(Profile::new(&player_name(name), &scaffolding::machine_id(&services.paths)), game_port));
     let room = scaffolding::Room::new();
     let (network, secret, hostname) = (room.network_name(), room.network_secret(), scaffolding::hostname(service_port));
@@ -343,7 +345,7 @@ fn open_islet_guest(app: &tauri::AppHandle, room: &Room, name: &str, nodes: Vec<
 
 /// A Scaffolding guest's way to the host: find its service in the room,
 /// forward a local port to it, learn the game's port there, forward
-/// `local_port` to the game and announce it on the LAN, then ping every
+/// `local_port` to the game and announce it on loopback, then ping every
 /// few seconds, starting over whenever the host stops answering.
 async fn guest_link(cli: PathBuf, rpc_port: u16, local_port: u16, me: Profile, motd: Arc<Mutex<String>>, scaffold: Arc<Scaffold>) {
     let note = |problem: Option<String>| lock(&scaffold.link).problem = problem;
@@ -381,7 +383,7 @@ async fn guest_link(cli: PathBuf, rpc_port: u16, local_port: u16, me: Profile, m
                 .map_err(|_| AppError::new("scaffolding", pick("连不上房主的房间服务。", "Can't reach the host's room service.")))??;
             let port = scaffolding::handshake(&mut stream, &me).await?;
             if game.is_none() {
-                easytier::add_port_forward(&cli, rpc_port, &format!("0.0.0.0:{local_port}"), &format!("{host_ip}:{port}")).await?;
+                easytier::add_port_forward(&cli, rpc_port, &format!("127.0.0.1:{local_port}"), &format!("{host_ip}:{port}")).await?;
                 game = Some((port, Guard(tauri::async_runtime::spawn(lan::announce(motd.clone(), local_port)))));
             }
             {
