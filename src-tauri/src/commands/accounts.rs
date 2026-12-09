@@ -7,7 +7,7 @@ use islet::services::{LocalSnapshot, LoginMode};
 
 use crate::LauncherState;
 
-use super::{CmdResult, fail};
+use super::{CmdResult, blocking, fail};
 
 /// Microsoft login needs a Client ID from settings or baked into the build.
 #[tauri::command]
@@ -22,10 +22,32 @@ pub async fn account_capes(state: State<'_, LauncherState>, id: String) -> CmdRe
 }
 
 #[tauri::command]
-pub async fn change_skin(state: State<'_, LauncherState>, id: String, path: Option<String>, slim: bool) -> CmdResult<LocalSnapshot> {
+pub async fn change_skin(app: tauri::AppHandle, state: State<'_, LauncherState>, id: String, path: Option<String>, slim: bool) -> CmdResult<Option<LocalSnapshot>> {
     let services = state.services();
-    services.change_skin(&id, path.map(PathBuf::from), slim).await.map_err(fail)?;
-    Ok(services.snapshot())
+    let png = if let Some(path) = path {
+        let (path, bytes) = blocking(move || {
+            use std::io::Read;
+            let path = super::files::take(super::files::Purpose::Skin, &PathBuf::from(path))?;
+            let mut bytes = Vec::new();
+            std::fs::File::open(&path)?.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
+            islet::core::auth::check_skin(&bytes)?;
+            Ok((path, bytes))
+        }).await?;
+        let account = services.accounts.get(&id).ok_or_else(|| fail(islet::core::error::AppError::new(
+            "account", islet::core::i18n::pick("账号不存在。", "The account doesn't exist."))))?;
+        let name = &account.username;
+        let file = path.display();
+        let message = islet::tr!("将 {file:?} 上传为 {name:?} 的 Minecraft 皮肤？", "Upload {file:?} as the Minecraft skin for {name:?}?");
+        if !super::confirm(&app, islet::core::i18n::pick("上传皮肤", "Upload skin"), message).await {
+            return Ok(None);
+        }
+        // Upload the bytes read before the confirmation, not a second open.
+        Some(bytes)
+    } else {
+        None
+    };
+    services.change_skin(&id, png, slim).await.map_err(fail)?;
+    Ok(Some(services.snapshot()))
 }
 
 #[tauri::command]

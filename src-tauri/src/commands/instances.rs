@@ -215,23 +215,12 @@ pub async fn load_java_runtimes(state: State<'_, LauncherState>) -> CmdResult<()
 }
 
 #[tauri::command]
-pub async fn scan_java_directory(app: tauri::AppHandle, state: State<'_, LauncherState>) -> CmdResult<bool> {
-    use tauri_plugin_dialog::DialogExt;
-    let dir = blocking(move || super::dialog_path(app.dialog().file()
-        .set_title(islet::core::i18n::pick("选择可信目录以检测其中的 Java", "Choose a trusted directory to probe for Java"))
-        .blocking_pick_folder())).await?;
-    let Some(dir) = dir else { return Ok(false) };
-    state.services().scan_java_directory(dir);
-    Ok(true)
-}
-
-#[tauri::command]
 pub async fn choose_java_binary(app: tauri::AppHandle, state: State<'_, LauncherState>) -> CmdResult<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
     let services = state.services();
     blocking(move || {
         let selected = super::dialog_path(app.dialog().file()
-            .set_title(islet::core::i18n::pick("选择信任并允许运行的 Java", "Choose the Java executable you trust to run"))
+            .set_title(islet::core::i18n::pick("仅选择你信任并允许运行的 Java 程序", "Select a Java program only if you trust it to run"))
             .blocking_pick_file())?;
         selected.map(|p| islet::core::java::detect::approve_selected(&services.paths, &p)
             .map(|path| path.to_string_lossy().into_owned())).transpose()
@@ -265,7 +254,23 @@ pub async fn recycled_instances(state: State<'_, LauncherState>) -> CmdResult<Ve
 /// Games found in a folder of another launcher, ready to import.
 #[tauri::command]
 pub async fn scan_games(path: String) -> CmdResult<Vec<islet::core::import::ImportCandidate>> {
-    blocking(move || Ok(islet::core::import::scan(std::path::Path::new(&path)))).await
+    blocking(move || {
+        use std::path::PathBuf;
+        use super::files::{Purpose, grant, take};
+        let selected = PathBuf::from(&path);
+        let root = if islet::core::import::known_dirs().iter().any(|(_, known)| known == &path) {
+            selected.canonicalize()?
+        } else {
+            take(Purpose::GameDir, &selected)?
+        };
+        let mut candidates = islet::core::import::scan(&root);
+        candidates.retain(|c| {
+            let source = PathBuf::from(&c.source);
+            source.canonicalize().is_ok_and(|path| path.starts_with(&root))
+                && grant(Purpose::ImportGame, source).is_ok()
+        });
+        Ok(candidates)
+    }).await
 }
 
 /// Folders of other launchers found on this machine: (label, path).

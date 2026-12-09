@@ -3,6 +3,7 @@
 //! long work runs on the service runtime and reports back through events.
 mod accounts;
 mod content;
+pub(crate) mod files;
 mod instances;
 mod network;
 
@@ -263,9 +264,10 @@ pub async fn storage_usage(state: State<'_, LauncherState>) -> CmdResult<manage:
 
 #[tauri::command]
 pub async fn relocate_storage(state: State<'_, LauncherState>, destination: String) -> CmdResult<()> {
+    let destination = blocking(move || files::take(files::Purpose::Storage, &PathBuf::from(destination))).await?;
     state
         .services()
-        .relocate(PathBuf::from(destination))
+        .relocate(destination)
         .map_err(fail)
 }
 

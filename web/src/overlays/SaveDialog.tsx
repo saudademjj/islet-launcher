@@ -119,7 +119,7 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
               icon="external"
               disabled={busy}
               onClick={async () => {
-                const destination = await s.chooseSavePath(t("导出存档", "Export save"), `${shown}.zip`, "zip");
+                const destination = await s.chooseSavePath("exportSave", t("导出存档", "Export save"), `${shown}.zip`, "zip");
                 if (destination) run({ kind: "exportSave", folder, destination });
               }}
             >

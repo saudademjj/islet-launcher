@@ -42,7 +42,9 @@ pub fn argv(args: &[String], cwd: &str, app: Option<&tauri::AppHandle>) {
 }
 #[tauri::command]
 pub fn take_open_files() -> Vec<String> {
-    std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()))
+    let paths = std::mem::take(&mut *PENDING.lock().unwrap_or_else(|e| e.into_inner()));
+    crate::commands::files::allow_dropped(&paths.iter().map(PathBuf::from).collect::<Vec<_>>());
+    paths
 }
 
 #[cfg(test)]

@@ -171,6 +171,7 @@ pub async fn file_operation(
     id: Option<String>,
     operation: FileOperation,
 ) -> CmdResult<()> {
+    let operation = blocking(move || authorize_operation(operation)).await?;
     // Importing creates a new instance, so it locks a placeholder id.
     let id = id.unwrap_or_else(|| "import-pack".into());
     state
@@ -179,6 +180,39 @@ pub async fn file_operation(
         .map_err(fail)?;
     crate::tray::wake_watcher();
     Ok(())
+}
+
+fn authorize_operation(mut operation: FileOperation) -> islet::core::error::AppResult<FileOperation> {
+    use super::files::{Purpose as P, take, take_many};
+    use FileOperation::*;
+    match &mut operation {
+        RestoreBackup { path } => *path = take(P::Restore, path)?,
+        AddMods { paths } => *paths = take_many(P::Mods, paths)?,
+        ImportPack { path } => *path = take(P::Pack, path)?,
+        UpdatePack { path } => *path = take(P::UpdatePack, path)?,
+        ImportSave { path } => {
+            *path = take(P::SaveZip, path).or_else(|_| take(P::SaveFolder, path))?;
+        }
+        AddPacks { kind, paths } => {
+            let purpose = match kind {
+                manage::ItemKind::Shader => P::Shaders,
+                manage::ItemKind::ResourcePack => P::ResourcePacks,
+                _ => return Err(islet::core::error::AppError::new("file_selection", "Invalid pack kind.")),
+            };
+            *paths = take_many(purpose, paths)?;
+        }
+        AddDatapacks { paths, .. } => *paths = take_many(P::Datapacks, paths)?,
+        ImportGame { source } => *source = take(P::ImportGame, source)?,
+        ExportSave { destination, .. } => *destination = take(P::ExportSave, destination)?,
+        ExportPack { destination, .. } => *destination = take(P::ExportPack, destination)?,
+        ExportServer { destination, .. } => *destination = take(P::ServerDir, destination)?,
+        // RestoreSave is already constrained to this world's own save backups by the core.
+        Duplicate | Backup | RestoreDeleted | ToggleMod { .. } | SetMods { .. } | RecycleMods { .. }
+        | InstallModpack { .. } | Recycle { .. } | RenameSave { .. } | BackupSave { .. }
+        | RestoreSave { .. } | PurgeRecycle { .. } | Clean { .. } | UpdateModpackOnline { .. }
+        | DeployServer { .. } | FixServerMods { .. } | ChangeVersion { .. } | UndoModUpdate => (),
+    }
+    Ok(operation)
 }
 
 #[tauri::command]
@@ -215,10 +249,20 @@ pub async fn save_backups(state: State<'_, LauncherState>, id: String, save: Str
 pub async fn install_optifine(app: tauri::AppHandle, state: State<'_, LauncherState>, id: String) -> CmdResult<Option<String>> {
     use tauri_plugin_dialog::DialogExt;
     use islet::core::i18n::pick;
-    let file = blocking(move || super::dialog_path(app.dialog().file()
+    let dialog_app = app.clone();
+    let file = blocking(move || super::dialog_path(dialog_app.dialog().file()
         .set_title(pick("选择要运行的官方 OptiFine 安装包", "Choose the official OptiFine installer to run"))
         .add_filter("OptiFine", &["jar"]).blocking_pick_file())).await?;
-    file.map(|path| state.services().install_optifine(&id, path).map_err(fail)).transpose()
+    let Some(path) = file else { return Ok(None) };
+    let file = path.display();
+    let message = islet::tr!(
+        "将运行或安装 {file:?} 中的代码。启动器无法验证它是否由 OptiFine 官方发布。只有从 optifine.net 下载的文件才应继续。",
+        "This will run or install code from {file:?}. Islet cannot verify that OptiFine published it. Continue only if you downloaded it from optifine.net."
+    );
+    if !super::confirm(&app, pick("运行外部 OptiFine 文件", "Run external OptiFine file"), message).await {
+        return Ok(None);
+    }
+    state.services().install_optifine(&id, path).map(Some).map_err(fail)
 }
 
 #[tauri::command]

@@ -147,6 +147,11 @@ export function ServersTab({ instance, busy }: { instance: Instance; busy: boole
                           <Button size="sm" variant="hero" icon="chevronUp" aria-label={t("上移", "Move up")} title={t("在列表中上移", "Move up in the list")} disabled={busy || i === 0 || saving} onClick={() => void apply({ kind: "raise", index: server.index, expected: server.address })} />
                           <Button size="sm" variant="hero" icon="edit" aria-label={t("编辑", "Edit")} title={t("编辑名称和地址", "Edit name and address")} disabled={busy} onClick={() => setDraft({ index: server.index, name: server.name, address: server.address })} />
                           <Button size="sm" variant="hero" icon="trash" aria-label={t("删除", "Delete")} title={t("从列表删除", "Remove from list")} disabled={busy} onClick={() => setConfirm(server.index)} />
+                          {pings[server.address]?.code === "server_private" && (
+                            <Button size="sm" variant="hero" icon="refresh" busy={pings[server.address]?.loading} onClick={() => void useServers.getState().pingLocal(server.address).catch(s.toastError)}>
+                              {t("查询局域网状态", "Check local status")}
+                            </Button>
+                          )}
                           <JoinButton instance={instance} server={server} onJoin={s.closeModal} />
                         </>
                       )}

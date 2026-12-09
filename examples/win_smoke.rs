@@ -349,10 +349,10 @@ fn main() {
 
     println!("\n=== java detection ===");
     let java_bin = walk_find(&paths.java, "java.exe").or_else(|| walk_find(&paths.java, "java"));
-    if let Some(java_bin) = java_bin {
+    if let Some(java_bin) = java_bin.and_then(|path| islet::core::java::detect::trusted_override(&paths, &path).ok()) {
         let home = java_bin.parent().unwrap().parent().unwrap().to_path_buf();
         unsafe { std::env::set_var("JAVA_HOME", &home) };
-        let found = islet::core::java::detect::find_all();
+        let found = islet::core::java::detect::find_all(&paths, &[]);
         for j in &found {
             println!("  find_all: {} (java {}, {})", j.path, j.major, j.arch);
         }

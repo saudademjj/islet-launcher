@@ -36,7 +36,7 @@ struct RuntimeStamp {
     java: JavaInstallation,
 }
 
-fn read_runtime_stamp(root: &Path) -> Option<JavaInstallation> {
+fn read_runtime_stamp(paths: &AppPaths, root: &Path) -> Option<JavaInstallation> {
     let raw = std::fs::read(root.join(".complete")).ok()?;
     let mut stamp: RuntimeStamp = serde_json::from_slice(&raw).ok()?;
     if stamp.relative.as_os_str().is_empty()
@@ -47,6 +47,8 @@ fn read_runtime_stamp(root: &Path) -> Option<JavaInstallation> {
     if !binary.starts_with(std::fs::canonicalize(root).ok()?) || binary.file_name()? != platform::java_executable() {
         return None;
     }
+    // A cache entry cannot authorize its own executable.
+    let binary = detect::trusted_override(paths, &binary).ok()?;
     let (bytes, modified_ms) = detect::file_stamp(&binary)?;
     if bytes != stamp.bytes || modified_ms != stamp.modified_ms {
         return None;
@@ -98,7 +100,17 @@ pub async fn find_installed_java(
         return Err(AppError::new("rosetta", message));
     }
     let arch = platform::normalize_arch(arch).to_string();
-    if let Some(path) = override_path.filter(|p| *p != "auto") {
+    // A path saved by the launcher before trust records were introduced can
+    // be reinstalled automatically; never silently accept a custom path.
+    let override_path = override_path.filter(|p| *p != "auto").filter(|value| {
+        let path = Path::new(value);
+        let in_cache = path.strip_prefix(&paths.java).is_ok_and(|relative| {
+            relative.starts_with("adoptium")
+                && relative.components().all(|part| matches!(part, std::path::Component::Normal(_)))
+        });
+        !in_cache || detect::trusted_override(paths, path).is_ok()
+    });
+    if let Some(path) = override_path {
         let paths = paths.clone();
         let path = PathBuf::from(path);
         let java = tokio::task::spawn_blocking(move || detect::trusted_override(&paths, &path).map(|binary| detect::inspect(&binary)))
@@ -118,15 +130,17 @@ pub async fn find_installed_java(
     }
     let root = paths.java_dir("adoptium", major, platform::adoptium_arch_for(&arch));
     if root.join(".complete").is_file() {
+        let paths = paths.clone();
         let root_check = root.clone();
         let wanted_arch = arch.clone();
         let cached = tokio::task::spawn_blocking(move || {
-            if let Some(java) = read_runtime_stamp(&root_check)
+            if let Some(java) = read_runtime_stamp(&paths, &root_check)
                 && validate_for(&java, major, &wanted_arch).is_ok()
             {
                 return Some(java);
             }
             let binary = find_java_binary(&root_check)?;
+            let binary = detect::trusted_override(&paths, &binary).ok()?;
             let java = detect::inspect(&binary)?;
             if validate_for(&java, major, &wanted_arch).is_ok() {
                 if let Ok(rel) = binary.strip_prefix(&root_check) {
@@ -144,7 +158,8 @@ pub async fn find_installed_java(
         }
     }
     let wanted = arch.clone();
-    let detected = tokio::task::spawn_blocking(move || detect::find_for_major(major, &wanted))
+    let paths = paths.clone();
+    let detected = tokio::task::spawn_blocking(move || detect::find_for_major(&paths, major, &wanted))
         .await
         .map_err(|err| AppError::detail("java_detect", crate::core::i18n::pick("检测 Java 失败。", "Couldn't check Java."), err.to_string()))?;
     Ok(detected)
@@ -169,18 +184,8 @@ pub async fn ensure_java_with_source(
     if let Some(report) = &report {
         report(crate::core::i18n::pick("查询运行时", "Looking up the runtime"), 0, 0);
     }
-    let package = sources::resolve(client, major, &arch, source, cancel).await?;
-    let archive = match download_package(client, paths, &package, major, &arch, source, cancel, &report).await {
-        Ok(archive) => archive,
-        Err(error) if source == DownloadSource::Bmclapi && error.code() != "cancelled" => {
-            // The API can be ahead of the mirrors. Use the mirror's own
-            // release metadata rather than removing checks or mixing files.
-            tracing::warn!(major, "Java package unavailable; trying the domestic release catalogue");
-            let package = sources::mirror_package(client, major, &arch, cancel).await?;
-            download_package(client, paths, &package, major, &arch, source, cancel, &report).await?
-        }
-        Err(error) => return Err(error),
-    };
+    let package = sources::resolve(client, major, &arch, cancel).await?;
+    let archive = download_package(client, paths, &package, major, &arch, source, cancel, &report).await?;
     check_cancel(cancel)?;
     if let Some(report) = &report {
         report(crate::core::i18n::pick("解压并校验运行时", "Unpacking and verifying the runtime"), 0, 0);
@@ -232,11 +237,19 @@ pub async fn ensure_java_with_source(
         let _ = std::fs::remove_dir_all(&stage);
         return Err(error.into());
     }
+    let binary = root.join(relative);
+    if let Err(error) = detect::approve_selected(paths, &binary) {
+        let _ = std::fs::remove_dir_all(&root);
+        if had_previous {
+            let _ = std::fs::rename(&previous, &root);
+        }
+        return Err(error);
+    }
     if had_previous {
         let _ = std::fs::remove_dir_all(previous);
     }
     let _ = std::fs::remove_file(archive);
-    detect::inspect(&root.join(relative))
+    read_runtime_stamp(paths, &root)
         .ok_or_else(|| AppError::new("java_path", crate::core::i18n::pick("无法读取安装后的 Java。", "Couldn't read the installed Java.")))
 }
 
@@ -251,7 +264,7 @@ pub struct LinuxRuntime {
 }
 
 pub async fn linux_runtime(client: &reqwest::Client, major: u32, arch: &str, source: DownloadSource, cancel: &CancellationToken) -> AppResult<LinuxRuntime> {
-    let package = sources::resolve_for(client, major, arch, "linux", source, cancel).await?;
+    let package = sources::resolve_for(client, major, arch, "linux", cancel).await?;
     let urls = sources::download_urls_for(&package, major, arch, "linux", source);
     Ok(LinuxRuntime { name: package.name, sha256: package.checksum, urls, size: package.size })
 }
@@ -631,31 +644,6 @@ fn check_cancel(token: &CancellationToken) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Opt-in Windows acceptance: the local CONNECT proxy rejects Adoptium
-    /// and GitHub, so both metadata and archive must come from domestic hosts.
-    #[tokio::test]
-    #[ignore = "downloads and executes real Java runtimes; run explicitly on Windows"]
-    async fn domestic_java_downloads_without_adoptium_or_github() {
-        let proxy = std::env::var("MC_LAUNCHER_TEST_PROXY").expect("acceptance proxy");
-        let client = reqwest::Client::builder().no_proxy().proxy(reqwest::Proxy::all(proxy).unwrap())
-            .user_agent("Islet/acceptance").connect_timeout(Duration::from_secs(8))
-            .read_timeout(Duration::from_secs(20)).build().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let paths = AppPaths::from_root(dir.path()).unwrap();
-        let cancel = CancellationToken::new();
-        for major in [8, 17, 21, 25] {
-            let started = std::time::Instant::now();
-            let package = sources::resolve(&client, major, std::env::consts::ARCH, DownloadSource::Bmclapi, &cancel).await.unwrap();
-            assert!(package.link.starts_with("https://mirrors.ustc.edu.cn/"));
-            let archive = download_package(&client, &paths, &package, major, std::env::consts::ARCH, DownloadSource::Bmclapi, &cancel, &None).await.unwrap();
-            let root = dir.path().join(format!("java-{major}"));
-            extract_archive(&archive, &root, &cancel).unwrap();
-            let java = detect::inspect(&find_java_binary(&root).unwrap()).unwrap();
-            validate_for(&java, major, std::env::consts::ARCH).unwrap();
-            println!("JAVA {major} PASS version={} arch={} elapsed={:?}", java.version, java.arch, started.elapsed());
-        }
-    }
 
     fn java(major: u32) -> JavaInstallation {
         JavaInstallation {

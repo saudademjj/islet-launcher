@@ -48,6 +48,7 @@ russh = { version = "0.65", default-features = false, features = ["ring", "flate
 # Ed25519 verification of signed update manifests (already in the tree via rustls/russh).
 ring = "0.17"
 tempfile = "3"
+fs2 = "0.4"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }

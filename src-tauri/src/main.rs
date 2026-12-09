@@ -208,7 +208,19 @@ fn main() {
                 responder.respond(screenshot_response(&app, request.uri()));
             });
         })
+        .on_webview_event(|webview, event| {
+            if webview.label() == "main"
+                && let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
+            {
+                commands::files::allow_dropped(paths);
+            }
+        })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
+            {
+                commands::files::allow_dropped(paths);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 use tauri::Manager;
                 let app = window.app_handle();
@@ -266,7 +278,6 @@ fn main() {
             commands::install_java_for_instance,
             commands::load_versions,
             commands::load_java_runtimes,
-            commands::scan_java_directory,
             commands::choose_java_binary,
             commands::download_java,
             commands::load_loader_versions,
@@ -308,6 +319,8 @@ fn main() {
             commands::scan_games,
             commands::known_game_dirs,
             commands::file_operation,
+            commands::files::choose_local_files,
+            commands::files::choose_export_path,
             commands::relocate_storage,
             commands::install_instance,
             commands::cancel_task,
@@ -320,6 +333,7 @@ fn main() {
             commands::list_servers,
             commands::edit_server,
             commands::ping_server,
+            commands::ping_local_server,
             commands::create_server_project,
             commands::configure_server_project,
             commands::server_versions,

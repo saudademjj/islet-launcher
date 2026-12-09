@@ -48,7 +48,7 @@ export function ToolsTab({ instance, busy }: { instance: Instance; busy: boolean
   }, [instance.id, s.filesChanged]);
 
   const chooseNewer = async () => {
-    const [path] = await s.chooseFiles("pack");
+    const [path] = await s.chooseFiles("updatePack");
     if (path) void s.fileOperation(instance.id, { kind: "updatePack", path });
   };
 

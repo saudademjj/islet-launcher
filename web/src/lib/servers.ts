@@ -9,6 +9,7 @@ import type { Instance, ServerEdit, ServerEntry, ServerStatus } from "../api/typ
 export interface Ping {
   status: ServerStatus | null;
   error: string | null;
+  code?: string;
   loading: boolean;
   at: number;
 }
@@ -19,6 +20,7 @@ interface ServerStore {
   pings: Record<string, Ping>;
   load(id: string): Promise<void>;
   edit(id: string, change: ServerEdit): Promise<boolean>;
+  pingLocal(address: string): Promise<void>;
   ping(addresses: string[], force?: boolean): void;
 }
 
@@ -44,6 +46,19 @@ export const useServers = create<ServerStore>((set, get) => ({
     return true;
   },
 
+  async pingLocal(address) {
+    const prior = get().pings[address];
+    if (!prior || prior.loading) return;
+    set((s) => ({ pings: { ...s.pings, [address]: { ...prior, loading: true } } }));
+    let next = prior;
+    try {
+      const status = await call<ServerStatus | null>("ping_local_server", { address });
+      if (status) next = { status, error: null, loading: false, at: Date.now() };
+    } finally {
+      set((s) => ({ pings: { ...s.pings, [address]: next } }));
+    }
+  },
+
   ping(addresses, force = false) {
     const now = Date.now();
     const queue = [...new Set(addresses)].filter((address) => {
@@ -63,7 +78,8 @@ export const useServers = create<ServerStore>((set, get) => ({
         try {
           next = { status: await call<ServerStatus>("ping_server", { address: target }), error: null, loading: false, at: Date.now() };
         } catch (error) {
-          next = { status: null, error: toError(error).message, loading: false, at: Date.now() };
+          const payload = toError(error);
+          next = { status: null, error: payload.message, code: payload.code, loading: false, at: Date.now() };
         }
         set((s) => ({ pings: { ...s.pings, [target]: next } }));
       }

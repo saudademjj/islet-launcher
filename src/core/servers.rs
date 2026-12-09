@@ -698,15 +698,59 @@ pub struct ServerStatus {
 }
 
 pub async fn ping(http: &reqwest::Client, address: &str) -> AppResult<ServerStatus> {
+    ping_with_policy(http, address, false).await
+}
+
+/// Webview-triggered background checks must only connect to public addresses.
+/// The native application can still explicitly authorize a local probe.
+pub async fn ping_public(http: &reqwest::Client, address: &str) -> AppResult<ServerStatus> {
+    ping_with_policy(http, address, true).await
+}
+
+async fn ping_with_policy(http: &reqwest::Client, address: &str, public_only: bool) -> AppResult<ServerStatus> {
     let (host, port) = resolve(http, address).await?;
-    let (json, latency_ms) = tokio::time::timeout(Duration::from_secs(6), query_status(&host, port))
+    let (json, latency_ms) = tokio::time::timeout(Duration::from_secs(6), async {
+        let addrs: Vec<_> = tokio::net::lookup_host((host.as_str(), port)).await?.collect();
+        let public: Vec<_> = addrs.iter().copied().filter(|addr| !public_only || is_public_ip(addr.ip())).collect();
+        if public.is_empty() && !addrs.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "non-public server"));
+        }
+        // Connect to the exact addresses checked above, without resolving again.
+        query_status(&host, port, &public).await
+    })
         .await
         .map_err(|_| AppError::new("server_timeout", crate::core::i18n::pick("服务器没有响应。", "The server didn't respond.")))?
-        .map_err(|error| AppError::detail("server_offline", crate::core::i18n::pick("无法连接到服务器。", "Can't reach the server."), error.to_string()))?;
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::PermissionDenied && error.to_string() == "non-public server" {
+                AppError::new("server_private", crate::core::i18n::pick("本地服务器需要手动确认才能查询状态。", "Confirm a one-time check to see the local server's status."))
+            } else {
+                AppError::detail("server_offline", crate::core::i18n::pick("无法连接到服务器。", "Can't reach the server."), error.to_string())
+            }
+        })?;
     let value: Value = serde_json::from_str(&json).map_err(|error| {
         AppError::detail("server_status", crate::core::i18n::pick("服务器返回的状态无法识别。", "The server's status reply wasn't understood."), error.to_string())
     })?;
     Ok(status_from_json(&value, latency_ms))
+}
+
+fn is_public_ip(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !matches!((a, b, c),
+                (0 | 10 | 127 | 224..=255, _, _)
+                | (100, 64..=127, _) | (169, 254, _) | (172, 16..=31, _)
+                | (192, 0, 0 | 2) | (192, 88, 99) | (192, 168, _)
+                | (198, 18 | 19, _) | (198, 51, 100) | (203, 0, 113))
+        }
+        IpAddr::V6(ip) => {
+            if let Some(v4) = ip.to_ipv4_mapped() { return is_public_ip(v4.into()); }
+            let [a, b, ..] = ip.segments();
+            (0x2000..=0x3fff).contains(&a) && a != 0x2002 && a != 0x3fff
+                && !(a == 0x2001 && (b < 0x0200 || b == 0x0db8))
+        }
+    }
 }
 
 fn invalid_data(message: &str) -> io::Error {
@@ -776,8 +820,8 @@ async fn read_packet(stream: &mut TcpStream) -> io::Result<(i32, Vec<u8>)> {
 
 /// Handshake, status request, then ping/pong for the round trip. Servers
 /// that close after the status answer get its round trip instead.
-async fn query_status(host: &str, port: u16) -> io::Result<(String, u32)> {
-    let mut stream = TcpStream::connect((host, port)).await?;
+async fn query_status(host: &str, port: u16, addresses: &[std::net::SocketAddr]) -> io::Result<(String, u32)> {
+    let mut stream = TcpStream::connect(addresses).await?;
     stream.set_nodelay(true)?;
     let mut handshake = Vec::new();
     put_varint(&mut handshake, 0x00);
@@ -1261,6 +1305,17 @@ mod tests {
     }
 
     /// A local server that speaks the status protocol answers a real ping.
+    #[test]
+    fn public_status_policy_classifies_resolved_addresses() {
+        for ip in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "::ffff:8.8.8.8"] {
+            assert!(is_public_ip(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["0.0.0.0", "10.20.30.40", "127.0.0.1", "169.254.2.3", "192.168.0.1",
+                   "100.64.1.2", "224.0.0.1", "::1", "fc00::1", "fe80::1", "::ffff:127.0.0.1"] {
+            assert!(!is_public_ip(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
     #[tokio::test]
     async fn ping_talks_the_status_protocol() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

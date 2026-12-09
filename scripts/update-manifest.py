@@ -330,7 +330,7 @@ def main() -> int:
         if manifest.get("version") != args.version:
             manifest = {}
     issued = int(time.time())
-    manifest.update({"version": args.version, "url": args.page, "issuedAt": issued, "expiresAt": issued + 90 * 86400})
+    manifest.update({"version": args.version, "url": args.page, "issuedAt": issued, "expiresAt": issued + 89 * 86400})
     if args.notes or "notes" not in manifest:
         manifest["notes"] = args.notes
     downloads = manifest.setdefault("downloads", {})

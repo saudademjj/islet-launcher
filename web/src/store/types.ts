@@ -129,6 +129,7 @@ export type FilePurpose =
   | "mods"
   | "restore"
   | "pack"
+  | "updatePack"
   | "storage"
   | "java"
   | "resourcePacks"
@@ -282,7 +283,6 @@ export interface Actions {
 
   loadVersions(force?: boolean): void;
   scanJava(): void;
-  scanJavaDirectory(): Promise<void>;
   downloadJava(major: number): Promise<void>;
 
   primaryAction(id: string): void;
@@ -354,7 +354,7 @@ export interface Actions {
   installOptifine(id: string): Promise<void>;
   chooseFiles(purpose: FilePurpose, id?: string): Promise<string[]>;
   /** A place to write a new file; null when cancelled. */
-  chooseSavePath(title: string, defaultName: string, extension: string): Promise<string | null>;
+  chooseSavePath(purpose: "exportSave" | "exportPack", title: string, defaultName: string, extension: string): Promise<string | null>;
   relocate(): Promise<void>;
 }
 

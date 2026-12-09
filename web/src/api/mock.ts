@@ -491,10 +491,7 @@ const commands: Record<string, (args: any) => unknown> = {
   load_versions: () => later(500, () => emit({ type: "versions", data: { Ok: { latest: { release: "26.3", snapshot: "26w18a" }, versions: versions(), fromCache: false } } })),
   load_java_runtimes: () => later(600, () => emit({ type: "javaRuntimes", data: java })),
   choose_java_binary: () => java[0]?.path ?? null,
-  scan_java_directory: () => {
-    later(600, () => emit({ type: "javaRuntimes", data: java }));
-    return true;
-  },
+
   download_java: ({ major }) => {
     later(1500, () => emit({ type: "operationComplete", data: { Ok: `Java ${major} 已就绪` } }));
     return "task-java";
@@ -634,6 +631,7 @@ const commands: Record<string, (args: any) => unknown> = {
     }
     return listServers();
   },
+  ping_local_server: () => null,
   ping_server: ({ address }) =>
     new Promise((resolve, reject) => {
       const status = serverStatus[address];

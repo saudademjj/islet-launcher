@@ -85,8 +85,11 @@ export function FileDrop() {
     setBusy(true);
     try {
       if (skin) {
-        state.applySnapshot(await call<Snapshot>("change_skin", { id: account, path: pending.paths[0], slim: owner?.skinSlim ?? false }));
-        state.toast(t("皮肤已更换，进游戏后生效", "Skin changed; it shows next time you play"), "success");
+        const snapshot = await call<Snapshot | null>("change_skin", { id: account, path: pending.paths[0], slim: owner?.skinSlim ?? false });
+        if (snapshot) {
+          state.applySnapshot(snapshot);
+          state.toast(t("皮肤已更换，进游戏后生效", "Skin changed; it shows next time you play"), "success");
+        }
       } else if (jars) await state.fileOperation(target, { kind: "addMods", paths: pending.paths });
       else if (pack) await state.fileOperation(null, { kind: "importPack", path: pending.paths[0] });
       setPending(null);

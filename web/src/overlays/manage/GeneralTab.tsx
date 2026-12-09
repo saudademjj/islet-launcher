@@ -26,7 +26,6 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
     closeModal: s.closeModal,
     chooseFiles: s.chooseFiles,
     downloadJava: s.downloadJava,
-    scanJavaDirectory: s.scanJavaDirectory,
     accounts: s.accounts,
     globalLaunch: s.settings.launch,
     versions: s.versions,
@@ -236,9 +235,6 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
                     Java {major}
                   </Button>
                 ))}
-                <Button size="sm" variant="ghost" icon="search" onClick={() => void s.scanJavaDirectory()}>
-                  {t("扫描目录", "Scan folder")}
-                </Button>
                 {s.operationTask && (
                   <Button size="sm" variant="danger-ghost" onClick={() => void useStore.getState().run("cancel_task", { taskId: s.operationTask })}>
                     {t("取消任务", "Cancel task")}

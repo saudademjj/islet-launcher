@@ -326,25 +326,14 @@ fn save_backup_dir(paths: &AppPaths, id: &str, folder: &str) -> PathBuf {
 }
 
 fn zip_world(world: &Path, folder: &str, output: &Path) -> AppResult<()> {
-    let temporary = output.with_extension("zip.part");
-    let result = (|| -> AppResult<()> {
-        if let Some(parent) = output.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, fs::File::create(&temporary)?));
-        archive_tree(&mut zip, world, Path::new(folder))?;
-        let writer = zip.finish().map_err(zip_error)?;
-        writer
-            .into_inner()
-            .map_err(|e| e.into_error())?
-            .sync_all()?;
-        fs::rename(&temporary, output)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, temporary.as_file_mut()));
+    archive_tree(&mut zip, world, Path::new(folder))?;
+    zip.finish().map_err(zip_error)?.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    temporary.persist_noclobber(output).map_err(|err| err.error)?;
+    Ok(())
 }
 
 /// Zips one save into the launcher's backups.

@@ -1,4 +1,4 @@
-import { backend, call, toError } from "../api/backend";
+import { backend, call, inTauri, toError } from "../api/backend";
 import type { LocalMod, ModInsight, PackLists } from "../api/types";
 import { filterCategories } from "../lib/contentFilters";
 import { t } from "../lib/i18n";
@@ -157,6 +157,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
       const options = {
         mods: { title: t("添加模组", "Add mods"), multiple: true, filters: [{ name: t("模组", "Mods"), extensions: ["jar", "litemod"] }] },
         restore: { title: t("恢复备份", "Restore backup"), filters: [{ name: t("备份", "Backups"), extensions: ["zip"] }] },
+        updatePack: { title: t("选择整合包", "Choose modpack"), filters: [{ name: "Modpack", extensions: ["mrpack", "zip"] }] },
         pack: { title: t("选择整合包", "Choose modpack"), filters: [{ name: t("整合包（Modrinth .mrpack / CurseForge .zip）", "Modpack (Modrinth .mrpack / CurseForge .zip)"), extensions: ["mrpack", "zip"] }] },
         storage: { title: t("选择空文件夹作为下载与游戏数据目录", "Choose an empty folder for downloads and game data"), directory: true },
         resourcePacks: { title: t("添加资源包", "Add resource packs"), multiple: true, filters: [{ name: t("资源包", "Resource packs"), extensions: ["zip"] }] },
@@ -170,6 +171,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
         skin: { title: t("选择皮肤图片", "Choose skin image"), filters: [{ name: t("皮肤 PNG", "Skin PNG"), extensions: ["png"] }] },
       }[purpose];
       try {
+        if (inTauri && purpose !== "sshKey") return await call<string[]>("choose_local_files", { purpose });
         return await backend().pick(options);
       } catch (error) {
         get().toast(t(`无法打开文件选择器：${toError(error).message}`, `Couldn't open the file chooser: ${toError(error).message}`), "error");
@@ -177,8 +179,9 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
       }
     },
 
-    async chooseSavePath(title, defaultName, extension) {
+    async chooseSavePath(purpose, title, defaultName, extension) {
       try {
+        if (inTauri) return await call<string | null>("choose_export_path", { purpose, defaultName });
         return await backend().pickSave({ title, defaultPath: defaultName, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
       } catch (error) {
         get().toast(t(`无法打开保存位置：${toError(error).message}`, `Couldn't open the save dialog: ${toError(error).message}`), "error");

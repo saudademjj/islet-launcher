@@ -43,7 +43,6 @@ export function startQueuedInstall(set: SliceSet, get: SliceGet) {
 type LaunchActionKeys =
   | "loadVersions"
   | "scanJava"
-  | "scanJavaDirectory"
   | "downloadJava"
   | "primaryAction"
   | "stopInstance"
@@ -78,15 +77,6 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
       void call("load_java_runtimes").catch(() => set({ javaScanning: false }));
     },
 
-    async scanJavaDirectory() {
-      set({ javaScanning: true });
-      try {
-        if (!await call<boolean>("scan_java_directory")) set({ javaScanning: false });
-      } catch (error) {
-        set({ javaScanning: false });
-        get().toastError(error);
-      }
-    },
 
     async downloadJava(major) {
       const state = await beginOperation(set, async () => {

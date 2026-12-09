@@ -53,7 +53,7 @@ export function ExportPack({ id }: { id: string }) {
             disabled={s.fileBusy || notInstalled || !options.name.trim()}
             onClick={async () => {
               const base = `${options.name.trim()}-${options.version.trim() || "1.0.0"}`.replace(/[\\/:*?"<>|]/g, "_");
-              const destination = await s.chooseSavePath(t("导出整合包", "Export modpack"), `${base}.${extension}`, extension);
+              const destination = await s.chooseSavePath("exportPack", t("导出整合包", "Export modpack"), `${base}.${extension}`, extension);
               if (!destination) return;
               void s.fileOperation(id, { kind: "exportPack", destination, options });
               back();

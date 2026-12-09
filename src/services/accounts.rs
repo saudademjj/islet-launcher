@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,17 +36,12 @@ impl AppServices {
         Ok(microsoft::appearance(&self.http()?, &session.access_token).await?.2)
     }
 
-    /// Uploads a skin (`Some(path)`) or goes back to the default (`None`).
-    pub async fn change_skin(&self, id: &str, path: Option<PathBuf>, slim: bool) -> AppResult<()> {
+    /// Uploads the approved PNG bytes, or goes back to the default.
+    pub async fn change_skin(&self, id: &str, png: Option<Vec<u8>>, slim: bool) -> AppResult<()> {
         let account = self.accounts.get(id).ok_or_else(|| AppError::new("account", crate::core::i18n::pick("账号不存在。", "The account doesn't exist.")))?;
-        let png = match path {
-            Some(path) => {
-                let bytes = tokio::fs::read(&path).await?;
-                crate::core::auth::check_skin(&bytes)?;
-                Some(bytes)
-            }
-            None => None,
-        };
+        if let Some(bytes) = &png {
+            crate::core::auth::check_skin(bytes)?;
+        }
         let http = self.http()?;
         let session = self.session_for_account(&account).await?;
         let mut updated = self.accounts.get(id).unwrap_or(account);

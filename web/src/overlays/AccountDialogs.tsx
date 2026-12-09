@@ -38,15 +38,18 @@ export function SkinDialog({ accountId }: { accountId: string }) {
   const run = async (what: string, task: () => Promise<unknown>, done: string) => {
     setBusy(what);
     try {
-      await task();
-      s.toast(done, "success");
+      if (await task() !== false) s.toast(done, "success");
     } catch (e) {
       s.toastError(e);
     }
     setBusy(null);
   };
   const changeSkin = (path: string | null) =>
-    run(path ? "upload" : "reset", async () => useStore.getState().applySnapshot(await call<Snapshot>("change_skin", { id: accountId, path, slim })), path ? t("皮肤已更新", "Skin updated") : t("已恢复默认皮肤", "Default skin restored"));
+    run(path ? "upload" : "reset", async () => {
+      const snapshot = await call<Snapshot | null>("change_skin", { id: accountId, path, slim });
+      if (!snapshot) return false;
+      useStore.getState().applySnapshot(snapshot);
+    }, path ? t("皮肤已更新", "Skin updated") : t("已恢复默认皮肤", "Default skin restored"));
   const setCape = (cape: string | null) =>
     run(`cape:${cape ?? ""}`, async () => {
       await call("set_cape", { id: accountId, cape });

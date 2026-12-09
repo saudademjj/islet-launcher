@@ -75,26 +75,18 @@ pub(crate) fn file_stamp(path: &Path) -> Option<(u64, i64)> {
     Some((meta.len(), crate::core::util::modified_ms(&meta)))
 }
 
-pub fn find_all() -> Vec<JavaInstallation> {
-    find_all_in(&[], &[])
+pub fn find_all(paths: &AppPaths, explicit: &[PathBuf]) -> Vec<JavaInstallation> {
+    let mut candidates = candidate_paths();
+    scan_jvms(&paths.java, 7, &mut candidates);
+    candidates.extend(explicit.iter().cloned());
+    inspect_candidates(paths, candidates)
 }
 
-pub fn find_all_in(roots: &[PathBuf], explicit: &[PathBuf]) -> Vec<JavaInstallation> {
-    let mut candidates = candidate_paths();
-    for root in roots {
-        let Ok(root) = std::fs::canonicalize(root) else { continue };
-        let mut found = Vec::new();
-        scan_jvms(&root, 7, &mut found);
-        candidates.extend(found.into_iter().filter_map(|path| {
-            let binary = canonical_java(&path).ok()?;
-            binary.starts_with(&root).then_some(binary)
-        }));
-    }
-    candidates.extend(explicit.iter().map(|p| resolve_binary(p)));
+fn inspect_candidates(paths: &AppPaths, candidates: Vec<PathBuf>) -> Vec<JavaInstallation> {
     let mut seen = HashSet::new();
     let mut unique = Vec::new();
     for candidate in candidates {
-        let Ok(canonical) = canonical_java(&candidate) else {
+        let Ok(canonical) = trusted_override(paths, &candidate) else {
             continue;
         };
         if seen.insert(canonical.clone()) {
@@ -118,8 +110,8 @@ pub fn find_all_in(roots: &[PathBuf], explicit: &[PathBuf]) -> Vec<JavaInstallat
     result
 }
 
-pub fn find_for_major(major: u32, arch: &str) -> Option<JavaInstallation> {
-    find_all()
+pub fn find_for_major(paths: &AppPaths, major: u32, arch: &str) -> Option<JavaInstallation> {
+    find_all(paths, &[])
         .into_iter()
         .find(|java| java.major == major && same_arch(&java.arch, arch))
 }
@@ -166,10 +158,10 @@ fn canonical_java(path: &Path) -> AppResult<PathBuf> {
 fn approval_file(paths: &AppPaths, canonical: &Path) -> PathBuf {
     use sha2::{Digest, Sha256};
     let key = Sha256::digest(canonical.as_os_str().as_encoded_bytes());
-    paths.root.join("trusted-java").join(hex::encode(key))
+    paths.root.join("trusted-java-v2").join(hex::encode(key))
 }
 
-/// Records a runtime from a file or directory the user selected in a native dialog.
+/// Records an explicitly selected or newly verified runtime.
 pub fn approve_selected(paths: &AppPaths, path: &Path) -> AppResult<PathBuf> {
     let binary = canonical_java(path)?;
     crate::core::util::atomic_write(&approval_file(paths, &binary), crate::core::util::file_sha256(&binary)?.as_bytes())?;
@@ -183,20 +175,11 @@ fn has_approval(paths: &AppPaths, binary: &Path) -> bool {
 
 pub fn trusted_override(paths: &AppPaths, path: &Path) -> AppResult<PathBuf> {
     let binary = canonical_java(path)?;
-    let managed = std::fs::canonicalize(&paths.java).is_ok_and(|root| binary.starts_with(root))
-        && binary.parent().and_then(Path::file_name).is_some_and(|name| name == "bin");
-    if managed || has_approval(paths, &binary)
-        || candidate_paths().iter().any(|p| std::fs::canonicalize(p).is_ok_and(|p| p == binary))
-    {
+    if has_approval(paths, &binary) {
         Ok(binary)
     } else {
         Err(invalid_custom_java())
     }
-}
-
-pub(crate) fn approved_custom(paths: &AppPaths, path: &Path) -> Option<PathBuf> {
-    let binary = canonical_java(path).ok()?;
-    has_approval(paths, &binary).then_some(binary)
 }
 
 pub(crate) fn validate_setting(paths: &AppPaths, value: Option<&str>) -> AppResult<()> {
@@ -406,20 +389,7 @@ fn candidate_paths() -> Vec<PathBuf> {
                 }
             }
         }
-        for key in [
-            r"HKLM\SOFTWARE\JavaSoft",
-            r"HKLM\SOFTWARE\WOW6432Node\JavaSoft",
-        ] {
-            if let Ok(output) = quiet_command("reg.exe").args(["query", key, "/s"]).output() {
-                for line in String::from_utf8_lossy(&output.stdout).lines() {
-                    if line.trim_start().starts_with("JavaHome")
-                        && let Some((_, value)) = line.split_once("REG_SZ")
-                    {
-                        candidates.push(PathBuf::from(value.trim()).join("bin/java.exe"));
-                    }
-                }
-            }
-        }
+
     }
     #[cfg(target_os = "macos")]
     {
@@ -471,11 +441,32 @@ mod tests {
         let chosen = approve_selected(&paths, &java).unwrap();
         assert_eq!(trusted_override(&paths, &chosen).unwrap(), std::fs::canonicalize(&java).unwrap());
         std::fs::write(&java, b"changed fixture").unwrap();
-        assert!(approved_custom(&paths, &java).is_none());
         assert!(trusted_override(&paths, &java).is_err());
         let other = dir.path().join("other-program");
         std::fs::write(&other, b"fixture").unwrap();
         assert!(approve_selected(&paths, &other).is_err());
+    }
+
+    #[test]
+    fn discovery_locations_do_not_grant_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::from_root(dir.path().join("data")).unwrap();
+        let candidate = |root: &Path| {
+            let bin = root.join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let java = bin.join(java_executable());
+            std::fs::write(&java, b"inert runtime fixture").unwrap();
+            java
+        };
+        let system = candidate(&dir.path().join("system"));
+        let managed = candidate(&paths.java_dir("adoptium", 21, "test"));
+        assert!(inspect_candidates(&paths, vec![system.clone(), managed.clone()]).is_empty());
+        assert!(trusted_override(&paths, &system).is_err());
+        assert!(trusted_override(&paths, &managed).is_err());
+        approve_selected(&paths, &managed).unwrap();
+        assert!(trusted_override(&paths, &managed).is_ok());
+        std::fs::write(&managed, b"updated inert runtime fixture").unwrap();
+        assert!(trusted_override(&paths, &managed).is_err());
     }
 
     #[test]

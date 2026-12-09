@@ -93,29 +93,14 @@ impl AppServices {
     }
 
     pub fn load_java_runtimes(self: &Arc<Self>) {
-        self.list_java_runtimes(None);
-    }
-
-    fn list_java_runtimes(self: &Arc<Self>, selected_root: Option<PathBuf>) {
         if let Some(runtime) = &self.runtime {
             let this = self.clone();
             runtime.spawn_blocking(move || {
                 let explicit = this.instances.list().into_iter().filter_map(|i| i.java_path)
                     .chain(this.settings.get().java_path)
-                    .filter_map(|p| detect::approved_custom(&this.paths, std::path::Path::new(&p)))
+                    .map(PathBuf::from)
                     .collect::<Vec<_>>();
-                let selected = selected_root.and_then(|dir| std::fs::canonicalize(dir).ok());
-                let roots: Vec<_> = std::iter::once(this.paths.java.clone()).chain(selected.iter().cloned()).collect();
-                let runtimes = detect::find_all_in(&roots, &explicit);
-                if let Some(root) = selected {
-                    for java in &runtimes {
-                        let path = std::path::Path::new(&java.path);
-                        if std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(&root))
-                            && let Err(error) = detect::approve_selected(&this.paths, path) {
-                            tracing::warn!(%error, "could not remember selected Java installation");
-                        }
-                    }
-                }
+                let runtimes = detect::find_all(&this.paths, &explicit);
                 this.send(UiEvent::JavaRuntimes(runtimes));
             });
         }
@@ -132,10 +117,6 @@ impl AppServices {
                 result: result.map_err(|e| e.to_payload()),
             });
         });
-    }
-
-    pub fn scan_java_directory(self: &Arc<Self>, path: PathBuf) {
-        self.list_java_runtimes(Some(path));
     }
 
     pub fn download_java(self: &Arc<Self>, major: u32) -> AppResult<String> {

@@ -135,7 +135,9 @@ export function RemoteServer({ id }: { id: string }) {
   }, [load, s.filesChanged]);
 
   const deploying = s.fileBusy && !!s.progress;
-  const deployed = !!info?.target?.deployedAt && !editing;
+  const needsReconnect = !!info?.target?.deployedAt
+    && (!info.target.fingerprint || (info.target.auth === "password" && !info.hasSecret));
+  const deployed = !!info?.target?.deployedAt && !needsReconnect && !editing;
 
   const refresh = useCallback(async () => {
     if (refreshingRef.current) return;
@@ -282,7 +284,7 @@ export function RemoteServer({ id }: { id: string }) {
         onClose={back}
         footer={
           <>
-            {info.target?.deployedAt && (
+            {info.target?.deployedAt && !needsReconnect && (
               <Button variant="ghost" onClick={() => setEditing(false)}>
                 {t("返回管理", "Back to the server")}
               </Button>
@@ -303,6 +305,7 @@ export function RemoteServer({ id }: { id: string }) {
         }
       >
         <div className="col gap-16">
+          {needsReconnect && <p className="muted">{t("请重新连接并确认 SSH 主机指纹，再管理已有服务器。", "Reconnect and verify the SSH host fingerprint before managing this server.")}</p>}
           {deploying ? (
             progress
           ) : (

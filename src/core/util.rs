@@ -259,8 +259,12 @@ where
     R: Read + Seek,
     F: FnMut(&str) -> AppResult<Option<PathBuf>>,
 {
+    check_zip_entry_count(zip.len(), code)?;
     reject_symlinks_under(dest_root, dest_root)?;
     fs::create_dir_all(dest_root)?;
+    // Reserve 20% of currently available space. The fixed cap still applies.
+    let free = fs2::available_space(dest_root)?;
+    let max_bytes = max_bytes.min(free - free.div_ceil(5));
     let mut created_dirs: HashSet<PathBuf> = HashSet::new();
     created_dirs.insert(dest_root.to_path_buf());
     let mut buf = vec![0u8; 64 * 1024];
@@ -329,6 +333,16 @@ where
         total += copied;
     }
     Ok(total)
+}
+
+fn check_zip_entry_count(entries: usize, code: &'static str) -> AppResult<()> {
+    const MAX_ZIP_ENTRIES: usize = 100_000;
+    if entries > MAX_ZIP_ENTRIES {
+        return Err(AppError::new(code, crate::core::i18n::pick(
+            "压缩包包含的文件或文件夹过多。", "The archive contains too many files or folders.",
+        )));
+    }
+    Ok(())
 }
 
 /// Write a file atomically: write to a temp file in the same directory, fsync,
@@ -482,6 +496,13 @@ pub fn is_safe_web_url(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zip_entry_count_checks_policy_boundary() {
+        assert!(check_zip_entry_count(100_000, "zip").is_ok());
+        assert!(check_zip_entry_count(100_001, "zip").is_err());
+    }
+
     #[test]
     fn replaces_existing_file_in_a_unicode_directory() {
         let dir = tempfile::tempdir().unwrap();

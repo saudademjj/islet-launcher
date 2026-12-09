@@ -33,7 +33,20 @@ pub async fn edit_server(
 
 #[tauri::command]
 pub async fn ping_server(state: State<'_, LauncherState>, address: String) -> CmdResult<servers::ServerStatus> {
-    state.services().ping_server(&address).await.map_err(fail)
+    let client = state.services().http_client().map_err(fail)?;
+    servers::ping_public(&client, &address).await.map_err(fail)
+}
+
+/// Only an explicit operating-system confirmation permits a one-time local check.
+#[tauri::command]
+pub async fn ping_local_server(app: AppHandle, state: State<'_, LauncherState>, address: String) -> CmdResult<Option<servers::ServerStatus>> {
+    servers::parse_address(&address).map_err(fail)?;
+    let message = islet::tr!("允许启动器向 {address:?} 查询一次 Minecraft 服务器状态？只在你认识这个地址时继续。",
+        "Allow Islet to check the Minecraft server at {address:?} once? Continue only if you recognize this address.");
+    if !super::confirm(&app, pick("查询本地服务器", "Check local server"), message).await {
+        return Ok(None);
+    }
+    state.services().ping_server(&address).await.map(Some).map_err(fail)
 }
 
 /// The mods a world lacks for a server it was imported to join; none when

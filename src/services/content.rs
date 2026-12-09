@@ -563,7 +563,7 @@ impl AppServices {
             ..Default::default()
         };
         let file = destination.join(crate::tr!("{}-给朋友.mrpack", "{}-for-friends.mrpack", crate::core::util::file_stem_safe(&instance.name)));
-        crate::core::modpacks::export(&self.paths, &instance, &candidates, crate::core::modpacks::Hosted::Modrinth(&hosted), &pack_options, &file)?;
+        crate::core::modpacks::refresh_friends_pack(&self.paths, &instance, &candidates, crate::core::modpacks::Hosted::Modrinth(&hosted), &pack_options, &file)?;
         Ok((summary, Some(file)))
     }
 

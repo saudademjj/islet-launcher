@@ -449,6 +449,21 @@ pub fn export(
     options: &ExportOptions,
     destination: &Path,
 ) -> AppResult<(usize, usize)> {
+    export_inner(paths, instance, candidates, hosted, options, destination, false)
+}
+
+/// Only for a file named and located by Islet inside its own server pack directory.
+pub(crate) fn refresh_friends_pack(
+    paths: &AppPaths, instance: &Instance, candidates: &[Candidate], hosted: Hosted,
+    options: &ExportOptions, destination: &Path,
+) -> AppResult<(usize, usize)> {
+    export_inner(paths, instance, candidates, hosted, options, destination, true)
+}
+
+fn export_inner(
+    paths: &AppPaths, instance: &Instance, candidates: &[Candidate], hosted: Hosted,
+    options: &ExportOptions, destination: &Path, replace_generated: bool,
+) -> AppResult<(usize, usize)> {
     let loader_version = if instance.loader == "vanilla" {
         None
     } else {
@@ -526,14 +541,10 @@ pub fn export(
         }
     };
     let game = paths.instance_game_dir(&instance.id);
-    let temp_name = format!(
-        ".{}.part-{}",
-        destination.file_name().unwrap_or_default().to_string_lossy(),
-        uuid::Uuid::new_v4().simple()
-    );
-    let temporary = destination.with_file_name(temp_name);
-    let result = (|| -> AppResult<()> {
-        let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, fs::File::create(&temporary)?));
+    let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    {
+        let mut zip = zip::ZipWriter::new(BufWriter::with_capacity(256 * 1024, temporary.as_file_mut()));
         let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         let mut copy_buf = vec![0u8; 128 * 1024];
@@ -591,18 +602,13 @@ pub fn export(
             .into_inner()
             .map_err(|e| e.into_error())?
             .sync_all()?;
-        Ok(())
-    })();
-    match result {
-        Ok(()) => {
-            crate::core::util::replace_file(&temporary, destination)?;
-            Ok((linked, bundled.len()))
-        }
-        Err(error) => {
-            let _ = fs::remove_file(&temporary);
-            Err(error)
-        }
     }
+    if replace_generated {
+        temporary.persist(destination).map_err(|err| err.error)?;
+    } else {
+        temporary.persist_noclobber(destination).map_err(|err| err.error)?;
+    }
+    Ok((linked, bundled.len()))
 }
 
 /// What a pack update did, for the message after it.
