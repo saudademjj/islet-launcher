@@ -2,7 +2,7 @@
    - Procedural pixel terrain, hills, clouds, stars, sun & moon ported from web/src/lib/pixel.ts & biome.ts
    - Bilingual ZH/EN switcher synced with all 5 real screenshots
    - Light/Dark theme toggle synced with home-light.png / home-dark.png
-   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.11 static fallback
+   - Smart OS/architecture detection + silent GitHub Releases API hydration with v0.5.12 static fallback
    - Interactive screenshot tabs + keyboard-accessible lightbox */
 
 (function () {
@@ -15,53 +15,53 @@
   const THEME_KEY = "islet-site-theme";
   const BIOME_KEY = "islet-site-biome";
 
-  /* ---------- static v0.5.11 release fallback ---------- */
+  /* ---------- static v0.5.12 release fallback ---------- */
 
   const FALLBACK_RELEASE = {
-    tag: "v0.5.11",
-    version: "0.5.11",
+    tag: "v0.5.12",
+    version: "0.5.12",
     date: "2026-12-10",
-    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.11`,
-    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.11/SHA256SUMS.txt`,
+    htmlUrl: `https://github.com/${REPO}/releases/tag/v0.5.12`,
+    checksumsUrl: `https://github.com/${REPO}/releases/download/v0.5.12/SHA256SUMS.txt`,
     packages: {
       "win-x64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-x64-setup.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-x64-setup.exe`,
         size: 5850871,
       },
       "win-x64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-x64-portable.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-x64-portable.exe`,
         size: 18034688,
       },
       "win-arm64-setup": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-arm64-setup.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-arm64-setup.exe`,
         size: 5147567,
       },
       "win-arm64-portable": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-arm64-portable.exe`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-arm64-portable.exe`,
         size: 15874048,
       },
       "mac-arm64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-arm64.dmg`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-arm64.dmg`,
         size: 7245658,
       },
       "mac-x64-dmg": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-x86_64.dmg`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-x86_64.dmg`,
         size: 8091366,
       },
       "linux-x64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-x86_64.AppImage`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-x86_64.AppImage`,
         size: 88771064,
       },
       "linux-x64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-amd64.deb`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-amd64.deb`,
         size: 11139690,
       },
       "linux-arm64-appimage": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-aarch64.AppImage`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-aarch64.AppImage`,
         size: 86260232,
       },
       "linux-arm64-deb": {
-        url: `https://github.com/${REPO}/releases/download/v0.5.11/Islet-0.5.11-arm64.deb`,
+        url: `https://github.com/${REPO}/releases/download/v0.5.12/Islet-0.5.12-arm64.deb`,
         size: 10507222,
       },
     },
@@ -836,7 +836,7 @@
         sessionStorage.setItem(RELEASE_CACHE_KEY, JSON.stringify({ ts: Date.now(), release: mapped }));
       } catch (_) {}
     } catch (_) {
-      // Static v0.5.11 fallback remains active silently.
+      // Static v0.5.12 fallback remains active silently.
     }
   }
 
