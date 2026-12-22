@@ -5,7 +5,7 @@
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT. 非 Minecraft 官方产品，未经 Mojang 或 Microsoft 批准，亦无关联；本启动器不包含任何游戏文件。
 
-共 553 个 Rust 组件、17 个前端 npm 组件。此文件由 `python3 scripts/third-party.py` 生成。
+共 531 个 Rust 组件、17 个前端 npm 组件。此文件由 `python3 scripts/third-party.py` 生成。
 
 ## Rust 组件（Windows / macOS / Linux）
 
@@ -33,8 +33,8 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | async-signal | 0.2.14 | Apache-2.0 OR MIT | Linux |
 | async-task | 4.7.1 | Apache-2.0 OR MIT | Linux |
 | async-trait | 0.1.92 | MIT OR Apache-2.0 | Linux |
-| atk | 0.18.2 | MIT | Linux |
-| atk-sys | 0.18.2 | MIT | Linux |
+| atk | 0.19.0 | MIT | Linux |
+| atk-sys | 0.19.0 | MIT | Linux |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT | 全平台 |
 | base16ct | 1.0.0 | Apache-2.0 OR MIT | 全平台 |
 | base64 | 0.21.7 | MIT OR Apache-2.0 | macOS |
@@ -42,12 +42,11 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | base64 | 0.23.1 | MIT OR Apache-2.0 | 全平台 |
 | base64ct | 1.8.3 | Apache-2.0 OR MIT | 全平台 |
 | bcrypt-pbkdf | 0.11.0 | MIT OR Apache-2.0 | 全平台 |
-| bit-set | 0.8.0 | Apache-2.0 OR MIT | 全平台 |
-| bit-vec | 0.8.0 | Apache-2.0 OR MIT | 全平台 |
-| bitflags | 1.3.2 | MIT/Apache-2.0 | 全平台 |
+| bit-set | 0.11.1 | Apache-2.0 OR MIT | 全平台 |
+| bit-vec | 0.10.2 | Apache-2.0 OR MIT | 全平台 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | 全平台 |
 | blake2 | 0.11.0 | MIT OR Apache-2.0 | 全平台 |
-| block-buffer | 0.10.4 | MIT OR Apache-2.0 | 全平台 |
+| block-buffer | 0.10.4 | MIT OR Apache-2.0 | Linux |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 | 全平台 |
 | block-padding | 0.3.3 | MIT OR Apache-2.0 | Linux |
 | block-padding | 0.4.2 | MIT OR Apache-2.0 | 全平台 |
@@ -56,15 +55,14 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | blowfish | 0.10.0 | MIT OR Apache-2.0 | 全平台 |
 | brotli | 9.1.1 | BSD-3-Clause AND MIT | 全平台 |
 | brotli-decompressor | 6.2.0 | BSD-3-Clause/MIT | 全平台 |
-| bs58 | 0.5.1 | MIT/Apache-2.0 | 全平台 |
 | bumpalo | 3.20.3 | MIT OR Apache-2.0 | 全平台 |
 | byteorder | 1.5.0 | Unlicense OR MIT | 全平台 |
 | bytes | 1.12.1 | MIT | 全平台 |
-| cairo-rs | 0.18.5 | MIT | Linux |
-| cairo-sys-rs | 0.18.2 | MIT | Linux |
+| cairo-rs | 0.22.11 | MIT | Linux |
+| cairo-sys-rs | 0.22.9 | MIT | Linux |
 | camino | 1.2.6 | MIT OR Apache-2.0 | 全平台 |
-| cargo-platform | 0.1.9 | MIT OR Apache-2.0 | 全平台 |
-| cargo_metadata | 0.19.2 | MIT | 全平台 |
+| cargo-platform | 0.3.3 | MIT OR Apache-2.0 | 全平台 |
+| cargo_metadata | 0.23.1 | MIT | 全平台 |
 | cbc | 0.1.2 | MIT OR Apache-2.0 | Linux |
 | cbc | 0.2.1 | MIT OR Apache-2.0 | 全平台 |
 | cfb | 0.14.0 | MIT | 全平台 |
@@ -86,20 +84,20 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | core-graphics | 0.25.0 | MIT OR Apache-2.0 | macOS |
 | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 | macOS |
 | cpubits | 0.1.1 | MIT OR Apache-2.0 | 全平台 |
-| cpufeatures | 0.2.17 | MIT OR Apache-2.0 | 全平台 |
+| cpufeatures | 0.2.17 | MIT OR Apache-2.0 | Linux |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 | 全平台 |
 | crc32fast | 1.5.3 | MIT OR Apache-2.0 | 全平台 |
 | crossbeam-channel | 0.5.17 | MIT OR Apache-2.0 | 全平台 |
 | crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | 全平台 |
-| crypto-bigint | 0.7.10 | Apache-2.0 OR MIT | 全平台 |
-| crypto-common | 0.1.7 | MIT OR Apache-2.0 | 全平台 |
+| crypto-bigint | 0.7.12 | Apache-2.0 OR MIT | 全平台 |
+| crypto-common | 0.1.7 | MIT OR Apache-2.0 | Linux |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 | 全平台 |
 | crypto-primes | 0.7.2 | Apache-2.0 OR MIT | 全平台 |
-| cssparser | 0.37.0 | MPL-2.0 | 全平台 |
+| cssparser | 0.38.0 | MPL-2.0 | 全平台 |
 | cssparser-macros | 0.7.1 | MPL-2.0 | 全平台 |
 | ctor | 1.0.13 | Apache-2.0 OR MIT | 全平台 |
 | ctr | 0.10.1 | MIT OR Apache-2.0 | 全平台 |
-| ctutils | 0.4.6 | Apache-2.0 OR MIT | 全平台 |
+| ctutils | 0.4.9 | Apache-2.0 OR MIT | 全平台 |
 | curve25519-dalek | 5.0.0 | BSD-3-Clause | 全平台 |
 | curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 | Windows / Linux |
 | darling | 0.24.1 | MIT | 全平台 |
@@ -108,16 +106,13 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | data-encoding | 2.11.1 | MIT | 全平台 |
 | dbus | 0.9.12 | Apache-2.0/MIT | Linux |
 | dbus-secret-service | 4.1.0 | MIT OR Apache-2.0 | Linux |
-| defmt | 1.2.0 | MIT OR Apache-2.0 | 全平台 |
-| defmt-macros | 1.2.0 | MIT OR Apache-2.0 | 全平台 |
-| defmt-parser | 1.1.0 | MIT OR Apache-2.0 | 全平台 |
 | delegate | 0.13.5 | MIT OR Apache-2.0 | 全平台 |
 | der | 0.8.3 | Apache-2.0 OR MIT | 全平台 |
 | deranged | 0.5.9 | MIT OR Apache-2.0 | 全平台 |
 | derive_more | 2.1.1 | MIT | 全平台 |
 | derive_more-impl | 2.1.1 | MIT | 全平台 |
 | des | 0.9.0 | MIT OR Apache-2.0 | 全平台 |
-| digest | 0.10.7 | MIT OR Apache-2.0 | 全平台 |
+| digest | 0.10.7 | MIT OR Apache-2.0 | Linux |
 | digest | 0.11.3 | MIT OR Apache-2.0 | 全平台 |
 | directories | 6.0.0 | MIT OR Apache-2.0 | 全平台 |
 | dirs | 7.0.0 | MIT OR Apache-2.0 | 全平台 |
@@ -126,7 +121,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 | 全平台 |
 | dlopen2 | 0.8.2 | MIT | Linux |
 | dlopen2_derive | 0.4.3 | MIT | Linux |
-| dom_query | 0.28.0 | MIT | 全平台 |
+| dom_query | 0.30.1 | MIT | 全平台 |
 | dpi | 0.1.2 | Apache-2.0 AND MIT | 全平台 |
 | dtoa | 1.0.11 | MIT OR Apache-2.0 | 全平台 |
 | dtoa-short | 0.3.5 | MPL-2.0 | 全平台 |
@@ -158,6 +153,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | foreign-types-macros | 0.2.4 | MIT/Apache-2.0 | macOS |
 | foreign-types-shared | 0.3.1 | MIT/Apache-2.0 | macOS |
 | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | 全平台 |
+| fs2 | 0.4.3 | MIT/Apache-2.0 | 全平台 |
 | futures | 0.3.34 | MIT OR Apache-2.0 | 全平台 |
 | futures-channel | 0.3.34 | MIT OR Apache-2.0 | 全平台 |
 | futures-core | 0.3.34 | MIT OR Apache-2.0 | 全平台 |
@@ -168,34 +164,32 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | futures-sink | 0.3.34 | MIT OR Apache-2.0 | 全平台 |
 | futures-task | 0.3.34 | MIT OR Apache-2.0 | 全平台 |
 | futures-util | 0.3.34 | MIT OR Apache-2.0 | 全平台 |
-| gdk | 0.18.2 | MIT | Linux |
-| gdk-pixbuf | 0.18.5 | MIT | Linux |
-| gdk-pixbuf-sys | 0.18.0 | MIT | Linux |
-| gdk-sys | 0.18.2 | MIT | Linux |
-| gdkwayland-sys | 0.18.2 | MIT | Linux |
-| gdkx11 | 0.18.2 | MIT | Linux |
-| gdkx11-sys | 0.18.2 | MIT | Linux |
-| generic-array | 0.14.7 | MIT | 全平台 |
-| generic-array | 1.4.5 | MIT | 全平台 |
+| gdk | 0.19.0 | MIT | Linux |
+| gdk-pixbuf | 0.22.11 | MIT | Linux |
+| gdk-pixbuf-sys | 0.22.9 | MIT | Linux |
+| gdk-sys | 0.19.0 | MIT | Linux |
+| gdkwayland-sys | 0.19.0 | MIT | Linux |
+| gdkx11 | 0.19.0 | MIT | Linux |
+| gdkx11-sys | 0.19.0 | MIT | Linux |
+| generic-array | 0.14.7 | MIT | Linux |
 | getrandom | 0.2.17 | MIT OR Apache-2.0 | 全平台 |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | 全平台 |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 | 全平台 |
 | ghash | 0.6.0 | Apache-2.0 OR MIT | 全平台 |
-| gio | 0.18.4 | MIT | Linux |
-| gio-sys | 0.18.1 | MIT | Linux |
-| glib | 0.18.5 | MIT | Linux |
-| glib-macros | 0.18.5 | MIT | Linux |
-| glib-sys | 0.18.1 | MIT | Linux |
+| gio | 0.22.11 | MIT | Linux |
+| gio-sys | 0.22.11 | MIT | Linux |
+| glib | 0.22.11 | MIT | Linux |
+| glib-macros | 0.22.11 | MIT | Linux |
+| glib-sys | 0.22.11 | MIT | Linux |
 | glob | 0.3.4 | MIT OR Apache-2.0 | 全平台 |
-| gobject-sys | 0.18.0 | MIT | Linux |
+| gobject-sys | 0.22.9 | MIT | Linux |
 | group | 0.14.0 | MIT/Apache-2.0 | 全平台 |
-| gtk | 0.18.2 | MIT | Linux |
-| gtk-sys | 0.18.2 | MIT | Linux |
-| gtk3-macros | 0.18.2 | MIT | Linux |
+| gtk | 0.19.0 | MIT | Linux |
+| gtk-sys | 0.19.0 | MIT | Linux |
+| gtk3-macros | 0.19.0 | MIT | Linux |
 | h2 | 0.4.20 | MIT | 全平台 |
 | hashbrown | 0.12.3 | MIT OR Apache-2.0 | 全平台 |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 | 全平台 |
-| heck | 0.4.1 | MIT OR Apache-2.0 | Linux |
 | heck | 0.5.0 | MIT OR Apache-2.0 | 全平台 |
 | hex | 0.4.3 | MIT OR Apache-2.0 | 全平台 |
 | hex-literal | 1.1.0 | MIT OR Apache-2.0 | 全平台 |
@@ -203,7 +197,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | hkdf | 0.13.0 | MIT OR Apache-2.0 | 全平台 |
 | hmac | 0.12.1 | MIT OR Apache-2.0 | Linux |
 | hmac | 0.13.0 | MIT OR Apache-2.0 | 全平台 |
-| html5ever | 0.39.0 | MIT OR Apache-2.0 | 全平台 |
+| html5ever | 0.40.1 | MIT OR Apache-2.0 | 全平台 |
 | http | 1.5.0 | MIT OR Apache-2.0 | 全平台 |
 | http-body | 1.1.0 | MIT | 全平台 |
 | http-body-util | 0.1.5 | MIT | 全平台 |
@@ -234,31 +228,27 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | is-docker | 0.2.0 | MIT | Linux |
 | is-wsl | 0.4.0 | MIT | Linux |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | 全平台 |
-| javascriptcore-rs | 1.1.2 | MIT | Linux |
-| javascriptcore-rs-sys | 1.1.1 | MIT | Linux |
-| jiff | 0.2.38 | Unlicense OR MIT | 全平台 |
-| jiff-core | 0.1.1 | Unlicense OR MIT | 全平台 |
-| jiff-tzdb | 0.1.9 | Unlicense OR MIT | Windows |
-| jiff-tzdb-platform | 0.1.3 | Unlicense OR MIT | Windows |
-| json-patch | 4.2.0 | MIT/Apache-2.0 | 全平台 |
-| jsonptr | 0.7.1 | MIT OR Apache-2.0 | 全平台 |
+| javascriptcore-rs | 2.1.0 | MIT | Linux |
+| javascriptcore-rs-sys | 2.1.0 | MIT | Linux |
+| json-patch | 5.0.0 | MIT/Apache-2.0 | 全平台 |
+| jsonptr | 0.8.2 | MIT OR Apache-2.0 | 全平台 |
 | keccak | 0.2.2 | Apache-2.0 OR MIT | 全平台 |
 | kem | 0.3.0 | Apache-2.0 OR MIT | 全平台 |
 | keyboard-types | 0.8.3 | MIT OR Apache-2.0 | 全平台 |
 | keyring | 3.6.3 | MIT OR Apache-2.0 | 全平台 |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | 全平台 |
-| libappindicator | 0.9.0 | Apache-2.0 OR MIT | Linux |
-| libappindicator-sys | 0.9.0 | Apache-2.0 OR MIT | Linux |
+| libappindicator | 0.10.0 | Apache-2.0 OR MIT | Linux |
+| libappindicator-sys | 0.10.0 | Apache-2.0 OR MIT | Linux |
 | libc | 0.2.191 | MIT OR Apache-2.0 | 全平台 |
 | libdbus-sys | 0.2.7 | Apache-2.0/MIT | Linux |
-| libloading | 0.7.4 | ISC | Linux |
+| libloading | 0.9.1 | ISC | Linux |
 | linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Linux |
 | litemap | 0.8.3 | Unicode-3.0 | 全平台 |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | 全平台 |
 | log | 0.4.34 | MIT OR Apache-2.0 | 全平台 |
 | lru-slab | 0.1.3 | MIT OR Apache-2.0 OR Zlib | 全平台 |
 | mac-notification-sys | 0.6.15 | MIT/Apache-2.0 | macOS |
-| markup5ever | 0.39.0 | MIT OR Apache-2.0 | 全平台 |
+| markup5ever | 0.40.0 | MIT OR Apache-2.0 | 全平台 |
 | matchers | 0.2.0 | MIT | 全平台 |
 | md5 | 0.8.1 | Apache-2.0 OR MIT | 全平台 |
 | memchr | 2.8.3 | Unlicense OR MIT | 全平台 |
@@ -269,7 +259,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | mio | 1.2.4 | MIT | 全平台 |
 | ml-kem | 0.3.3 | Apache-2.0 OR MIT | 全平台 |
 | module-lattice | 0.2.3 | Apache-2.0 OR MIT | 全平台 |
-| muda | 0.20.0 | Apache-2.0 OR MIT | 全平台 |
+| muda | 0.22.3 | Apache-2.0 OR MIT | 全平台 |
 | new_debug_unreachable | 1.0.6 | MIT | 全平台 |
 | nix | 0.29.0 | MIT | Linux |
 | nix | 0.31.3 | MIT | macOS / Linux |
@@ -293,6 +283,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | objc2-foundation | 0.3.2 | MIT | macOS |
 | objc2-io-surface | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS |
 | objc2-quartz-core | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS |
+| objc2-uniform-type-identifiers | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS |
 | objc2-web-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT | macOS |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | 全平台 |
 | open | 5.4.5 | MIT | 全平台 |
@@ -303,8 +294,8 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | p384 | 0.14.0 | Apache-2.0 OR MIT | 全平台 |
 | p521 | 0.14.0 | Apache-2.0 OR MIT | 全平台 |
 | pageant | 0.2.5 | Apache-2.0 | Windows |
-| pango | 0.18.3 | MIT | Linux |
-| pango-sys | 0.18.0 | MIT | Linux |
+| pango | 0.22.9 | MIT | Linux |
+| pango-sys | 0.22.11 | MIT | Linux |
 | parking | 2.2.1 | Apache-2.0 OR MIT | 全平台 |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 | 全平台 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | 全平台 |
@@ -313,13 +304,13 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | pem-rfc7468 | 1.0.0 | Apache-2.0 OR MIT | 全平台 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 | 全平台 |
 | phc | 0.6.1 | Apache-2.0 OR MIT | 全平台 |
-| phf | 0.13.1 | MIT | 全平台 |
-| phf_generator | 0.13.1 | MIT | 全平台 |
-| phf_macros | 0.13.1 | MIT | 全平台 |
-| phf_shared | 0.13.1 | MIT | 全平台 |
+| phf | 0.14.0 | MIT | 全平台 |
+| phf_generator | 0.14.0 | MIT | 全平台 |
+| phf_macros | 0.14.0 | MIT | 全平台 |
+| phf_shared | 0.14.0 | MIT | 全平台 |
 | pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | 全平台 |
 | piper | 0.2.5 | MIT OR Apache-2.0 | Linux |
-| pkcs1 | 0.8.0-rc.4 | Apache-2.0 OR MIT | 全平台 |
+| pkcs1 | 0.8.0 | Apache-2.0 OR MIT | 全平台 |
 | pkcs5 | 0.8.1 | Apache-2.0 OR MIT | 全平台 |
 | pkcs8 | 0.11.0 | Apache-2.0 OR MIT | 全平台 |
 | plist | 1.10.3 | MIT | 全平台 |
@@ -333,11 +324,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | precomputed-hash | 0.1.1 | MIT | 全平台 |
 | primefield | 0.14.0 | Apache-2.0 OR MIT | 全平台 |
 | primeorder | 0.14.0 | Apache-2.0 OR MIT | 全平台 |
-| proc-macro-crate | 1.3.1 | MIT OR Apache-2.0 | Linux |
-| proc-macro-crate | 2.0.2 | MIT OR Apache-2.0 | Linux |
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 | Linux |
-| proc-macro-error | 1.0.4 | MIT OR Apache-2.0 | Linux |
-| proc-macro-error-attr | 1.0.4 | MIT OR Apache-2.0 | Linux |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 | 全平台 |
 | quick-xml | 0.42.0 | MIT | 全平台 |
 | quinn | 0.11.12 | MIT OR Apache-2.0 | 全平台 |
@@ -351,17 +338,15 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | rand_core | 0.6.4 | MIT OR Apache-2.0 | Linux |
 | rand_pcg | 0.10.2 | MIT OR Apache-2.0 | 全平台 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib | 全平台 |
-| ref-cast | 1.0.27 | MIT OR Apache-2.0 | 全平台 |
-| ref-cast-impl | 1.0.27 | MIT OR Apache-2.0 | 全平台 |
 | regex | 1.13.1 | MIT OR Apache-2.0 | 全平台 |
 | regex-automata | 0.4.18 | MIT OR Apache-2.0 | 全平台 |
 | regex-syntax | 0.8.11 | MIT OR Apache-2.0 | 全平台 |
 | reqwest | 0.12.28 | MIT OR Apache-2.0 | 全平台 |
 | rfc6979 | 0.6.0 | Apache-2.0 OR MIT | 全平台 |
-| rfd | 0.16.1 | MIT | 全平台 |
+| rfd | 0.18.0 | MIT | 全平台 |
 | ring | 0.17.14 | Apache-2.0 AND ISC | 全平台 |
-| rsa | 0.10.0-rc.18 | MIT OR Apache-2.0 | 全平台 |
-| russh | 0.65.1 | Apache-2.0 | 全平台 |
+| rsa | 0.10.0 | MIT OR Apache-2.0 | 全平台 |
+| russh | 0.65.4 | Apache-2.0 | 全平台 |
 | russh-cryptovec | 0.62.0 | Apache-2.0 | 全平台 |
 | russh-util | 0.52.0 | Apache-2.0 | 全平台 |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | 全平台 |
@@ -370,14 +355,11 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | 全平台 |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 | 全平台 |
 | rustls-webpki | 0.103.16 | ISC | 全平台 |
-| rustversion | 1.0.23 | MIT OR Apache-2.0 | 全平台 |
 | ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | 全平台 |
 | salsa20 | 0.11.0 | MIT OR Apache-2.0 | 全平台 |
 | same-file | 1.0.6 | Unlicense/MIT | 全平台 |
 | schannel | 0.1.30 | MIT | Windows |
 | schemars | 0.8.22 | MIT | 全平台 |
-| schemars | 0.9.0 | MIT | 全平台 |
-| schemars | 1.2.3 | MIT | 全平台 |
 | schemars_derive | 0.8.22 | MIT | 全平台 |
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | 全平台 |
 | scrypt | 0.12.0 | MIT OR Apache-2.0 | 全平台 |
@@ -385,7 +367,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | secret-service | 4.0.0 | MIT OR Apache-2.0 | Linux |
 | security-framework | 3.7.0 | MIT OR Apache-2.0 | macOS |
 | security-framework-sys | 2.17.0 | MIT OR Apache-2.0 | macOS |
-| selectors | 0.38.0 | MPL-2.0 | 全平台 |
+| selectors | 0.41.0 | MPL-2.0 | 全平台 |
 | semver | 1.0.28 | MIT OR Apache-2.0 | 全平台 |
 | serde | 1.0.229 | MIT OR Apache-2.0 | 全平台 |
 | serde-untagged | 0.1.9 | MIT OR Apache-2.0 | 全平台 |
@@ -394,7 +376,6 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 | 全平台 |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | 全平台 |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 | 全平台 |
-| serde_spanned | 0.6.9 | MIT OR Apache-2.0 | Linux |
 | serde_spanned | 1.1.2 | MIT OR Apache-2.0 | 全平台 |
 | serde_urlencoded | 0.7.1 | MIT/Apache-2.0 | 全平台 |
 | serde_with | 3.24.0 | MIT OR Apache-2.0 | 全平台 |
@@ -402,10 +383,10 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | serdect | 0.4.3 | Apache-2.0 OR MIT | 全平台 |
 | serialize-to-javascript | 0.1.2 | MIT OR Apache-2.0 | 全平台 |
 | serialize-to-javascript-impl | 0.1.2 | MIT OR Apache-2.0 | 全平台 |
-| servo_arc | 0.4.3 | MIT OR Apache-2.0 | 全平台 |
+| servo_arc | 0.5.0 | MIT OR Apache-2.0 | 全平台 |
 | sha1 | 0.10.7 | MIT OR Apache-2.0 | Linux |
 | sha1 | 0.11.0 | MIT OR Apache-2.0 | 全平台 |
-| sha2 | 0.10.9 | MIT OR Apache-2.0 | 全平台 |
+| sha2 | 0.10.9 | MIT OR Apache-2.0 | Linux |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 | 全平台 |
 | sha3 | 0.12.0 | MIT OR Apache-2.0 | 全平台 |
 | shake | 0.1.0 | MIT OR Apache-2.0 | 全平台 |
@@ -417,46 +398,43 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | slab | 0.4.12 | MIT | 全平台 |
 | smallvec | 1.16.4 | MIT OR Apache-2.0 | 全平台 |
 | socket2 | 0.6.5 | MIT OR Apache-2.0 | 全平台 |
-| softbuffer | 0.4.8 | MIT OR Apache-2.0 | Windows |
-| soup3 | 0.5.0 | MIT | Linux |
-| soup3-sys | 0.5.0 | MIT | Linux |
+| soup3 | 0.9.0 | MIT | Linux |
+| soup3-sys | 0.9.0 | MIT | Linux |
 | spki | 0.8.1 | Apache-2.0 OR MIT | 全平台 |
 | sponge-cursor | 0.1.0 | MIT OR Apache-2.0 | 全平台 |
 | ssh-cipher | 0.3.0 | Apache-2.0 OR MIT | 全平台 |
 | ssh-encoding | 0.3.0 | Apache-2.0 OR MIT | 全平台 |
-| ssh-key | 0.7.0-rc.11 | Apache-2.0 OR MIT | 全平台 |
+| ssh-key | 0.7.0-rc.12 | Apache-2.0 OR MIT | 全平台 |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | 全平台 |
 | static_assertions | 1.1.0 | MIT OR Apache-2.0 | Linux |
-| string_cache | 0.9.0 | MIT OR Apache-2.0 | 全平台 |
+| string_cache | 0.11.0 | MIT OR Apache-2.0 | 全平台 |
 | strsim | 0.11.1 | MIT | 全平台 |
 | subtle | 2.6.1 | BSD-3-Clause | 全平台 |
 | swift-rs | 1.0.9 | MIT OR Apache-2.0 | macOS |
 | symlink | 0.1.0 | MIT/Apache-2.0 | 全平台 |
-| syn | 1.0.109 | MIT OR Apache-2.0 | Linux |
 | syn | 2.0.119 | MIT OR Apache-2.0 | 全平台 |
 | syn | 3.0.9 | MIT OR Apache-2.0 | 全平台 |
 | sync_wrapper | 1.0.2 | Apache-2.0 | 全平台 |
 | synstructure | 0.14.0 | MIT | 全平台 |
 | system-configuration | 0.7.0 | MIT OR Apache-2.0 | macOS |
 | system-configuration-sys | 0.6.0 | MIT OR Apache-2.0 | macOS |
-| tao | 0.37.2 | Apache-2.0 | 全平台 |
+| tao | 0.38.0 | Apache-2.0 | 全平台 |
 | tar | 0.4.46 | MIT OR Apache-2.0 | 全平台 |
-| tauri | 2.12.5 | Apache-2.0 OR MIT | 全平台 |
-| tauri-codegen | 2.7.4 | Apache-2.0 OR MIT | 全平台 |
-| tauri-macros | 2.7.4 | Apache-2.0 OR MIT | 全平台 |
-| tauri-plugin-dialog | 2.8.3 | Apache-2.0 OR MIT | 全平台 |
-| tauri-plugin-fs | 2.7.1 | Apache-2.0 OR MIT | 全平台 |
-| tauri-plugin-notification | 2.8.0 | Apache-2.0 OR MIT | 全平台 |
-| tauri-plugin-opener | 2.7.2 | Apache-2.0 OR MIT | 全平台 |
+| tauri | 2.13.1 | Apache-2.0 OR MIT | 全平台 |
+| tauri-codegen | 2.8.1 | Apache-2.0 OR MIT | 全平台 |
+| tauri-macros | 2.8.1 | Apache-2.0 OR MIT | 全平台 |
+| tauri-plugin-dialog | 2.9.0 | Apache-2.0 OR MIT | 全平台 |
+| tauri-plugin-fs | 2.8.0 | Apache-2.0 OR MIT | 全平台 |
+| tauri-plugin-notification | 2.8.1 | Apache-2.0 OR MIT | 全平台 |
+| tauri-plugin-opener | 2.7.3 | Apache-2.0 OR MIT | 全平台 |
 | tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT | 全平台 |
-| tauri-runtime | 2.12.2 | Apache-2.0 OR MIT | 全平台 |
-| tauri-runtime-wry | 2.12.3 | Apache-2.0 OR MIT | 全平台 |
-| tauri-utils | 2.10.2 | Apache-2.0 OR MIT | 全平台 |
+| tauri-runtime | 2.13.1 | Apache-2.0 OR MIT | 全平台 |
+| tauri-runtime-wry | 2.14.0 | Apache-2.0 OR MIT | 全平台 |
+| tauri-utils | 2.11.1 | Apache-2.0 OR MIT | 全平台 |
 | tauri-winrt-notification | 0.8.1 | MIT OR Apache-2.0 | Windows |
+| tempfile | 3.27.0 | MIT OR Apache-2.0 | 全平台 |
 | tendril | 0.5.1 | MIT OR Apache-2.0 | 全平台 |
-| thiserror | 1.0.69 | MIT OR Apache-2.0 | Linux |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 | 全平台 |
-| thiserror-impl | 1.0.69 | MIT OR Apache-2.0 | Linux |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 | 全平台 |
 | thread_local | 1.1.10 | MIT OR Apache-2.0 | 全平台 |
 | time | 0.3.55 | MIT OR Apache-2.0 | 全平台 |
@@ -470,10 +448,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | tokio-rustls | 0.26.6 | MIT OR Apache-2.0 | 全平台 |
 | tokio-util | 0.7.20 | MIT | 全平台 |
 | toml | 1.1.8+spec-1.1.0 | MIT OR Apache-2.0 | 全平台 |
-| toml_datetime | 0.6.3 | MIT OR Apache-2.0 | Linux |
 | toml_datetime | 1.1.2+spec-1.1.0 | MIT OR Apache-2.0 | 全平台 |
-| toml_edit | 0.19.15 | MIT OR Apache-2.0 | Linux |
-| toml_edit | 0.20.2 | MIT OR Apache-2.0 | Linux |
 | toml_edit | 0.25.17+spec-1.1.0 | MIT OR Apache-2.0 | Linux |
 | toml_parser | 1.1.5+spec-1.1.0 | MIT OR Apache-2.0 | 全平台 |
 | toml_writer | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | 全平台 |
@@ -487,7 +462,7 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | tracing-core | 0.1.36 | MIT | 全平台 |
 | tracing-log | 0.2.0 | MIT | 全平台 |
 | tracing-subscriber | 0.3.23 | MIT | 全平台 |
-| tray-icon | 0.25.1 | MIT OR Apache-2.0 | 全平台 |
+| tray-icon | 0.27.0 | MIT OR Apache-2.0 | 全平台 |
 | try-lock | 0.2.5 | MIT | 全平台 |
 | typed-path | 0.13.0 | MIT OR Apache-2.0 | 全平台 |
 | typeid | 1.0.3 | MIT OR Apache-2.0 | 全平台 |
@@ -503,12 +478,13 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | walkdir | 2.5.0 | Unlicense/MIT | 全平台 |
 | want | 0.3.2 | MIT | 全平台 |
 | web-time | 1.1.0 | MIT OR Apache-2.0 | 全平台 |
-| web_atoms | 0.2.6 | MIT OR Apache-2.0 | 全平台 |
-| webkit2gtk | 2.0.2 | MIT | Linux |
-| webkit2gtk-sys | 2.0.2 | MIT | Linux |
+| web_atoms | 0.3.0 | MIT OR Apache-2.0 | 全平台 |
+| webkit2gtk | 3.1.0 | MIT | Linux |
+| webkit2gtk-sys | 3.1.0 | MIT | Linux |
 | webview2-com | 0.39.1 | MIT | Windows |
 | webview2-com-macros | 0.8.1 | MIT | Windows |
 | webview2-com-sys | 0.39.1 | MIT | Windows |
+| winapi | 0.3.9 | MIT/Apache-2.0 | Windows |
 | winapi-util | 0.1.11 | Unlicense OR MIT | Windows |
 | window-vibrancy | 0.8.1 | Apache-2.0 OR MIT | Windows / macOS |
 | windows | 0.62.2 | MIT OR Apache-2.0 | Windows |
@@ -522,17 +498,19 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 | windows-registry | 0.6.1 | MIT OR Apache-2.0 | Windows |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 | Windows |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 | Windows |
+| windows-sys | 0.59.0 | MIT OR Apache-2.0 | Windows |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 | Windows |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | Windows |
+| windows-targets | 0.52.6 | MIT OR Apache-2.0 | Windows |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 | Windows |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 | Windows |
 | windows-version | 0.1.7 | MIT OR Apache-2.0 | Windows |
+| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | Windows |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 | Windows |
-| winnow | 0.5.40 | MIT | Linux |
 | winnow | 1.0.4 | MIT | 全平台 |
 | wnaf | 0.14.1 | Apache-2.0 OR MIT | 全平台 |
 | writeable | 0.6.4 | Unicode-3.0 | 全平台 |
-| wry | 0.57.1 | Apache-2.0 OR MIT | 全平台 |
+| wry | 0.58.2 | Apache-2.0 OR MIT | 全平台 |
 | x11 | 2.21.0 | MIT | Linux |
 | x11-dl | 2.21.0 | MIT | Linux |
 | xattr | 1.6.1 | MIT OR Apache-2.0 | macOS / Linux |
@@ -569,8 +547,8 @@ NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR 
 
 | 组件 | 版本 | 许可证 |
 |---|---|---|
-| @tauri-apps/api | 2.12.4 | Apache-2.0 OR MIT |
-| @tauri-apps/plugin-dialog | 2.8.3 | MIT OR Apache-2.0 |
+| @tauri-apps/api | 2.13.0 | Apache-2.0 OR MIT |
+| @tauri-apps/plugin-dialog | 2.9.0 | MIT OR Apache-2.0 |
 | @types/react | 19.3.0 | MIT |
 | @types/trusted-types | 2.0.7 | MIT |
 | csstype | 3.2.3 | MIT |
