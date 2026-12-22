@@ -23,43 +23,43 @@ const Site = (function () {
     packages: {
       "win-x64-setup": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-x64-setup.exe`,
-        size: 5850871,
+        size: 5921570,
       },
       "win-x64-portable": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-x64-portable.exe`,
-        size: 18034688,
+        size: 18365440,
       },
       "win-arm64-setup": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-arm64-setup.exe`,
-        size: 5147567,
+        size: 5203692,
       },
       "win-arm64-portable": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-arm64-portable.exe`,
-        size: 15874048,
+        size: 16115200,
       },
       "mac-arm64-dmg": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-arm64.dmg`,
-        size: 7245658,
+        size: 7292697,
       },
       "mac-x64-dmg": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-x86_64.dmg`,
-        size: 8091366,
+        size: 8154872,
       },
       "linux-x64-appimage": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-x86_64.AppImage`,
-        size: 88771064,
+        size: 88955384,
       },
       "linux-x64-deb": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-amd64.deb`,
-        size: 11139690,
+        size: 11416710,
       },
       "linux-arm64-appimage": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-aarch64.AppImage`,
-        size: 86260232,
+        size: 86419976,
       },
       "linux-arm64-deb": {
         url: `https://github.com/${REPO}/releases/download/v0.5.13/Islet-0.5.13-arm64.deb`,
-        size: 10507222,
+        size: 10750124,
       },
     },
   };
