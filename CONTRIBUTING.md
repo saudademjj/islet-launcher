@@ -91,10 +91,17 @@ macOS 打包默认 4 个并行编译任务以减少笔记本发热，`JOBS=8 ./s
 | `APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_PASSWORD` | macOS Developer ID 签名与公证 |
 | `WINDOWS_SIGN_CERT` + `WINDOWS_SIGN_PASSWORD`，或 `WINDOWS_SIGN_THUMBPRINT` | Windows 代码签名 |
 
+## 官网
+
+官网从 `main` 分支的 `docs/` 直接部署。打开 `docs/index.html` 即可预览。用 `?lang=zh&time=night` 或 `?lang=en&time=day` 检查不同语言与昼夜效果。
+
+修改官网文字后，运行 `python3 scripts/subset-font.py --site --fetch` 生成官网的 Fusion Pixel 子集。源字体与启动器共用缓存，也可用 `FUSION_PIXEL_FONT` 指定本地源文件。只提交生成的子集。当前官网子集使用 FontTools 4.60.2 生成。安装好 FontTools 和 Brotli 后，可运行 `python3 scripts/subset-font.py --check` 离线检查两套字体的字符覆盖。
+
 ## 发布
 
-1. 更新 `Cargo.toml`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 和 `package.json` 里的版本号。
+1. 运行 `python3 scripts/bump-version.py <版本>` 更新启动器版本、锁文件和安装文档。官网继续提供上一次正式发布的安装包。`python3 scripts/bump-version.py --check` 离线检查启动器版本和官网快照各自的一致性。
 2. 推送 `v<版本>` 标签。`.github/workflows/release.yml` 会构建 Windows、Linux 和 macOS 三个平台，生成 `latest.json`，创建一个**草稿** Release。
 3. 在打包好的版本上按 [docs/acceptance-checklist.md](docs/acceptance-checklist.md) 验收，填写更新说明后发布草稿。发布之后，已安装的启动器才会看到新版本。
+4. 正式版发布后，用已登录的 GitHub CLI 运行 `python3 scripts/bump-version.py --sync-sizes v<版本>`。可加 `--dry-run` 预览。脚本从同一份正式发行记录读取十个安装包的地址、大小和 SHA-256，一起更新 `docs/release.js` 和 `docs/index.html` 的结构化数据。再次运行 `--check`，核对差异，将两个文件一起提交。合入 `main` 后官网才会显示新版本。
 
 仓库的 Actions Variables 里可以设置 `MC_LAUNCHER_CLIENT_ID`、`MC_LAUNCHER_CURSEFORGE_URL`；Secrets 里可以设置 Windows 签名证书（`WINDOWS_CERTIFICATE`，base64 的 .pfx，及 `WINDOWS_CERTIFICATE_PASSWORD`）。不要把 CurseForge API Key 编译进客户端二进制。

@@ -1,6 +1,5 @@
 /* A small voxel engine for the hero island.
-   Every block is 4 by 4 canvas pixels, so the island shares the pixel size of
-   the clouds, the sun and the ground in the rest of the site. No images. */
+   Adapted from Islet's island.js. Water mist and beacon are drawn in model coordinates. */
 const Island = (() => {
   const N = 84, ZN = 92, G = 40, C = N >> 1; // grid size, layers, ground layer, centre
   const W = 192, H = 176, OX = W / 2 - 2, OY = 84;
@@ -246,7 +245,9 @@ const Island = (() => {
       }
     }
     const w = SHARED.water.map(rgb), f = SHARED.foam.map(rgb);
-    return { id, list, lamp, smoke, water: w, foam: f, night };
+    const stream = list.filter(q => q.wet && q.z < G - 10);
+    const spray = stream.sort((a,b)=>b.sy-a.sy).slice(0,11);
+    return { id, list, lamp, smoke, spray, water: w, foam: f, night };
   }
 
   const AIR = {
@@ -264,7 +265,8 @@ const Island = (() => {
     let now = null, began = 0, raf = 0, timer = 0, still = false, seen = true, fresh = false;
     let going = []; // islands on their way out: { model, at, built }
     /* The new island starts under the old one and is up shortly after the old one has gone. */
-    const IN = 1150, OUT = 620, LAG = 90;
+    const IN = 850, OUT = 490, LAG = 55;
+    let signalAt = -1e5;
     const built = (ms) => Math.min(1, Math.max(0, (ms - began) / IN));
 
     /* phase: how far the island is built. gone: how far it has fallen apart. */
@@ -294,12 +296,53 @@ const Island = (() => {
         const c = pack(rgb(a.c[i % a.c.length]), 1);
         px(x | 0, (y + 14) | 0, c); if (model.id === "cherry" && i % 2) px((x | 0) + 1, (y + 14) | 0, c);
       }
+      if (model.spray.length && share === 1) {
+        for (let i=0;i<24;i++) {
+          const q = model.spray[i%model.spray.length];
+          const p = (sec*.85 + hash(i,5,25))%1;
+          const x = q.sx+1+Math.round((hash(i,6,25)-.5)*(6+21*p)+Math.sin(sec*1.7)*2);
+          const y = q.sy + Math.round(4+p*9);
+          const c = model.night ? 0x99edc884 : 0xaafff4d7;
+          if(x>=0 && y<H && !buf[y*W+x])px(x,y,c);
+        }
+      }
       if (model.smoke && share === 1) {
         const [x, y, z] = model.smoke, c = pack(rgb("#aeb9b2"), model.night ? 0.62 : 0.95);
         for (let i = 0; i < 4; i++) {
           const p = (sec * 0.32 + i / 4) % 1, sx = OX + (x - y) * 2 + 2 + Math.round(Math.sin(p * 5 + i) * 2 + p * 5), sy = OY + (x - C) + (y - C) - (z - G) * 2 - Math.round(p * 20), s = p < 0.3 ? 2 : p < 0.75 ? 3 : 2;
           for (let a1 = 0; a1 < s; a1++) for (let b = 0; b < s; b++) px(sx + a1, sy + b, c);
         }
+      }
+    }
+    function lampPosition() {
+      const [x,y,z] = now.lamp;
+      return [OX+2+(x-y)*2, OY+4+x+y-2*C-(z-G)*2];
+    }
+    // Three shells arc out from the beacon. The sparks share its coordinate system.
+    function salute(age) {
+      const [x0,y0] = lampPosition();
+      for (let i=0;i<3;i++) {
+        let ageHere = age - i*.48;
+        if (ageHere < 0 || ageHere > 1.95) continue;
+        const x=[W/2-32,W/2+31,W/2][i],y=[28,36,22][i];
+        const c=['#ffda7c','#ffd7bd','#b7fcfd'][i];
+        ctx.fillStyle=c;
+        if (ageHere<.51) {
+          for(let j=0;j<6;j++){
+            const k=Math.max(0,ageHere/.51-j*.022);
+            ctx.globalAlpha=1-j*.15;
+            ctx.fillRect(Math.round(x0+(x-x0)*k),Math.round(y0+(y-y0)*k-12*Math.sin(k*Math.PI)),1,2);
+          }
+        } else {
+          const t=(ageHere-.51)/1.44;
+          for(let j=0;j<45;j++){
+            const a=Math.PI*2*j/45, k=(1-(1-t)**3)*(.46+.54*hash(i,j,4));
+            ctx.globalAlpha=(1-t*t)*(.55+.45*Math.sin(age*19+j*3)**2);
+            ctx.fillStyle=j%4?c:'#fffbe7';
+            ctx.fillRect(Math.round(x+Math.cos(a)*26*k), Math.round(y+Math.sin(a)*22*k+21*t*t),j%5?1:2,1);
+          }
+        }
+        ctx.globalAlpha=1;
       }
     }
     function frame(ms) {
@@ -313,7 +356,17 @@ const Island = (() => {
       const share = still ? 1 : Math.min(1, Math.max(0, (ms - began - IN * 0.6) / 700));
       if (share) air(now, sec, share);
       ctx.putImageData(img, 0, 0);
-      return going.length > 0 || share < 1;
+      if (now.lamp && now.night && phase===1) {
+        const [x,y,z]=now.lamp;
+        const cx=OX+2+(x-y)*2,cy=OY+4+x+y-2*C-(z-G)*2;
+        const r=19+Math.sin(sec*1.8)*2;
+        const glow=ctx.createRadialGradient(cx,cy,1,cx,cy,r);
+        glow.addColorStop(0,'#fffbcbb8');glow.addColorStop(.4,'#ffe16d6c');glow.addColorStop(1,'#ffbf4a00');
+        ctx.fillStyle=glow;ctx.fillRect(cx-r,cy-r,r*2,r*2);
+      }
+      const age=(ms-signalAt)/1000;
+      if(!still && now.night && age<3)salute(age);
+      return going.length > 0 || share < 1 || (now.night && age<3);
     }
     function loop() {
       cancelAnimationFrame(raf); clearTimeout(timer);
@@ -323,7 +376,10 @@ const Island = (() => {
     }
     new IntersectionObserver(([e]) => { const was = seen; seen = e.isIntersecting; if (seen && !was) loop(); }).observe(canvas);
     return {
+      light(){ const [x,y]=lampPosition(); return [100*x/W,100*y/H]; },
+      signal(){ signalAt=performance.now();loop(); },
       show(id, night, calm) {
+        if (now && now.id!==id || calm || !night) signalAt=-1e5;
         const key = id + night;
         if (!cache.has(key)) cache.set(key, bake(id, night));
         const next = cache.get(key), swap = now && now.id !== id;
@@ -332,7 +388,7 @@ const Island = (() => {
         /* A half-built island leaves as it stands, so quick presses never flash a whole one. */
         if (swap && !calm) going.push({ model: now, at: ms, built: built(ms) });
         now = next;
-        if (calm) { fresh = false; began = -1e5; }
+        if (calm || !seen) { fresh = false; began = -1e5; }
         else if (swap || first) { fresh = true; began = 1e12; cancelAnimationFrame(raf); clearTimeout(timer); raf = requestAnimationFrame(loop); return; }
         loop();
       },

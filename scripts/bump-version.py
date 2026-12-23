@@ -4,11 +4,10 @@
 Examples:
     python3 scripts/bump-version.py --check
     python3 scripts/bump-version.py 0.5.7
-    python3 scripts/bump-version.py 0.5.7 --date 2026-12-20 --dry-run
-    python3 scripts/bump-version.py --sync-sizes v0.5.6
+    python3 scripts/bump-version.py 0.5.7 --dry-run
+    python3 scripts/bump-version.py --sync-sizes v0.5.7
 """
 import argparse
-import datetime as dt
 import json
 import re
 import subprocess
@@ -23,18 +22,15 @@ ASSET_VERSION = re.compile(
 )
 WORKSPACE_CRATES = ("islet", "islet-app")
 
-SITE_PACKAGE_ASSETS = {
-    "win-x64-setup": "Islet-{v}-x64-setup.exe",
-    "win-x64-portable": "Islet-{v}-x64-portable.exe",
-    "win-arm64-setup": "Islet-{v}-arm64-setup.exe",
-    "win-arm64-portable": "Islet-{v}-arm64-portable.exe",
-    "mac-arm64-dmg": "Islet-{v}-arm64.dmg",
-    "mac-x64-dmg": "Islet-{v}-x86_64.dmg",
-    "linux-x64-appimage": "Islet-{v}-x86_64.AppImage",
-    "linux-x64-deb": "Islet-{v}-amd64.deb",
-    "linux-arm64-appimage": "Islet-{v}-aarch64.AppImage",
-    "linux-arm64-deb": "Islet-{v}-arm64.deb",
-}
+REPOSITORY = "saudademjj/islet-launcher"
+SITE_REPO = f"https://github.com/{REPOSITORY}"
+SITE_PACKAGES = (
+    "aarch64.AppImage", "amd64.deb", "arm64-portable.exe", "arm64-setup.exe",
+    "arm64.deb", "arm64.dmg", "x64-portable.exe", "x64-setup.exe",
+    "x86_64.AppImage", "x86_64.dmg",
+)
+SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
+JSON_LD = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.DOTALL)
 
 
 def read_text(rel: str) -> str:
@@ -106,36 +102,46 @@ def replace_mock_ts(text: str, new_version: str) -> str:
     return text
 
 
-def replace_docs_index(text: str, new_version: str) -> str:
-    text, c1 = re.subn(r'("softwareVersion":\s*")[^"]+(")', rf"\g<1>{new_version}\g<2>", text)
-    text, c2 = re.subn(r'(data-version-tag>v)[^<]+(<)', rf"\g<1>{new_version}\g<2>", text)
-    text, c3 = re.subn(r'(/releases/download/v)[^/]+(/)', rf"\g<1>{new_version}\g<2>", text)
-    text, c4 = ASSET_VERSION.subn(rf"\g<1>{new_version}\g<3>", text)
-    if min(c1, c2, c3, c4) < 1:
-        sys.exit(f"unexpected replacements in docs/index.html ({c1}, {c2}, {c3}, {c4})")
-    return text
+def site_packages(tag: str) -> dict[str, str]:
+    if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError(f"expected a stable release tag, found {tag!r}")
+    return {key: f"Islet-{tag[1:]}-{key}" for key in SITE_PACKAGES}
 
 
-def replace_site_js(text: str, new_version: str, release_date: str | None) -> str:
-    text, c1 = re.subn(
-        r'(static v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?( release fallback| fallback)',
-        rf"\g<1>{new_version}\g<2>",
-        text,
-        flags=re.IGNORECASE,
-    )
-    text, c2 = re.subn(r'(with v)\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?( static fallback)', rf"\g<1>{new_version}\g<2>", text)
-    text, c3 = re.subn(r'(tag:\s*"v)[^"]+(")', rf"\g<1>{new_version}\g<2>", text, count=1)
-    text, c4 = re.subn(r'(version:\s*")[^"]+(")', rf"\g<1>{new_version}\g<2>", text, count=1)
-    text, c5 = re.subn(r'(/releases/tag/v)[^`" \']+([`" \'])', rf"\g<1>{new_version}\g<2>", text)
-    text, c6 = re.subn(r'(/releases/download/v)[^/]+(/)', rf"\g<1>{new_version}\g<2>", text)
-    text, c7 = ASSET_VERSION.subn(rf"\g<1>{new_version}\g<3>", text)
-    if release_date:
-        text, cd = re.subn(r'(date:\s*")\d{4}-\d{2}-\d{2}(")', rf"\g<1>{release_date}\g<2>", text, count=1)
-        if cd != 1:
-            sys.exit("failed to update date in docs/site.js")
-    if min(c1, c2, c3, c4, c5, c6, c7) < 1:
-        sys.exit(f"unexpected replacements in docs/site.js ({c1}, {c2}, {c3}, {c4}, {c5}, {c6}, {c7})")
-    return text
+def site_schema(html: str) -> tuple[re.Match, dict]:
+    matches = list(JSON_LD.finditer(html))
+    if len(matches) != 1:
+        raise ValueError("docs/index.html: expected one JSON-LD block")
+    schema = json.loads(matches[0].group(1))
+    if not isinstance(schema, dict) or schema.get("@type") != "SoftwareApplication":
+        raise ValueError("docs/index.html: expected SoftwareApplication metadata")
+    return matches[0], schema
+
+
+def check_site(js: str, html: str) -> str:
+    """Check the published snapshot offline. It may lag the development version."""
+    match = re.fullmatch(r"const Release = (\{.*\});\s*", js, re.DOTALL)
+    if not match:
+        raise ValueError("docs/release.js: expected a Release snapshot")
+    snapshot = json.loads(match.group(1))
+    tag = snapshot.get("tag")
+    expected = site_packages(tag)
+    files = snapshot.get("files")
+    if snapshot.get("repo") != SITE_REPO or not isinstance(files, dict) or files.keys() != expected.keys():
+        raise ValueError("docs/release.js: unexpected repository or package list")
+    for key, name in expected.items():
+        file = files[key]
+        if not isinstance(file, dict) or file.get("url") != f"{SITE_REPO}/releases/download/{tag}/{name}":
+            raise ValueError(f"docs/release.js: wrong download URL for {name}")
+        if not SHA256.fullmatch(str(file.get("digest"))):
+            raise ValueError(f"docs/release.js: invalid SHA-256 for {name}")
+        if not re.fullmatch(r"(?:[1-9][0-9]*\.[0-9]|0\.[1-9]) MB", str(file.get("size"))):
+            raise ValueError(f"docs/release.js: invalid size for {name}")
+
+    _, schema = site_schema(html)
+    if schema.get("softwareVersion") != tag[1:] or schema.get("downloadUrl") != f"{SITE_REPO}/releases/tag/{tag}":
+        raise ValueError(f"docs/index.html: softwareVersion and downloadUrl must match {tag}")
+    return tag
 
 
 def replace_install_doc(text: str, new_version: str, rel: str) -> str:
@@ -185,31 +191,10 @@ def check_versions() -> int:
     for i, m in enumerate(re.finditer(r'vendor:\s*"Islet ([^"]+)"', mock_ts), start=1):
         expect(f"web/src/api/mock.ts (vendor #{i})", m.group(1))
 
-    index_html = read_text("docs/index.html")
-    for label, pattern in (
-        ("docs/index.html (softwareVersion)", r'"softwareVersion":\s*"([^"]+)"'),
-        ("docs/index.html (data-version-tag)", r'data-version-tag>v([^<]+)<'),
-        ("docs/index.html (download tag)", r'/releases/download/v([^/]+)/'),
-    ):
-        found = set(re.findall(pattern, index_html))
-        if found != {expected}:
-            mismatches.append(f"{label}: expected {{{expected!r}}}, found {sorted(found)}")
-    found_assets = {m.group(2) for m in ASSET_VERSION.finditer(index_html)}
-    if found_assets != {expected}:
-        mismatches.append(f"docs/index.html (asset filename): expected {{{expected!r}}}, found {sorted(found_assets)}")
-
-    site_js = read_text("docs/site.js")
-    for label, pattern in (
-        ("docs/site.js (tag)", r'tag:\s*"v([^"]+)"'),
-        ("docs/site.js (version)", r'version:\s*"([^"]+)"'),
-        ("docs/site.js (download tag)", r'/releases/download/v([^/]+)/'),
-    ):
-        found = set(re.findall(pattern, site_js))
-        if found != {expected}:
-            mismatches.append(f"{label}: expected {{{expected!r}}}, found {sorted(found)}")
-    found_site_assets = {m.group(2) for m in ASSET_VERSION.finditer(site_js)}
-    if found_site_assets != {expected}:
-        mismatches.append(f"docs/site.js (asset filename): expected {{{expected!r}}}, found {sorted(found_site_assets)}")
+    try:
+        published = check_site(read_text("docs/release.js"), read_text("docs/index.html"))
+    except (ValueError, OSError) as exc:
+        mismatches.append(f"website: {exc}")
 
     for rel in ("docs/INSTALL.md", "docs/INSTALL.en.md"):
         found = {m.group(2) for m in ASSET_VERSION.finditer(read_text(rel))}
@@ -226,35 +211,73 @@ def check_versions() -> int:
             print(f"  - {item}", file=sys.stderr)
         return 1
 
-    print(f"OK: all 12 versioned files match {expected}")
+    print(f"OK: launcher {expected}, website {published}")
     return 0
 
 
 def sync_sizes(tag: str, dry_run: bool) -> int:
-    version = tag.removeprefix("v")
+    """Replace the entire snapshot from one published release, never just sizes."""
+    expected = site_packages(tag)
     raw = subprocess.check_output(
-        ["gh", "release", "view", tag, "--json", "assets"],
-        cwd=ROOT,
-        text=True,
+        ["gh", "api", "--hostname", "github.com", f"repos/{REPOSITORY}/releases/tags/{tag}"],
+        cwd=ROOT, text=True,
     )
-    assets = {a["name"]: int(a["size"]) for a in json.loads(raw)["assets"]}
-    site_js = read_text("docs/site.js")
+    release = json.loads(raw)
+    url = f"{SITE_REPO}/releases/tag/{tag}"
+    if (
+        not isinstance(release, dict)
+        or release.get("tag_name") != tag
+        or release.get("html_url") != url
+        or release.get("draft") is not False
+        or release.get("prerelease") is not False
+        or not release.get("published_at")
+    ):
+        raise ValueError(f"expected a published stable release at {url}")
 
-    for pkg_key, template in SITE_PACKAGE_ASSETS.items():
-        asset_name = template.format(v=version)
-        if asset_name not in assets:
-            sys.exit(f"missing asset {asset_name!r} in GitHub release {tag}")
-        size = assets[asset_name]
-        pattern = re.compile(
-            rf'("{re.escape(pkg_key)}":\s*\{{\s*url:[^\n]*\n\s*size:\s*)\d+(,)'
-        )
-        site_js, count = pattern.subn(rf"\g<1>{size}\g<2>", site_js, count=1)
-        if count != 1:
-            sys.exit(f"failed to update size for {pkg_key} in docs/site.js")
+    assets = {}
+    for asset in release.get("assets") or []:
+        if not isinstance(asset, dict) or not isinstance(asset.get("name"), str):
+            raise ValueError(f"malformed asset in {tag}")
+        name = asset["name"]
+        if name.endswith((".AppImage", ".deb", ".exe", ".dmg")) and name not in expected.values():
+            raise ValueError(f"unexpected package for {tag}: {name}")
+        if name in assets:
+            raise ValueError(f"duplicate release asset: {name}")
+        assets[name] = asset
 
-    changed = write_text("docs/site.js", site_js, dry_run)
-    action = "already up to date" if not changed else ("would update" if dry_run else "updated")
-    print(f"docs/site.js package sizes ({tag}): {action}")
+    # The verification instructions also link to this file.
+    for name in (*expected.values(), "SHA256SUMS.txt"):
+        asset = assets.get(name)
+        if not asset or asset.get("state") != "uploaded":
+            raise ValueError(f"missing or incomplete release asset: {name}")
+        if asset.get("browser_download_url") != f"{SITE_REPO}/releases/download/{tag}/{name}":
+            raise ValueError(f"unexpected download URL for {name}")
+
+    files = {}
+    for key, name in expected.items():
+        asset = assets[name]
+        size = asset.get("size")
+        if type(size) is not int or size <= 0:
+            raise ValueError(f"invalid byte count for {name}")
+        files[key] = {
+            "url": asset["browser_download_url"],
+            "digest": asset.get("digest"),
+            "size": f"{size / 1048576:.1f} MB",
+        }
+    snapshot = {"repo": SITE_REPO, "tag": tag, "files": files}
+    js = "const Release = " + json.dumps(snapshot, indent=2) + ";\n"
+    html = read_text("docs/index.html")
+    match, schema = site_schema(html)
+    schema.update(softwareVersion=tag[1:], downloadUrl=url)
+    metadata = json.dumps(schema, ensure_ascii=False, indent=2).replace("\n", "\n  ")
+    html = html[:match.start(1)] + "\n  " + metadata + "\n  " + html[match.end(1):]
+
+    # Validate both outputs before touching either file.
+    check_site(js, html)
+    for path, content in (("docs/release.js", js), ("docs/index.html", html)):
+        changed = write_text(path, content, dry_run)
+        action = "already up to date" if not changed else ("would update" if dry_run else "updated")
+        print(f"{path} ({tag}): {action}")
     return 0
 
 
@@ -263,6 +286,8 @@ def bump_version(new_version: str, release_date: str | None, dry_run: bool) -> i
         sys.exit(f"invalid version {new_version!r}: expected X.Y.Z")
     if release_date and not ISO_DATE.match(release_date):
         sys.exit(f"invalid date {release_date!r}: expected YYYY-MM-DD")
+    if release_date:
+        print("warning: --date is deprecated and has no effect on the website", file=sys.stderr)
 
     updates = [
         ("Cargo.toml", lambda s: replace_cargo_toml(s, new_version)),
@@ -272,8 +297,6 @@ def bump_version(new_version: str, release_date: str | None, dry_run: bool) -> i
         ("package-lock.json", lambda s: replace_json_version(s, new_version, lockfile=True)),
         ("src-tauri/tauri.conf.json", lambda s: replace_json_version(s, new_version)),
         ("web/src/api/mock.ts", lambda s: replace_mock_ts(s, new_version)),
-        ("docs/index.html", lambda s: replace_docs_index(s, new_version)),
-        ("docs/site.js", lambda s: replace_site_js(s, new_version, release_date)),
         ("docs/INSTALL.md", lambda s: replace_install_doc(s, new_version, "docs/INSTALL.md")),
         ("docs/INSTALL.en.md", lambda s: replace_install_doc(s, new_version, "docs/INSTALL.en.md")),
         (".github/ISSUE_TEMPLATE/bug_report.yml", lambda s: replace_bug_report(s, new_version)),
@@ -298,9 +321,9 @@ def bump_version(new_version: str, release_date: str | None, dry_run: bool) -> i
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", nargs="?", help="new semantic version (e.g. 0.5.7)")
-    parser.add_argument("--check", action="store_true", help="verify all 12 versioned files match Cargo.toml")
-    parser.add_argument("--date", default=None, help="release date YYYY-MM-DD for docs/site.js (default: today)")
-    parser.add_argument("--sync-sizes", nargs="?", const="", metavar="TAG", help="sync docs/site.js package sizes from a GitHub release (default: v<Cargo.toml>)")
+    parser.add_argument("--check", action="store_true", help="verify launcher versions and the published website snapshot offline")
+    parser.add_argument("--date", default=None, help="deprecated, retained for compatibility")
+    parser.add_argument("--sync-sizes", nargs="?", const="", metavar="TAG", help="sync the website from a published stable release (default: v<Cargo.toml>)")
     parser.add_argument("--dry-run", action="store_true", help="report changes without writing files")
     args = parser.parse_args()
 
@@ -308,10 +331,12 @@ def main() -> int:
         return check_versions()
     if args.sync_sizes is not None:
         tag = args.sync_sizes or f"v{read_cargo_version('Cargo.toml')}"
-        return sync_sizes(tag, args.dry_run)
+        try:
+            return sync_sizes(tag, args.dry_run)
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            sys.exit(f"website sync failed: {exc}")
     if args.version:
-        release_date = args.date or dt.date.today().isoformat()
-        return bump_version(args.version, release_date, args.dry_run)
+        return bump_version(args.version, args.date, args.dry_run)
 
     parser.print_help()
     return 2

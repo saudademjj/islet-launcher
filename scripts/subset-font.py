@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate or verify web/src/assets/fonts/fusion-pixel-12.woff2.
+"""Regenerate or verify the launcher and website Fusion Pixel subsets.
 
 Keeps printable ASCII, a few punctuation marks and every non-Latin character
 the front end shows. Run it after adding interface text:
@@ -10,12 +10,17 @@ the front end shows. Run it after adding interface text:
     # Or point to a local copy (or set FUSION_PIXEL_FONT):
     python3 scripts/subset-font.py path/to/fusion-pixel-12px-proportional-zh_hans.otf.woff2
 
-    # Verify in CI / locally that no production CJK UI characters are missing:
+    # Use the same source for the website's smaller, separate font:
+    python3 scripts/subset-font.py --site --fetch
+
+    # Verify both subsets in CI / locally, without fetching a source font:
     python3 scripts/subset-font.py --check
 
 Needs `fonttools` and `brotli`; if missing and `uv` is installed on PATH, the
 script delegates automatically to `uv run --with fonttools --with brotli`.
 """
+from __future__ import annotations
+
 import argparse
 import io
 import json
@@ -156,6 +161,33 @@ def fetch_source_font(force: bool = False) -> pathlib.Path:
     return CACHED_SOURCE
 
 
+def site_subset(argv: list[str], source: pathlib.Path | None = None) -> int:
+    """With no source, verify the checked-in website font without rebuilding it."""
+    subset, TTFont = import_fonttools(argv)
+    site = ROOT / "docs"
+    dest = site / "assets" / "fusion-pixel-12.woff2"
+    inputs = [site / "index.html", *site.glob("*.js"), *site.glob("*.css")]
+    needed = {0x00A0, 0x3000}
+    for path in inputs:
+        needed.update(ord(ch) for ch in path.read_text(encoding="utf-8") if ord(ch) >= 32)
+
+    font = TTFont(source or dest, recalcTimestamp=False)
+    if source:
+        cutter = subset.Subsetter()
+        cutter.populate(unicodes=needed)
+        cutter.subset(font)
+    missing = needed.difference(font.getBestCmap())
+    if missing:
+        print(f"missing website glyphs: {''.join(map(chr, sorted(missing)))}", file=sys.stderr)
+        print("rebuild with python3 scripts/subset-font.py --site --fetch", file=sys.stderr)
+        return 1
+    if source:
+        font.flavor = "woff2"
+        font.save(dest)
+    print(f"ok: all {len(needed)} website characters present in {dest.relative_to(ROOT)}")
+    return 0
+
+
 def check_subset(argv: list[str]) -> int:
     _, TTFont = import_fonttools(argv)
     font = TTFont(str(OUT))
@@ -195,13 +227,16 @@ def build_subset(source: pathlib.Path, argv: list[str]) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Verify or regenerate the Fusion Pixel 12px UI font subset.")
     parser.add_argument("source", nargs="?", help="Path to full Fusion Pixel 12px proportional zh_hans font file")
-    parser.add_argument("--check", action="store_true", help="Verify all production CJK UI characters are present")
+    parser.add_argument("--site", action="store_true", help="Only operate on the website font in docs/assets")
+    parser.add_argument("--check", action="store_true", help="Verify launcher and website font coverage")
     parser.add_argument("--fetch", action="store_true", help="Download and cache the official OFL source font into .cache/fonts/")
     parser.add_argument("--force", action="store_true", help="Re-download the cached source font when used with --fetch")
     args = parser.parse_args(argv)
 
     if args.check:
-        return check_subset(argv)
+        if not args.site and check_subset(argv):
+            return 1
+        return site_subset(argv)
 
     if args.source:
         source = pathlib.Path(args.source)
@@ -216,7 +251,7 @@ def main(argv: list[str]) -> int:
     if not source.exists():
         print(f"error: font source not found: {source}", file=sys.stderr)
         return 1
-    return build_subset(source, argv)
+    return site_subset(argv, source) if args.site else build_subset(source, argv)
 
 
 if __name__ == "__main__":
