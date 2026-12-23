@@ -3,6 +3,8 @@
 //! none, or one the user typed in.
 use std::sync::RwLock;
 
+use reqwest::header::HeaderValue;
+
 use crate::core::error::{AppError, AppResult};
 use crate::core::settings::{ProxyMode, Settings};
 
@@ -28,11 +30,60 @@ pub fn check(settings: &Settings) -> AppResult<()> {
     route(settings).map(|_| ())
 }
 
-/// Applies the settings' proxy to clients built from now on.
+/// Applies the settings' proxy to clients built from now on, and the
+/// player's CurseForge key to downloads that need it.
 pub fn configure(settings: &Settings) -> AppResult<()> {
     let route = route(settings)?;
+    *CURSEFORGE_KEY.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = key_header(&settings.curseforge_key);
     *ROUTE.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = route;
     Ok(())
+}
+
+/// The player's own CurseForge key, for `get`.
+static CURSEFORGE_KEY: RwLock<Option<HeaderValue>> = RwLock::new(None);
+
+/// CurseForge's download host. Since July 2026 it answers only requests that
+/// carry an API key.
+const CURSEFORGE_CDN: &str = "edge.forgecdn.net";
+
+/// A CurseForge key as a header value.
+pub(crate) fn key_header(key: &str) -> Option<HeaderValue> {
+    let mut value = HeaderValue::from_str(key.trim()).ok().filter(|value| !value.is_empty())?;
+    // Keeps it out of debug output.
+    value.set_sensitive(true);
+    Some(value)
+}
+
+/// Whether the CurseForge key belongs on a request for `url`: only on the
+/// download host itself, never on a page or mirror that merely looks like it.
+fn needs_curseforge_key(url: &reqwest::Url) -> bool {
+    url.scheme() == "https" && url.port().is_none() && url.host_str() == Some(CURSEFORGE_CDN)
+}
+
+/// A download request. Every download goes through here, so a file from
+/// CurseForge carries the player's key wherever it is needed.
+pub(crate) fn get(client: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
+    let request = client.get(url);
+    if !reqwest::Url::parse(url).is_ok_and(|url| needs_curseforge_key(&url)) {
+        return request;
+    }
+    match CURSEFORGE_KEY.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
+        Some(key) => request.header("x-api-key", key),
+        None => request,
+    }
+}
+
+/// Whether a redirect would carry the `x-api-key` header to someone else:
+/// reqwest drops only the usual credentials when the host changes.
+fn leaks_curseforge_key(from: &reqwest::Url, to: &reqwest::Url, relay_host: Option<&str>) -> bool {
+    let same_origin = from.scheme() == to.scheme() && from.host() == to.host() && from.port_or_known_default() == to.port_or_known_default();
+    let host = from.host_str().unwrap_or("");
+    let own_cdn = |url: &reqwest::Url| url.scheme() == "https" && url.port().is_none() && url.host_str().is_some_and(|host| host.ends_with(".forgecdn.net"));
+    if own_cdn(from) {
+        // CurseForge sends downloads on between its own hosts.
+        return !own_cdn(to);
+    }
+    (host == "api.curseforge.com" || relay_host == Some(host)) && !same_origin
 }
 
 /// Returns `true` when `url` targets a loopback, private, link-local, or
@@ -87,19 +138,9 @@ fn redirect_policy() -> reqwest::redirect::Policy {
         if prev.is_some_and(|u| !is_private_or_loopback_host(u)) && is_private_or_loopback_host(next) {
             return attempt.error("blocked redirect to private or loopback address");
         }
-        // Prevent custom `x-api-key` leakage across origins from CurseForge API / proxy.
-        if let Some(prev_url) = prev {
-            let prev_host = prev_url.host_str().unwrap_or("").to_ascii_lowercase();
-            let next_host = next.host_str().unwrap_or("").to_ascii_lowercase();
-            let is_cf_api = prev_host == "api.curseforge.com"
-                || cf_proxy_host.as_deref().is_some_and(|h| h == prev_host);
-            if is_cf_api
-                && (next_host != prev_host
-                    || next.scheme() != prev_url.scheme()
-                    || next.port_or_known_default() != prev_url.port_or_known_default())
-            {
-                return attempt.error("blocked cross-origin redirect on authenticated API");
-            }
+        // Prevent custom `x-api-key` leakage across origins from the CurseForge API, relay or CDN.
+        if prev.is_some_and(|prev| leaks_curseforge_key(prev, next, cf_proxy_host.as_deref())) {
+            return attempt.error("blocked cross-origin redirect on authenticated API");
         }
         attempt.follow()
     })
@@ -144,6 +185,40 @@ fn parse(text: &str) -> AppResult<reqwest::Proxy> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_curseforge_key_goes_only_to_the_download_host() {
+        let needs = |url: &str| needs_curseforge_key(&reqwest::Url::parse(url).unwrap());
+        assert!(needs("https://edge.forgecdn.net/files/4712/868/jei.jar"));
+        for other in [
+            "http://edge.forgecdn.net/files/a.jar",
+            "https://edge.forgecdn.net:8443/files/a.jar",
+            "https://edge.forgecdn.net.example.com/a.jar",
+            "https://example.com/edge.forgecdn.net/a.jar",
+            "https://edge.forgecdn.net@example.com/a.jar",
+            "https://mediafilez.forgecdn.net/files/a.jar",
+            "https://cdn.modrinth.com/a.jar",
+        ] {
+            assert!(!needs(other), "{other}");
+        }
+        assert!(key_header("  ").is_none());
+        assert!(key_header("line\nbreak").is_none());
+        assert!(key_header(" $2a$10$abc ").is_some_and(|value| value.is_sensitive() && value == "$2a$10$abc"));
+    }
+
+    #[test]
+    fn redirects_never_take_the_curseforge_key_elsewhere() {
+        let leaks = |from: &str, to: &str| leaks_curseforge_key(&reqwest::Url::parse(from).unwrap(), &reqwest::Url::parse(to).unwrap(), Some("relay.example.com"));
+        assert!(!leaks("https://edge.forgecdn.net/a", "https://mediafilez.forgecdn.net/a"));
+        assert!(leaks("https://edge.forgecdn.net/a", "https://mediafilez.forgecdn.net:8443/a"));
+        assert!(leaks("https://edge.forgecdn.net/a", "https://example.com/a"));
+        assert!(leaks("https://edge.forgecdn.net/a", "https://forgecdn.net.example.com/a"));
+        assert!(leaks("https://mediafilez.forgecdn.net/a", "https://example.com/a"));
+        assert!(leaks("https://api.curseforge.com/v1", "https://edge.forgecdn.net/a"));
+        assert!(leaks("https://relay.example.com/v1", "https://relay.example.com:444/v1"));
+        assert!(!leaks("https://api.curseforge.com/v1", "https://api.curseforge.com/v2"));
+        assert!(!leaks("https://github.com/a", "https://objects.githubusercontent.com/a"));
+    }
 
     #[test]
     fn proxy_addresses_need_a_known_scheme_and_a_port() {

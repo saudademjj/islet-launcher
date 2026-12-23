@@ -68,6 +68,7 @@
         "compression": "lzma",
         "languages": [
           "SimpChinese",
+          "TradChinese",
           "English"
         ],
         "installerIcon": "icons/icon.ico",

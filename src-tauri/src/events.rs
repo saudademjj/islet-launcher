@@ -148,8 +148,9 @@ fn handle(app: &AppHandle, aside: &mut Aside, event: UiEvent) {
     let settings = app.state::<LauncherState>().services().settings.get();
     let notification = match &event {
         UiEvent::InstallComplete { .. } => Some(islet::core::i18n::pick("游戏安装完成", "Game installation completed").to_string()),
-        UiEvent::OperationComplete(Ok(message)) => Some(message.clone()),
-        UiEvent::OperationComplete(Err(error)) | UiEvent::InstallError { error, .. } => Some(error.message.clone()),
+        UiEvent::OperationComplete { result: Ok(message), .. } => Some(message.clone()),
+        // Whoever cancelled it knows already.
+        UiEvent::OperationComplete { result: Err(error), .. } | UiEvent::InstallError { error, .. } if error.code != "cancelled" => Some(error.message.clone()),
         UiEvent::LaunchExit { success: false, .. } => Some(islet::core::i18n::pick("游戏异常退出，打开启动器查看崩溃分析", "The game crashed. Open the launcher for the crash analysis.").to_string()),
         _ => None,
     };

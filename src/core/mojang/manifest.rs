@@ -170,11 +170,11 @@ async fn fetch_manifest(client: &reqwest::Client) -> AppResult<VersionManifest> 
     if !status.is_success() {
         return Err(AppError::new(
             "manifest",
-            format!("获取 Minecraft 版本列表失败（HTTP {status}）。"),
+            crate::tr!("获取 Minecraft 版本列表失败（HTTP {status}）。", "Couldn't get the Minecraft version list (HTTP {status})."),
         ));
     }
     response.json::<VersionManifest>().await.map_err(|err| {
-        AppError::detail("manifest", "解析 Minecraft 版本列表失败。", err.to_string())
+        AppError::detail("manifest", crate::core::i18n::pick("解析 Minecraft 版本列表失败。", "Couldn't read the Minecraft version list."), err.to_string())
     })
 }
 

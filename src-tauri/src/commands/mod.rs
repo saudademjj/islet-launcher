@@ -20,11 +20,12 @@ use tauri_plugin_opener::OpenerExt;
 
 use islet::core::content::{self as core_content, ContentKind};
 use islet::core::error::{AppError, ErrorPayload};
+use islet::core::i18n::Language;
 use islet::core::manage;
 use islet::core::platform;
 use islet::core::screenshots;
 use islet::core::settings::Settings;
-use islet::services::LocalSnapshot;
+use islet::services::{LocalSnapshot, RunningWork};
 
 use crate::LauncherState;
 
@@ -95,8 +96,8 @@ async fn review_launch_options(
 /// The interface language as resolved by the page (system follows the
 /// WebView's locale); the backend writes its messages in it.
 #[tauri::command]
-pub fn set_language(english: bool) {
-    islet::core::i18n::set_english(english);
+pub fn set_language(language: Language) {
+    islet::core::i18n::set_language(language);
 }
 
 /// Quits even though work is still running (the user confirmed it).
@@ -154,22 +155,26 @@ pub struct BootstrapSnapshot {
     pub startup_launch: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_warning: Option<String>,
+    pub work: RunningWork,
 }
 
 #[tauri::command]
 pub async fn bootstrap(
     state: State<'_, LauncherState>,
-    english: Option<bool>,
+    language: Option<Language>,
     startup: Option<bool>,
 ) -> CmdResult<BootstrapSnapshot> {
-    if let Some(en) = english {
-        islet::core::i18n::set_english(en);
+    if let Some(language) = language {
+        islet::core::i18n::set_language(language);
     }
     let is_startup = startup.unwrap_or(false);
     if is_startup {
         crate::set_unsaved_changes(false);
     }
     let services = state.services();
+    // The work first: what ends in between is in the snapshot then, and the
+    // event that says so finds the work it is about.
+    let work = services.running_work();
     let snapshot = services.snapshot();
     let login_configured = !snapshot.settings.effective_client_id().trim().is_empty();
     let total_mb = platform::total_memory_mb();
@@ -190,6 +195,7 @@ pub async fn bootstrap(
         system_memory,
         startup_launch,
         install_warning,
+        work,
     })
 }
 

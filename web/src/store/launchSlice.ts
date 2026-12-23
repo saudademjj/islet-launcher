@@ -1,7 +1,7 @@
 import { call, toError } from "../api/backend";
 import type { CrashAnalysis, JavaInstallation, ServerModCheck } from "../api/types";
 import { t } from "../lib/i18n";
-import { beginOperation, storeRuntime, type Actions, type SliceGet, type SliceSet } from "./types";
+import { JAVA_DOWNLOAD, beginOperation, newInstall, storeRuntime, without, type Actions, type SliceGet, type SliceSet } from "./types";
 
 export async function beginInstall(set: SliceSet, get: SliceGet, id: string, launch: boolean): Promise<boolean> {
   const store = get();
@@ -14,7 +14,7 @@ export async function beginInstall(set: SliceSet, get: SliceGet, id: string, lau
       lastError: lastError?.instanceId === id ? null : lastError,
       installOutcome: null,
       launchAfterInstall: launch ? id : null,
-      install: { taskId, instanceId: id, stage: "metadata", done: 0, total: 0, bytes: 0, totalBytes: 0, speed: null, sample: null },
+      install: newInstall(taskId, id),
     });
     const early = storeRuntime.earlyInstallEnds.get(taskId);
     storeRuntime.earlyInstallEnds.clear();
@@ -40,12 +40,23 @@ export function startQueuedInstall(set: SliceSet, get: SliceGet) {
   void beginInstall(set, get, next.id, next.launch);
 }
 
+/** Starts the next world waiting for another launch; ones removed or started meanwhile are skipped. */
+export function startQueuedLaunch(set: SliceSet, get: SliceGet) {
+  const s = get();
+  const [next, ...rest] = s.launchQueue;
+  if (s.launchPending || !next) return;
+  set({ launchQueue: rest });
+  if (!s.instances.some((instance) => instance.id === next.id) || s.runningIds.includes(next.id)) return startQueuedLaunch(set, get);
+  void s.launchInstance(next.id, next.world, next.server, true);
+}
+
 type LaunchActionKeys =
   | "loadVersions"
   | "scanJava"
   | "downloadJava"
   | "primaryAction"
   | "stopInstance"
+  | "cancelLaunch"
   | "installInstance"
   | "unqueueInstall"
   | "cancelInstall"
@@ -79,7 +90,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
 
 
     async downloadJava(major) {
-      const state = await beginOperation(set, async () => {
+      const state = await beginOperation(set, get, JAVA_DOWNLOAD, async () => {
         const task = await get().run<string>("download_java", { major });
         return task ? { task } : null;
       });
@@ -92,6 +103,7 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
       if (!instance) return;
       // Stopping a game is never one click: unsaved progress is at stake.
       if (s.runningIds.includes(id)) return set({ modal: { kind: "stopGame", id } });
+      if (s.launchQueue.some((queued) => queued.id === id)) return set({ launchQueue: s.launchQueue.filter((queued) => queued.id !== id) });
       // Several worlds may run at once; one launch is prepared at a time.
       if (s.install?.instanceId === id || s.launchPending) return;
       // Pressed again while waiting, it leaves the queue, the way a running game stops.
@@ -126,6 +138,18 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
           get().toastError(error);
         },
       );
+    },
+
+    cancelLaunch(id) {
+      const s = get();
+      if (s.launchPending !== id || s.stopping.includes(id)) return;
+      // The launch then ends with a "cancelled" launchError.
+      set({ stopping: [...s.stopping, id] });
+      void call("stop_instance", { id, force: false }).catch((error) => {
+        set({ stopping: get().stopping.filter((other) => other !== id) });
+        // It may have failed on its own in the meantime, which was reported.
+        if (get().launchPending === id) get().toastError(error);
+      });
     },
 
     async installInstance(id, launch = false) {
@@ -164,16 +188,27 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
           return;
         }
       }
+      // One launch is prepared at a time: the page can show and cancel one.
+      const { launchPending, launchQueue } = get();
+      if (launchPending) {
+        if (launchPending === id) return;
+        set({ launchQueue: [...launchQueue.filter((queued) => queued.id !== id), { id, world, server }] });
+        const name = get().instances.find((i) => i.id === id)?.name ?? t("世界", "World");
+        get().toast(t(`「${name}」会在当前启动完成后开始`, `"${name}" starts after the current launch`));
+        return;
+      }
       // Set pending state before the command so a fast launchStarted or
       // launchError event cannot be overwritten by the code after the await.
       const token = get().launchToken + 1;
       const lastError = get().lastError;
+      storeRuntime.resumedLaunch = null;
       set({
         stopping: get().stopping.filter((other) => other !== id),
         launchSince: { ...get().launchSince, [id]: Date.now() },
         launchToken: token,
         lastError: lastError?.instanceId === id ? null : lastError,
         launchPending: id,
+        launchStage: null,
         logs: [],
         logsInstance: id,
       });
@@ -183,9 +218,18 @@ export function createLaunchSlice(set: SliceSet, get: SliceGet): Pick<Actions, L
         // Only clear state that belongs to this attempt. If the event already
         // moved the run on, it has handled (and reported) the failure itself.
         if (get().launchToken !== token || get().launchPending !== id) return;
-        const { [id]: _failed, ...launchSince } = get().launchSince;
-        set({ launchPending: null, launchSince, logs: [], logsInstance: null });
-        get().toastError(error);
+        set({
+          launchPending: null,
+          launchStage: null,
+          stopping: get().stopping.filter((other) => other !== id),
+          launchSince: without(get().launchSince, id),
+          logs: [],
+          logsInstance: null,
+        });
+        const { code } = toError(error);
+        if (code === "cancelled") get().toast(t("已取消启动", "Launch cancelled"));
+        else get().toastError(error);
+        startQueuedLaunch(set, get);
       }
     },
 

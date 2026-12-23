@@ -28,6 +28,7 @@ pub mod options;
 pub mod p2p;
 pub mod paths;
 pub mod platform;
+pub mod process;
 pub mod screenshots;
 pub mod remote;
 pub mod server_mods;

@@ -2,7 +2,7 @@ import type { Instance, LocalMod } from "../../api/types";
 import { Button, Notice } from "../../components/ui";
 import { loaderLabel } from "../../lib/format";
 import { t } from "../../lib/i18n";
-import { usePick, useStore } from "../../store";
+import { useStore } from "../../store";
 
 /** Paper and Purpur take plugins where other servers take mods. */
 export const isPluginServer = (loader: string) => loader === "paper" || loader === "purpur";
@@ -15,16 +15,16 @@ export function NeedsLoader() {
   );
 }
 
-/** The running download or file operation, with a way to cancel it. */
-export function OperationLine() {
-  const s = usePick((s) => ({ task: s.operationTask, busy: s.fileBusy }));
-  if (!s.task || !s.busy) return null;
+/** The world's running download, with a way to cancel it. */
+export function OperationLine({ id }: { id: string }) {
+  const operation = useStore((s) => s.operations[id]);
+  if (!operation?.task) return null;
   return (
     <div className="row muted" style={{ fontSize: "var(--text-sm)" }}>
       <span className="spinner" />{t(" 正在下载文件…", " Downloading files…")}
       <div className="spacer" />
-      <Button size="sm" variant="danger-ghost" onClick={() => void useStore.getState().run("cancel_task", { taskId: s.task })}>
-        {t("取消", "Cancel")}
+      <Button size="sm" variant="danger-ghost" disabled={operation.cancelling} onClick={() => useStore.getState().cancelOperation(id)}>
+        {operation.cancelling ? t("正在取消…", "Cancelling…") : t("取消", "Cancel")}
       </Button>
     </div>
   );

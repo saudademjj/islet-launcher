@@ -7,7 +7,7 @@ import { formatBytes, formatRelative } from "../../lib/format";
 import { t } from "../../lib/i18n";
 import { normal } from "../../lib/motion";
 import { useWorlds } from "../../lib/worlds";
-import { usePick } from "../../store";
+import { usePick, isBusy } from "../../store";
 
 /** Pure singleplayer saves view; world-level backup/export/repair live under Tools. */
 export function SavesTab({ instance, onOpenTools }: { instance: Instance; onOpenTools: () => void }) {
@@ -18,7 +18,7 @@ export function SavesTab({ instance, onOpenTools }: { instance: Instance; onOpen
     openModal: s.openModal,
     chooseFiles: s.chooseFiles,
     fileOperation: s.fileOperation,
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, instance.id),
     account: s.settings.activeAccountId,
     busy: s.runningIds.includes(instance.id) || s.launchPending != null || s.install?.instanceId === instance.id,
   }));

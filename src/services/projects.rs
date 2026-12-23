@@ -3,6 +3,7 @@
 //! to upload or deployed over SSH. They live with the worlds but are never
 //! installed or played.
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -19,23 +20,22 @@ pub(super) fn not_playable() -> AppError {
 }
 
 impl AppServices {
-    pub fn create_server_project(&self, name: &str, version_id: &str, loader: &str) -> AppResult<Instance> {
-        self.ensure_storage_idle()?;
+    pub fn create_server_project(self: &Arc<Self>, name: &str, version_id: &str, loader: &str) -> AppResult<Instance> {
         if !SERVER_LOADERS.contains(&loader) {
             return Err(AppError::new("loader", pick("暂不支持这种服务端。", "This kind of server isn't supported.")));
         }
         if !crate::core::fabric::valid_version(version_id) {
             return Err(AppError::new("version", pick("请选择 Minecraft 版本。", "Choose a Minecraft version.")));
         }
-        let mut instance = self.instances.create(name, version_id, "release")?;
+        let (mut instance, _busy) = self.create_busy(name, version_id, "release")?;
         instance.loader = loader.to_string();
         instance.server = Some(ServerProject::default());
         self.instances.update(&instance)?;
         Ok(instance)
     }
 
-    pub fn configure_server_project(&self, id: &str, name: &str, version_id: &str, loader: &str, project: ServerProject) -> AppResult<Instance> {
-        self.ensure_idle(id)?;
+    pub fn configure_server_project(self: &Arc<Self>, id: &str, name: &str, version_id: &str, loader: &str, project: ServerProject) -> AppResult<Instance> {
+        let _busy = self.claim(id)?;
         self.instances.configure_server(id, name, version_id, loader, project)
     }
 

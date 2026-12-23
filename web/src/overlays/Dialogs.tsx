@@ -11,11 +11,11 @@ import { SceneHeader } from "../components/SceneHeader";
 import { ShareLogButton } from "../components/ShareLog";
 import { formatPlayTime, formatRelative, loaderLabel } from "../lib/format";
 import { call } from "../api/backend";
-import { usePick, useStore } from "../store";
+import { usePick, useStore, anyBusy } from "../store";
 import { t } from "../lib/i18n";
 
 export function RecycleBin() {
-  const s = usePick((s) => ({ recycled: s.recycled, fileBusy: s.fileBusy, closeModal: s.closeModal, fileOperation: s.fileOperation, open: s.open }));
+  const s = usePick((s) => ({ recycled: s.recycled, fileBusy: anyBusy(s), closeModal: s.closeModal, fileOperation: s.fileOperation, open: s.open }));
   // Deleting for good takes a second click on the same button.
   const [confirm, setConfirm] = useState<string | null>(null);
   return (
@@ -207,6 +207,7 @@ export function StopGame({ id }: { id: string }) {
 export function QuitConfirm() {
   const closeModal = useStore((s) => s.closeModal);
   const playing = useStore((s) => s.runningIds.length > 0 || s.launchPending);
+  const backingUp = useStore((s) => s.finishing.length > 0);
   const seed = useStore((s) => s.settings.activeInstanceId ?? "launcher");
   const [waiting, setWaiting] = useState(false);
   const waitAndQuit = async () => {
@@ -244,6 +245,7 @@ export function QuitConfirm() {
     >
       <ul className="facts-list">
         <li>{playing ? t("游戏仍在运行。", "A game is still running.") : t("立即退出将中断进行中的任务。", "Quit now cancels active tasks.")}</li>
+        {backingUp && <li>{t("刚结束的游戏还在备份存档。", "Saves from the game that just ended are still being backed up.")}</li>}
       </ul>
     </Modal>
   );

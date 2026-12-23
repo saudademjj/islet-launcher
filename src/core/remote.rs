@@ -19,6 +19,9 @@ use crate::core::paths::AppPaths;
 /// The control script, uploaded beside the server.
 pub const SCRIPT: &str = include_str!("remote/islet.sh");
 
+/// What puts an uploaded server in place, see `Deploy`.
+const DEPLOY: &str = include_str!("remote/deploy.sh");
+
 /// Normalizes a Unix shell script so it always uses LF (`\n`) line endings.
 fn normalize_unix_script(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
@@ -471,6 +474,11 @@ pub struct Probe {
     pub java: Option<(String, u32)>,
     /// The control script is already there.
     pub deployed: bool,
+    /// The game version of the server there, when it was uploaded by a
+    /// launcher that notes it.
+    pub version: Option<String>,
+    /// Which server is there, for `Deploy::new`.
+    pub seen: String,
     pub free_mb: Option<u64>,
 }
 
@@ -484,9 +492,10 @@ pub fn probe_script(dir: &str) -> String {
     format!(
         r#"cd "$HOME"; D={dir}
 echo "os=$(uname -s)"; echo "arch=$(uname -m)"; echo "uid=$(id -u)"
-for c in tar curl wget sha256sum setsid mkfifo crontab systemctl; do command -v $c >/dev/null 2>&1 && echo "has=$c"; done
+for c in tar curl wget sha256sum setsid flock mkfifo crontab systemctl; do command -v $c >/dev/null 2>&1 && echo "has=$c"; done
 for j in "$D/java/bin/java" java; do v=$("$j" -version 2>&1 | head -n 1) && echo "java=$j|$v"; done
-[ -f "$D/islet.sh" ] && echo "deployed=1"
+[ -f "$D/islet.sh" ] && s=1 || s=0
+echo "seen=$s $({{ cd "$D" 2>/dev/null && cat .islet/last {VERSION_FILE} islet.sh start.sh 2>/dev/null; }} | cksum) $(head -n 1 "$D/{VERSION_FILE}" 2>/dev/null)"
 p="$D"; while [ ! -d "$p" ]; do p=$(dirname "$p"); done; echo "free=$(df -Pk "$p" | awk 'NR==2 {{print $4}}')"
 true"#,
         dir = quote(dir)
@@ -515,7 +524,14 @@ pub fn parse_probe(text: &str) -> Probe {
                     probe.java = java_major(version).map(|major| (path.to_string(), major));
                 }
             }
-            "deployed" => probe.deployed = true,
+            // All from one line, which the switch compares: nothing in it can
+            // be of another moment than the rest without being noticed.
+            "seen" => {
+                let mut parts = value.splitn(4, ' ');
+                probe.deployed = parts.next() == Some("1");
+                probe.version = parts.nth(2).map(str::trim).filter(|version| !version.is_empty()).map(str::to_string);
+                probe.seen = value.to_string();
+            }
             "free" => probe.free_mb = value.trim().parse::<u64>().ok().map(|kb| kb / 1024),
             _ => {}
         }
@@ -578,24 +594,181 @@ pub fn pack(source: &Path, archive: &Path, update: bool) -> AppResult<u64> {
     Ok(std::fs::metadata(archive)?.len())
 }
 
-/// The shell lines that unpack an upload into the server folder. An update
-/// replaces the mods and plugins outright, so removed ones go too.
-pub fn unpack_script(dir: &str, update: bool) -> String {
-    let clear = if update { "rm -rf mods && rm -f plugins/*.jar && " } else { "" };
-    format!("cd \"$HOME\" && mkdir -p {d} && cd {d} && {clear}tar -xzf - && chmod +x start.sh islet.sh", d = quote(dir))
+/// The game version of an uploaded server, in its folder.
+pub const VERSION_FILE: &str = ".islet/version";
+
+/// Finishes an upload that was cut off while its files changed places, as
+/// when the host lost power: that one's own script knows how. Fails while
+/// another one is at it, which says `UPLOAD_BUSY`.
+pub fn recover_script(dir: &str) -> String {
+    let lines = format!(
+        r#"[ -d {dir} ] || exit 0
+cd {dir} || exit 1
+[ -f .islet/switching ] || exit 0
+task=$(cat .islet/switching)
+case "$task" in ''|*[!0-9a-f]*) echo "nothing says which upload was interrupted" >&2; exit 1 ;; esac
+sh ".islet/deploy-$task/worker" recover"#,
+        dir = quote(dir)
+    );
+    format!("cd \"$HOME\" && sh -c {}", quote(&lines))
 }
 
-/// Settings the launcher manages in `server.properties` and beside it.
+pub const UPLOAD_BUSY: &str = "another upload is being put in place";
+
+/// How a switch ended, see `deploy.sh`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ended {
+    /// The new server has started.
+    Ok,
+    /// Everything is as before.
+    Failed,
+    /// The same, because the player asked for it.
+    Cancelled,
+    /// The old server couldn't be put back.
+    Stuck,
+    /// It was cut off; `recover_script` finishes it.
+    Gone,
+}
+
+/// How far a switch is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Switch {
+    pub stage: String,
+    /// The copy of the world it made.
+    pub backup: Option<String>,
+    /// How much of that is there yet, in KB.
+    pub copied: u64,
+    pub ended: Option<Ended>,
+    /// The stage that led to the end, and what it said.
+    pub at: String,
+    pub detail: String,
+}
+
+pub fn parse_switch(text: &str) -> Switch {
+    let mut switch = Switch::default();
+    let mut lines = text.lines();
+    for line in lines.by_ref() {
+        match line.split_once('=') {
+            Some(("stage", value)) => switch.stage = value.to_string(),
+            Some(("backup", value)) => switch.backup = backup_name(value).ok().map(str::to_string),
+            Some(("copied", value)) => switch.copied = value.trim().parse().unwrap_or(0),
+            Some(("ended", value)) => {
+                switch.ended = match value {
+                    "ok" => Some(Ended::Ok),
+                    "failed" => Some(Ended::Failed),
+                    "cancelled" => Some(Ended::Cancelled),
+                    "gone" => Some(Ended::Gone),
+                    _ => Some(Ended::Stuck),
+                }
+            }
+            Some(("at", value)) => {
+                switch.at = value.to_string();
+                break;
+            }
+            _ => {}
+        }
+    }
+    switch.detail = lines.collect::<Vec<_>>().join("\n");
+    switch
+}
+
+/// One upload of a server to its folder on the host: the shell lines for
+/// each step, all in `deploy.sh`. The server that runs there is left alone
+/// up to `begin`, so everything before that can end at any point; from there
+/// on the host does the rest by itself.
+pub struct Deploy {
+    dir: String,
+    /// Names the folder this upload works in, so two never share one.
+    task: String,
+    update: bool,
+    seen: String,
+}
+
+impl Deploy {
+    /// For the folder as `probe` found it: an update when a server is there
+    /// already. The switch is refused if that has changed by then.
+    pub fn new(dir: &str, probe: &Probe) -> Self {
+        Self { dir: dir.to_string(), task: uuid::Uuid::new_v4().simple().to_string(), update: probe.deployed, seen: probe.seen.clone() }
+    }
+
+    fn script(&self, backup: bool, call: &str) -> String {
+        format!("TASK={} UPDATE={} BACKUP={} SEEN={}\n{}\n{call}\n", self.task, u8::from(self.update), u8::from(backup), quote(&self.seen), normalize_unix_script(DEPLOY))
+    }
+
+    /// In a shell of its own: the login shell may not be a POSIX one.
+    fn lines(&self, enter: &str, call: &str) -> String {
+        format!("cd \"$HOME\" && sh -c {}", quote(&format!("{enter}\n{}", self.script(false, call))))
+    }
+
+    fn step(&self, call: &str) -> String {
+        self.lines(&format!("mkdir -p {d} && cd {d} || exit 1", d = quote(&self.dir)), call)
+    }
+
+    /// A step that has nothing to do when the folder isn't there.
+    fn if_there(&self, call: &str) -> String {
+        self.lines(&format!("[ -d {d} ] || exit 0\ncd {d} || exit 1", d = quote(&self.dir)), call)
+    }
+
+    /// Fetches the Java with this SHA-256 from the first address that has it.
+    pub fn fetch_java(&self, sha256: &str, urls: &[String]) -> String {
+        let urls: Vec<String> = urls.iter().map(|url| quote(url)).collect();
+        self.step(&format!("fetch_java {} {}", quote(sha256), urls.join(" ")))
+    }
+
+    /// Takes a Java archive as its input.
+    pub fn receive_java(&self) -> String {
+        self.step("receive_java")
+    }
+
+    /// Takes the server's archive, `size` bytes, as its input.
+    pub fn receive(&self, size: u64) -> String {
+        self.step(&format!("receive {size}"))
+    }
+
+    pub fn unpack(&self) -> String {
+        self.step("unpack")
+    }
+
+    /// Lets the host stop the server, copy its world if `backup` is set (a
+    /// new game version converts it for good), move the new files in, run
+    /// `configure` in the server's folder and start the new server; or have
+    /// the old one back if any of that fails.
+    pub fn begin(&self, backup: bool, configure: &str) -> String {
+        let worker = format!("cd \"$(dirname \"$0\")/../..\" || exit 1\n{}", self.script(backup, "\"$@\""));
+        self.step(&format!(
+            "printf %s {} > \"$W/configure\" && printf %s {} > \"$W/worker\" && begin",
+            quote(&format!("{configure}\n")),
+            quote(&worker)
+        ))
+    }
+
+    /// How far that is, for `parse_switch`. With `cancel` it is asked to
+    /// leave the old server, which is heeded until the files change places.
+    pub fn look(&self, cancel: bool) -> String {
+        self.step(if cancel { "cancel\nlook" } else { "look" })
+    }
+
+    /// Clears away what this upload left.
+    pub fn discard(&self) -> String {
+        self.if_there("discard")
+    }
+}
+
+/// Settings the launcher manages in `server.properties` and beside it, for
+/// the server's folder.
 pub fn configure_script(target: &Target) -> String {
     format!(
-        "{cd}&& sh islet.sh set-prop server-port {port} && sh islet.sh set-prop online-mode true && echo {keep} > .islet/keep && sh islet.sh memory {memory} && sh islet.sh schedule {autostart} {backup}",
-        cd = cd(&target.dir),
+        "sh islet.sh set-prop server-port {port} && sh islet.sh set-prop online-mode true && echo {keep} > .islet/keep && sh islet.sh memory {memory}",
         port = target.game_port,
         keep = target.keep_backups.clamp(1, 100),
         memory = target.memory_mb,
-        autostart = u8::from(target.autostart),
-        backup = u8::from(target.daily_backup),
     )
+}
+
+/// Starting at boot and the nightly backup, for the server's folder. Prints
+/// "none" on a host that has neither cron nor systemd for it.
+pub fn schedule_script(target: &Target) -> String {
+    format!("sh islet.sh schedule {} {}", u8::from(target.autostart), u8::from(target.daily_backup))
 }
 
 /// The newest backup's name, checked to be one the script wrote.
@@ -730,7 +903,638 @@ mod tests {
         };
         assert_eq!(names(false), ["mods/a.jar", "server.properties", "start.sh", "world/level.dat"]);
         assert_eq!(names(true), ["mods/a.jar", "start.sh"]);
-        assert!(unpack_script("islet/survival", false).starts_with("cd \"$HOME\" && mkdir -p 'islet/survival' && cd 'islet/survival'"));
+    }
+
+    /// The deploy script itself, run by this computer's shell. It needs the
+    /// commands a Linux host has.
+    #[cfg(target_os = "linux")]
+    mod deploying {
+        use std::collections::BTreeMap;
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::PathBuf;
+        use std::process::{Command, Output, Stdio};
+        use std::time::Instant;
+
+        use super::*;
+
+        const DIR: &str = "servers/it's here";
+
+        struct Host(tempfile::TempDir);
+
+        impl Drop for Host {
+            fn drop(&mut self) {
+                let _ = self.run(&here("sh islet.sh stop"), Stdio::null());
+            }
+        }
+
+        /// A command in the server's folder.
+        fn here(call: &str) -> String {
+            format!("{}&& {call}", cd(DIR))
+        }
+
+        impl Host {
+            fn new() -> Self {
+                Self(tempfile::tempdir().unwrap())
+            }
+
+            fn dir(&self) -> PathBuf {
+                self.0.path().join(DIR)
+            }
+
+            fn run(&self, script: &str, input: Stdio) -> Output {
+                // Programs in bin/ go first, to stand in for the system's.
+                let path = format!("{}:{}", self.0.path().join("bin").display(), std::env::var("PATH").unwrap());
+                Command::new("/bin/sh").arg("-c").arg(script).env("HOME", self.0.path()).env("PATH", path).stdin(input).output().unwrap()
+            }
+
+            fn fails(&self, script: &str) -> String {
+                let output = self.run(script, Stdio::null());
+                assert!(!output.status.success(), "{output:?}");
+                String::from_utf8(output.stderr).unwrap()
+            }
+
+            fn ok(&self, script: &str) -> String {
+                let output = self.run(script, Stdio::null());
+                assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+                String::from_utf8(output.stdout).unwrap()
+            }
+
+            fn write(&self, files: &[(&str, &str)]) {
+                write(&self.dir(), files);
+            }
+
+            fn running(&self) -> bool {
+                parse_state(&self.ok(&here("sh islet.sh status"))).running
+            }
+
+            /// Every file in the server's folder, but for the uploads and
+            /// what running the server writes.
+            fn files(&self) -> BTreeMap<String, String> {
+                fn walk(root: &Path, dir: &Path, into: &mut BTreeMap<String, String>) {
+                    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                        let path = entry.path();
+                        let name = path.strip_prefix(root).unwrap().display().to_string();
+                        if ["deploy-", "server.pid", "console.in", "lock", "last", "switching"].iter().any(|own| name.starts_with(&format!(".islet/{own}"))) || name.starts_with("logs") || name.starts_with("backups") {
+                            continue;
+                        }
+                        if path.is_dir() {
+                            walk(root, &path, into);
+                        } else {
+                            into.insert(name, std::fs::read_to_string(&path).unwrap());
+                        }
+                    }
+                }
+                let mut files = BTreeMap::new();
+                walk(&self.dir(), &self.dir(), &mut files);
+                files
+            }
+
+            /// Packs a server and gets it to the host.
+            fn receive(&self, files: &[(&str, &str)], update: bool) -> Deploy {
+                let work = tempfile::tempdir().unwrap();
+                let (build, archive) = (work.path().join("build"), work.path().join("a.tar.gz"));
+                write(&build, files);
+                write(&build, &[("islet.sh", &script())]);
+                let size = pack(&build, &archive, update).unwrap();
+                let probe = parse_probe(&self.ok(&probe_script(DIR)));
+                assert_eq!(probe.deployed, update);
+                let upload = Deploy::new(DIR, &probe);
+                assert!(!self.run(&upload.receive(size + 1), std::fs::File::open(&archive).unwrap().into()).status.success(), "a short upload is refused");
+                assert!(self.run(&upload.receive(size), std::fs::File::open(&archive).unwrap().into()).status.success());
+                upload
+            }
+
+            /// Ready for the switch.
+            fn upload(&self, files: &[(&str, &str)], update: bool) -> Deploy {
+                let upload = self.receive(files, update);
+                self.ok(&upload.unpack());
+                upload
+            }
+
+            /// Waits for the switch to end.
+            fn watch(&self, upload: &Deploy) -> Switch {
+                let asked = Instant::now();
+                loop {
+                    let switch = parse_switch(&self.ok(&upload.look(false)));
+                    if switch.ended.is_some() {
+                        return switch;
+                    }
+                    assert!(asked.elapsed() < Duration::from_secs(60), "{switch:?}");
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+
+            fn switch(&self, upload: &Deploy, backup: bool, configure: &str) -> Switch {
+                self.ok(&upload.begin(backup, configure));
+                self.watch(upload)
+            }
+
+            fn work(&self, upload: &Deploy) -> PathBuf {
+                self.dir().join(format!(".islet/deploy-{}", upload.task))
+            }
+
+            fn uploads_left(&self) -> usize {
+                std::fs::read_dir(self.dir().join(".islet")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("deploy-")).count()
+            }
+        }
+
+        fn write(root: &Path, files: &[(&str, &str)]) {
+            for (name, text) in files {
+                let path = root.join(name);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+        }
+
+        const SERVER_1: &str = "# first\nwhile read -r line; do [ \"$line\" = stop ] && exit 0; done\n";
+        const SERVER_2: &str = "# second\nwhile read -r line; do [ \"$line\" = stop ] && exit 0; done\n";
+        const FIRST: &[(&str, &str)] = &[
+            ("start.sh", SERVER_1), ("server.properties", "motd=first\n"), ("mods/a b.jar", "a1"), ("mods/gone.jar", "x"),
+            ("plugins/old.jar", "x"), ("config/same.toml", "s"), ("config/deep/changed.toml", "1"), ("libraries/lib.jar", "l"),
+            ("world/level.dat", "w"), (VERSION_FILE, "1.20.1\n"),
+        ];
+        const SECOND: &[(&str, &str)] = &[
+            ("start.sh", SERVER_2), ("server.properties", "motd=second\n"), ("mods/a b.jar", "a2"), ("plugins/new.jar", "n"),
+            ("config/same.toml", "s"), ("config/deep/changed.toml", "2"), ("libraries/lib.jar", "l"), ("libraries/extra/more.jar", "m"),
+            ("world/level.dat", "never"), (VERSION_FILE, "1.21\n"),
+        ];
+
+        /// A host with a server that runs.
+        fn installed() -> Host {
+            let host = Host::new();
+            assert!(!parse_probe(&host.ok(&probe_script(DIR))).deployed);
+            host.ok(&recover_script(DIR));
+            assert!(!host.dir().exists(), "looking around makes nothing");
+            let first = host.upload(FIRST, false);
+            assert!(host.files().is_empty(), "nothing is in place before the switch");
+            let switch = host.switch(&first, false, "sh islet.sh set-prop server-port 25570");
+            assert_eq!((switch.ended, switch.backup), (Some(Ended::Ok), None), "{}", switch.detail);
+            host.ok(&first.discard());
+            assert_eq!(host.uploads_left(), 0);
+            assert!(host.running());
+            let files = host.files();
+            for (name, text) in FIRST.iter().filter(|(name, _)| *name != "server.properties") {
+                assert_eq!(files[*name], *text, "{name}");
+            }
+            // What the host adds by itself.
+            host.write(&[("config/host.toml", "h"), ("plugins/Data/keep.jar", "k"), ("java/bin/java", "17"), ("ops.json", "[]")]);
+            host
+        }
+
+        /// The old server is whole and runs, and nothing waits any more.
+        fn as_before(host: &Host, before: &BTreeMap<String, String>) {
+            assert_eq!(host.files(), *before);
+            assert!(host.running());
+            assert!(!host.dir().join(".islet/switching").exists());
+        }
+
+        #[test]
+        fn an_update_replaces_what_it_brings_and_keeps_the_rest() {
+            let host = installed();
+            let probe = parse_probe(&host.ok(&probe_script(DIR)));
+            assert!(probe.deployed && probe.version.as_deref() == Some("1.20.1"), "{probe:?}");
+            let before = host.files();
+            let second = host.upload(SECOND, true);
+            // A Java that runs, as an archive with one folder around it.
+            let work = tempfile::tempdir().unwrap();
+            write(work.path(), &[("jdk/bin/java", "#!/bin/sh\nexit 0\n")]);
+            std::fs::set_permissions(work.path().join("jdk/bin/java"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            let archive = work.path().join("jre.tar.gz");
+            assert!(Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(work.path()).arg("jdk").status().unwrap().success());
+            assert!(host.run(&second.receive_java(), std::fs::File::open(&archive).unwrap().into()).status.success());
+            as_before(&host, &before);
+
+            let switch = host.switch(&second, true, "true");
+            assert_eq!(switch.ended, Some(Ended::Ok), "{switch:?}");
+            let copy = switch.backup.expect("a copy of the world");
+            assert!(host.running() && host.dir().join(&copy).is_file());
+            host.ok(&second.discard());
+            let files = host.files();
+            for (name, text) in [
+                ("start.sh", SERVER_2), ("server.properties", "motd=first\nserver-port=25570\n"), ("mods/a b.jar", "a2"), ("plugins/new.jar", "n"),
+                ("plugins/Data/keep.jar", "k"), ("config/same.toml", "s"), ("config/deep/changed.toml", "2"), ("config/host.toml", "h"),
+                ("libraries/extra/more.jar", "m"), ("world/level.dat", "w"), ("ops.json", "[]"), ("java/bin/java", "#!/bin/sh\nexit 0\n"),
+                (VERSION_FILE, "1.21\n"),
+            ] {
+                assert_eq!(files.get(name).map(String::as_str), Some(text), "{name}");
+            }
+            assert!(!files.contains_key("mods/gone.jar") && !files.contains_key("plugins/old.jar"), "{files:?}");
+            assert_eq!(host.uploads_left(), 0);
+        }
+
+        #[test]
+        fn an_update_that_fails_puts_everything_back() {
+            let host = installed();
+            let before = host.files();
+            // One of the files to move isn't there, with others moved already.
+            let second = host.upload(SECOND, true);
+            std::fs::remove_file(host.work(&second).join("new/config/deep/changed.toml")).unwrap();
+            let switch = host.switch(&second, false, "true");
+            assert_eq!((switch.ended, switch.at.as_str()), (Some(Ended::Failed), "replace"), "{switch:?}");
+            assert!(switch.detail.contains("changed.toml"), "{switch:?}");
+            as_before(&host, &before);
+            host.ok(&second.discard());
+
+            // Setting the server up fails after the files changed places.
+            let third = host.upload(SECOND, true);
+            let configure = "sh islet.sh set-prop motd edited && echo 3 > .islet/keep && echo edited >> start.sh && mkdir -p mods/made && rm -r mods && mkdir mods && echo no >&2 && false";
+            let switch = host.switch(&third, false, configure);
+            assert_eq!((switch.ended, switch.at.as_str(), switch.detail.as_str()), (Some(Ended::Failed), "configure", "no"));
+            as_before(&host, &before);
+            host.ok(&third.discard());
+
+            // The new server doesn't start.
+            let last = host.upload(SECOND, true);
+            let switch = host.switch(&last, false, "rm start.sh");
+            assert_eq!((switch.ended, switch.at.as_str()), (Some(Ended::Failed), "start"), "{switch:?}");
+            as_before(&host, &before);
+            host.ok(&last.discard());
+            assert_eq!(host.uploads_left(), 0);
+        }
+
+        #[test]
+        fn a_first_upload_that_fails_leaves_no_server() {
+            let host = Host::new();
+            let first = host.upload(FIRST, false);
+            let switch = host.switch(&first, false, "echo 3 > .islet/keep; false");
+            assert_eq!(switch.ended, Some(Ended::Failed), "{switch:?}");
+            host.ok(&first.discard());
+            assert!(host.files().is_empty(), "{:?}", host.files());
+            assert!(!parse_probe(&host.ok(&probe_script(DIR))).deployed);
+        }
+
+        #[test]
+        fn what_could_not_be_put_back_is_tried_again() {
+            let host = installed();
+            let before = host.files();
+            let second = host.upload(SECOND, true);
+            let deep = host.dir().join("config/deep");
+            // The other files are back by the time this one can't be moved.
+            let switch = host.switch(&second, false, "chmod 555 config/deep && false");
+            assert_eq!(switch.ended, Some(Ended::Stuck), "{switch:?}");
+            assert_eq!(host.files()["mods/a b.jar"], "a1");
+            host.ok(&second.discard());
+            host.fails(&recover_script(DIR));
+            host.fails(&here("sh islet.sh start"));
+            assert_eq!(host.files()["mods/a b.jar"], "a1", "what is back stays");
+            std::fs::set_permissions(&deep, std::fs::Permissions::from_mode(0o755)).unwrap();
+            host.ok(&recover_script(DIR));
+            as_before(&host, &before);
+            host.ok(&second.discard());
+            assert_eq!(host.uploads_left(), 0);
+        }
+
+        #[test]
+        fn a_switch_cut_off_is_finished_later() {
+            let host = installed();
+            let before = host.files();
+            // The host kills it: at the next upload the old server is back.
+            let second = host.upload(SECOND, true);
+            let other = host.upload(SECOND, true);
+            assert_eq!(host.switch(&second, false, "kill -9 $PPID").ended, Some(Ended::Gone));
+            assert_eq!(host.files()["mods/a b.jar"], "a2");
+            let refused = host.switch(&other, false, "true");
+            assert_eq!((refused.ended, refused.at.as_str()), (Some(Ended::Failed), "lock"), "{refused:?}");
+            assert_eq!(host.files()["mods/a b.jar"], "a2", "the other one's files stay");
+            host.ok(&recover_script(DIR));
+            as_before(&host, &before);
+            assert_eq!(host.watch(&second).ended, Some(Ended::Failed));
+            // It was made for the server before all that.
+            let refused = host.switch(&other, false, "true");
+            assert_eq!((refused.ended, refused.at.as_str()), (Some(Ended::Failed), "changed"), "{refused:?}");
+            as_before(&host, &before);
+
+            // The host restarts: so does the old server.
+            let third = host.upload(SECOND, true);
+            assert_eq!(host.switch(&third, false, "kill -9 $PPID").ended, Some(Ended::Gone));
+            host.ok(&here("sh islet.sh start"));
+            as_before(&host, &before);
+
+            // Cut off when the new server had started: that one stays.
+            let last = host.upload(SECOND, true);
+            assert_eq!(host.switch(&last, false, "true").ended, Some(Ended::Ok));
+            for noted in [true, false] {
+                // Its process may not have been noted before the power cut.
+                if !noted {
+                    host.ok(&here("sh islet.sh stop"));
+                }
+                std::fs::remove_file(host.work(&last).join("result")).unwrap();
+                std::fs::write(host.dir().join(".islet/switching"), format!("{}\n", last.task)).unwrap();
+                assert_eq!(host.watch(&last).ended, Some(Ended::Gone));
+                host.ok(&if noted { recover_script(DIR) } else { here("sh islet.sh start") });
+                assert_eq!(host.watch(&last).ended, Some(Ended::Ok));
+                assert!(host.running() && host.files()["mods/a b.jar"] == "a2");
+            }
+        }
+
+        #[test]
+        fn a_stop_that_goes_on_after_the_switch_was_killed_is_waited_for() {
+            let host = Host::new();
+            let slow = "while read -r line; do [ \"$line\" = stop ] && sleep 6 && exit 0; done\n";
+            let first = host.upload(&[("start.sh", slow), ("mods/a.jar", "1")], false);
+            assert_eq!(host.switch(&first, false, "true").ended, Some(Ended::Ok));
+            host.ok(&first.discard());
+            let before = host.files();
+            let second = host.upload(SECOND, true);
+            host.ok(&second.begin(false, "true"));
+            while !host.work(&second).join("ran").exists() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            let killed = Command::new("pkill").arg("-9").arg("-f").arg(format!("^sh .*{}/worker", second.task)).status().unwrap();
+            assert!(killed.success());
+            // The old server still runs, but not for long.
+            assert!(host.fails(&recover_script(DIR)).contains(UPLOAD_BUSY));
+            let asked = Instant::now();
+            while !host.run(&recover_script(DIR), Stdio::null()).status.success() {
+                assert!(asked.elapsed() < Duration::from_secs(30));
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            as_before(&host, &before);
+        }
+
+        #[test]
+        fn two_first_uploads_do_not_replace_each_other() {
+            let host = Host::new();
+            let (one, other) = (host.upload(FIRST, false), host.upload(SECOND, false));
+            assert_eq!(host.switch(&one, false, "true").ended, Some(Ended::Ok));
+            host.write(&[("world/level.dat", "played")]);
+            let before = host.files();
+            let refused = host.switch(&other, false, "true");
+            assert_eq!((refused.ended, refused.at.as_str()), (Some(Ended::Failed), "changed"), "{refused:?}");
+            as_before(&host, &before);
+        }
+
+        #[test]
+        fn a_server_seen_half_in_place_is_not_taken_for_none() {
+            let host = Host::new();
+            let (one, mut other) = (host.upload(FIRST, false), host.upload(SECOND, false));
+            assert_eq!(host.switch(&one, false, "true").ended, Some(Ended::Ok));
+            let before = host.files();
+            // Looked for before the server was there, and read after.
+            let now = parse_probe(&host.ok(&probe_script(DIR)));
+            assert_eq!((now.deployed, now.version.as_deref()), (true, Some("1.20.1")));
+            other.seen = now.seen.replacen('1', "0", 1);
+            assert_eq!(host.switch(&other, false, "true").at, "changed");
+            as_before(&host, &before);
+            // A version can have spaces in its name.
+            host.write(&[(VERSION_FILE, "1.14 Pre-Release 1\n")]);
+            assert_eq!(parse_probe(&host.ok(&probe_script(DIR))).version.as_deref(), Some("1.14 Pre-Release 1"));
+            let update = host.upload(SECOND, true);
+            assert_eq!(host.switch(&update, false, "true").ended, Some(Ended::Ok));
+        }
+
+        #[test]
+        fn the_old_server_is_back_without_room_for_copies() {
+            let host = installed();
+            let before = host.files();
+            write(host.0.path(), &[("bin/cp", "#!/bin/sh\n[ ! -e \"$HOME/full\" ] || { echo full >&2; exit 1; }\nexec /usr/bin/env PATH=/usr/bin:/bin cp \"$@\"\n")]);
+            std::fs::set_permissions(host.0.path().join("bin/cp"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            let second = host.upload(SECOND, true);
+            let switch = host.switch(&second, false, "touch \"$HOME/full\"; echo edited >> server.properties; echo 3 > .islet/keep; false");
+            assert_eq!(switch.ended, Some(Ended::Failed), "{switch:?}");
+            as_before(&host, &before);
+        }
+
+        #[test]
+        fn an_end_that_was_told_is_known_after_a_cut() {
+            let host = installed();
+            let second = host.upload(SECOND, true);
+            // Clearing away takes long, and is cut off.
+            write(host.0.path(), &[("bin/rm", "#!/bin/sh\ncase \"$*\" in *.islet/switching*) kill -9 $PPID; exit 1 ;; esac\nexec /usr/bin/env PATH=/usr/bin:/bin rm \"$@\"\n")]);
+            std::fs::set_permissions(host.0.path().join("bin/rm"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(host.switch(&second, false, "true").ended, Some(Ended::Ok));
+            std::fs::remove_file(host.0.path().join("bin/rm")).unwrap();
+            assert!(host.dir().join(".islet/switching").exists());
+            host.ok(&recover_script(DIR));
+            assert!(host.running() && host.files()["mods/a b.jar"] == "a2");
+            assert!(!host.dir().join(".islet/switching").exists());
+        }
+
+        #[test]
+        fn saving_is_turned_on_again_after_a_copy() {
+            let host = Host::new();
+            let start = "while read -r line; do echo \"$line\" >> said; case \"$line\" in stop) exit 0 ;; save-all*) echo 'Saved the game' ;; esac; done\n";
+            host.write(&[("start.sh", start), ("islet.sh", &script()), ("world/level.dat", "w")]);
+            host.ok(&here("sh islet.sh start"));
+            host.ok(&here("sh islet.sh backup"));
+            let said = || std::fs::read_to_string(host.dir().join("said")).unwrap();
+            assert_eq!(said(), "save-off\nsave-all flush\nsave-on\n");
+            // Also when the copy is ended.
+            write(host.0.path(), &[("bin/tar", "#!/bin/sh\nkill -TERM $PPID\nsleep 1\n")]);
+            std::fs::set_permissions(host.0.path().join("bin/tar"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            host.fails(&here("sh islet.sh backup"));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(said().ends_with("save-off\nsave-all flush\nsave-on\n") && said().lines().count() == 6, "{}", said());
+        }
+
+        #[test]
+        fn saving_is_turned_on_again_by_a_server_that_was_slow() {
+            let host = Host::new();
+            // Leaves its console full and unread for a while.
+            let start = "while read -r line; do [ -n \"$line\" ] && echo \"$line\" >> said; case \"$line\" in stop) exit 0 ;; save-all*) yes '' | head -c 65536 | dd of=.islet/console.in bs=65536 iflag=fullblock conv=notrunc 2>/dev/null; echo 'Saved the game'; touch full; sleep 9 ;; esac; done\n";
+            host.write(&[("start.sh", start), ("islet.sh", &script()), ("world/level.dat", "w")]);
+            host.ok(&here("sh islet.sh start"));
+            let mut backup = Command::new("/bin/sh").arg("-c").arg(here("exec sh islet.sh backup")).env("HOME", host.0.path()).spawn().unwrap();
+            while !host.dir().join("full").exists() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            std::thread::sleep(Duration::from_secs(3));
+            // As when the connection is lost while it tries again.
+            while backup.try_wait().unwrap().is_none() {
+                let _ = Command::new("kill").args(["-TERM", &backup.id().to_string()]).stderr(Stdio::null()).status();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            let asked = Instant::now();
+            while !std::fs::read_to_string(host.dir().join("said")).unwrap().ends_with("save-on\n") {
+                assert!(asked.elapsed() < Duration::from_secs(20));
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+
+        #[test]
+        fn a_read_only_folder_in_the_upload_does_not_keep_the_old_server_down() {
+            let host = installed();
+            let before = host.files();
+            let mut files = SECOND.to_vec();
+            files.push(("java/bin/java", "21"));
+            let second = host.upload(&files, true);
+            let switch = host.switch(&second, false, "chmod 555 java/bin && false");
+            assert_eq!((switch.ended, switch.at.as_str()), (Some(Ended::Failed), "configure"), "{switch:?}");
+            as_before(&host, &before);
+            assert!(!host.work(&second).join("new").exists());
+        }
+
+        #[test]
+        fn a_new_file_that_cannot_be_moved_away_keeps_its_place() {
+            let host = installed();
+            let before = host.files();
+            let second = host.upload(SECOND, true);
+            let deep = host.work(&second).join("new/config/deep");
+            let switch = host.switch(&second, false, &format!("chmod 555 '.islet/deploy-{}/new/config/deep' && false", second.task));
+            assert_eq!(switch.ended, Some(Ended::Stuck), "{switch:?}");
+            for _ in 0..2 {
+                host.fails(&recover_script(DIR));
+                assert_eq!(host.files()["config/deep/changed.toml"], "2");
+            }
+            // The script that heeds the marker stays as long.
+            host.fails(&here("sh islet.sh start"));
+            std::fs::set_permissions(&deep, std::fs::Permissions::from_mode(0o755)).unwrap();
+            host.ok(&recover_script(DIR));
+            as_before(&host, &before);
+        }
+
+        #[test]
+        fn the_end_is_told_on_a_full_disk() {
+            let host = installed();
+            let before = host.files();
+            let second = host.upload(SECOND, true);
+            let switch = host.switch(&second, false, &format!("ln -s /dev/full '.islet/deploy-{}/result.new' && false", second.task));
+            assert_eq!(switch.ended, Some(Ended::Failed), "{switch:?}");
+            as_before(&host, &before);
+            // Half a result is none.
+            std::fs::write(host.work(&second).join("result"), "").unwrap();
+            assert_eq!(host.watch(&second).ended, Some(Ended::Failed));
+        }
+
+        #[test]
+        fn a_command_does_not_wait_for_a_server_that_reads_no_more() {
+            let host = Host::new();
+            host.write(&[("start.sh", "exec 3<&-; exec sleep 60 </dev/null\n"), ("islet.sh", &script())]);
+            host.ok(&here("sh islet.sh start"));
+            std::thread::sleep(Duration::from_millis(300));
+            let group = std::fs::read_to_string(host.dir().join(".islet/server.pid")).unwrap();
+            // What held the pipe open is gone, the server isn't.
+            let _ = Command::new("kill").args(["-9", group.trim()]).status().unwrap();
+            let asked = Instant::now();
+            host.run(&here("sh islet.sh cmd list"), Stdio::null());
+            assert!(asked.elapsed() < Duration::from_secs(8));
+            let _ = Command::new("kill").args(["-9", "--", &format!("-{}", group.trim())]).status().unwrap();
+        }
+
+        #[test]
+        fn uploads_take_turns() {
+            let host = installed();
+            let (one, other) = (host.upload(SECOND, true), host.upload(SECOND, true));
+            host.ok(&one.begin(false, "sleep 20"));
+            host.ok(&one.discard());
+            assert!(host.fails(&recover_script(DIR)).contains(UPLOAD_BUSY));
+            let refused = host.switch(&other, false, "true");
+            assert!(refused.ended == Some(Ended::Failed) && refused.detail.contains(UPLOAD_BUSY), "{refused:?}");
+            host.ok(&other.discard());
+            assert_eq!(host.watch(&one).ended, Some(Ended::Ok), "clearing away waits for it");
+        }
+
+        #[test]
+        fn copying_the_world_can_be_cancelled() {
+            let host = installed();
+            let before = host.files();
+            let tar = host.0.path().join("bin/tar");
+            write(host.0.path(), &[("bin/tar", "#!/bin/sh\ncase \"$*\" in *backups/*) echo part > \"$2\"; sleep 60 ;; esac\nexec /usr/bin/env PATH=/usr/bin:/bin tar \"$@\"\n")]);
+            std::fs::set_permissions(&tar, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let second = host.upload(SECOND, true);
+            host.ok(&second.begin(true, "true"));
+            while parse_switch(&host.ok(&second.look(false))).stage != "backup" {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            assert!(!host.running());
+            host.ok(&second.look(true));
+            let asked = Instant::now();
+            assert_eq!(host.watch(&second).ended, Some(Ended::Cancelled));
+            assert!(asked.elapsed() < Duration::from_secs(20));
+            as_before(&host, &before);
+        }
+
+        #[test]
+        fn an_update_needs_to_find_the_world() {
+            let host = installed();
+            let versions = |world: &str| {
+                let second = host.upload(SECOND, true);
+                host.write(&[("server.properties", world)]);
+                let switch = host.switch(&second, true, "true");
+                host.ok(&second.discard());
+                switch
+            };
+            for unknown in ["level-name=other\n", "level-name=../world\n", "level-name=/srv/world\n"] {
+                let switch = versions(unknown);
+                assert_eq!((switch.ended, switch.at.as_str()), (Some(Ended::Failed), "backup"), "{unknown}{switch:?}");
+                assert!(host.running() && host.files()["mods/a b.jar"] == "a1");
+            }
+            let listed = |world: &str| {
+                let switch = versions(world);
+                assert_eq!(switch.ended, Some(Ended::Ok), "{world}{switch:?}");
+                let copy = host.dir().join(switch.backup.unwrap());
+                String::from_utf8(Command::new("tar").arg("-tzf").arg(copy).output().unwrap().stdout).unwrap()
+            };
+            assert!(listed("level-name = world\r\n").contains("world/level.dat"));
+            host.write(&[("worlds/main/level.dat", "m"), ("世界 é/level.dat", "c")]);
+            assert!(listed("level-name=worlds/main\n").contains("worlds/main/level.dat"));
+            // On a disk of its own.
+            write(host.0.path(), &[("disk/level.dat", "d"), ("disk/region/r.mca", "r")]);
+            std::os::unix::fs::symlink(host.0.path().join("disk"), host.dir().join("linked")).unwrap();
+            assert!(listed("level-name=linked\n").contains("linked/region/r.mca"));
+            host.write(&[("server.properties", "level-name=\\u4E16\\u754C \\u00e9\n")]);
+            // This server doesn't answer the command that saves the world.
+            host.ok(&here("sh islet.sh stop"));
+            assert!(host.ok(&here("sh islet.sh backup")).starts_with("backups/world-"), "names in escapes are read");
+        }
+
+        #[test]
+        fn names_the_lists_cannot_hold_are_refused() {
+            let host = installed();
+            let before = host.files();
+            let mut files = SECOND.to_vec();
+            files.push(("config/two\nlines", "x"));
+            assert!(host.fails(&host.receive(&files, true).unpack()).contains("line break"));
+            host.write(&[("plugins/two\nlines.jar", "x")]);
+            assert!(host.fails(&host.receive(SECOND, true).unpack()).contains("line break"));
+            std::fs::remove_file(host.dir().join("plugins/two\nlines.jar")).unwrap();
+            as_before(&host, &before);
+        }
+
+        #[test]
+        fn backups_from_before_updates_are_counted_apart() {
+            let host = installed();
+            host.write(&[("server.properties", "level-name=world\n"), ("world_nether/DIM-1/r.mca", "n")]);
+            for day in 1..=9 {
+                host.write(&[(&format!("backups/world-2026010{day}-051700.tar.gz"), "nightly"), (&format!("backups/world-update-2026010{day}-120000.tar.gz"), "update")]);
+            }
+            host.write(&[("backups/world-update-20250101-120000.tar.gz.part", "cut off")]);
+            let made = host.switch(&host.upload(SECOND, true), true, "true").backup.unwrap();
+            assert!(!host.dir().join("backups/world-update-20250101-120000.tar.gz.part").exists());
+            let files = |kind: &str| std::fs::read_dir(host.dir().join("backups")).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).filter(|n| n.starts_with(kind)).collect::<Vec<_>>();
+            assert_eq!(files("world-2").len(), 9, "the nightly ones stay");
+            assert_eq!(files("world-update-").len(), 2);
+            let listed = Command::new("tar").arg("-tzf").arg(host.dir().join(&made)).output().unwrap();
+            let listed = String::from_utf8(listed.stdout).unwrap();
+            assert!(listed.contains("world/level.dat") && listed.contains("world_nether/DIM-1/r.mca"), "{listed}");
+        }
+
+        #[test]
+        fn a_server_that_cannot_be_noted_never_starts() {
+            let host = installed();
+            host.ok(&here("sh islet.sh stop"));
+            host.write(&[("start.sh", "echo ran > ran\n"), (".islet/server.pid.new/in/the/way", "")]);
+            assert!(host.fails(&here("sh islet.sh start")).contains("couldn't be started"));
+            assert!(!host.dir().join("ran").exists());
+            std::fs::remove_dir_all(host.dir().join(".islet/server.pid.new")).unwrap();
+        }
+
+        #[test]
+        fn stopping_waits_for_everything_the_server_started() {
+            let host = Host::new();
+            // Ends when told to, but what it started goes on writing.
+            let start = "#!/bin/sh\n(i=0; while [ $i -lt 25 ]; do echo x >> writes; i=$((i + 1)); sleep 0.1; done) &\nwhile read -r line; do [ \"$line\" = stop ] && exit 0; done\n";
+            host.write(&[("start.sh", start), ("islet.sh", &script())]);
+            host.ok(&here("sh islet.sh start"));
+            let writes = host.dir().join("writes");
+            while !writes.exists() {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            host.ok(&here("sh islet.sh stop"));
+            assert_eq!(std::fs::read_to_string(&writes).unwrap().lines().count(), 25);
+            assert!(!host.running());
+        }
     }
 
     #[test]

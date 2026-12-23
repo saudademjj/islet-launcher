@@ -3,7 +3,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { listen } from "@tauri-apps/api/event";
 import { call, inTauri } from "../api/backend";
 import type { Snapshot } from "../api/types";
-import { usePick, useStore } from "../store";
+import { IMPORT_PACK, isBusy, usePick, useStore } from "../store";
 import { t } from "../lib/i18n";
 import { Modal } from "./overlay";
 import { Button } from "./ui";
@@ -22,7 +22,7 @@ export function FileDrop() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   busyRef.current = busy;
-  const s = usePick(s => ({ instances: s.instances, accounts: s.accounts, activeAccount: s.settings.activeAccountId, fileBusy: s.fileBusy }));
+  const s = usePick(s => ({ instances: s.instances, accounts: s.accounts, activeAccount: s.settings.activeAccountId, targetBusy: isBusy(s, target), importBusy: isBusy(s, IMPORT_PACK) }));
   useEffect(() => {
     if (!inTauri) return;
     let disposed = false;
@@ -79,9 +79,10 @@ export function FileDrop() {
   const account = pending.account ?? s.activeAccount;
   const owner = s.accounts.find(a => a.id === account);
   const names = pending.paths.map(p => p.split(/[\\/]/).pop());
+  const occupied = jars ? s.targetBusy : !skin && s.importBusy;
   const execute = async () => {
     const state = useStore.getState();
-    if (busy || state.fileBusy) return;
+    if (busy || occupied) return;
     setBusy(true);
     try {
       if (skin) {
@@ -96,7 +97,7 @@ export function FileDrop() {
     } catch (e) { state.toastError(e); }
     finally { setBusy(false); }
   };
-  return <Modal title={t("添加拖入的文件", "Add dropped files")} onClose={() => !busy && setPending(null)} footer={<Button variant="primary" busy={busy} disabled={s.fileBusy || !(jars ? !!target : skin ? !!account : pack)} onClick={() => void execute()}>{t("添加", "Add")}</Button>}>
+  return <Modal title={t("添加拖入的文件", "Add dropped files")} onClose={() => !busy && setPending(null)} footer={<Button variant="primary" busy={busy} disabled={occupied || !(jars ? !!target : skin ? !!account : pack)} onClick={() => void execute()}>{t("添加", "Add")}</Button>}>
     <div className="col gap-16">
       <div className="list">
         {names.slice(0, 6).map((name, i) => <div key={i} className="list-row mono truncate" style={{ fontSize: "var(--text-sm)" }}>{name}</div>)}

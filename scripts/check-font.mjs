@@ -1,15 +1,17 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency WOFF2 pixel-font subset verifier.
+ * WOFF2 pixel-font subset verifier.
  *
  * Mirrors `scripts/subset-font.py --check` using Node's built-in Brotli
  * decompressor so `npm test`, `npm run build`, and every CI/release runner
- * (macOS, Windows, Linux) verify CJK UI glyph coverage offline in ~25 ms.
+ * (macOS, Windows, Linux) verify CJK UI glyph coverage offline.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
+
+import { hantUiChars } from "./zh-hant.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web", "src");
@@ -127,6 +129,11 @@ export function readWoff2CodePoints(buf) {
   return codePoints;
 }
 
+function isUiChar(ch) {
+  const cp = ch.codePointAt(0);
+  return (cp >= 0x3000 && cp <= 0x303f) || (cp >= 0x4e00 && cp <= 0x9fa5) || (cp >= 0xff00 && cp <= 0xffef);
+}
+
 function walkTsFiles(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
@@ -139,18 +146,16 @@ function walkTsFiles(dir, out = []) {
   return out;
 }
 
-/** Collects CJK and fullwidth punctuation characters from production UI files. */
+/** Collects CJK and fullwidth punctuation characters from production UI files,
+    with those of their Traditional form. */
 export function collectProdUiChars(webDir = WEB) {
-  const prodChars = new Set();
+  const prodChars = new Set([...hantUiChars(webDir)].filter(isUiChar));
   for (const full of walkTsFiles(webDir).sort()) {
     const rel = path.relative(webDir, full).replace(/\\/g, "/");
     if (rel === "api/mock.ts" || rel.startsWith("dev/") || rel.startsWith("test/") || rel.includes(".test.")) continue;
     const text = fs.readFileSync(full, "utf8");
     for (const ch of text) {
-      const cp = ch.codePointAt(0);
-      if ((cp >= 0x3000 && cp <= 0x303f) || (cp >= 0x4e00 && cp <= 0x9fa5) || (cp >= 0xff00 && cp <= 0xffef)) {
-        prodChars.add(ch);
-      }
+      if (isUiChar(ch)) prodChars.add(ch);
     }
   }
   return prodChars;

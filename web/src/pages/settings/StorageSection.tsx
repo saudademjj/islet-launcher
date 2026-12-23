@@ -5,13 +5,13 @@ import type { Cleanup, StorageUsage } from "../../api/types";
 import { Button } from "../../components/ui";
 import { formatBytes } from "../../lib/format";
 import { t } from "../../lib/i18n";
-import { usePick } from "../../store";
+import { usePick, anyBusy } from "../../store";
 import { Section } from "./shared";
 
 /** What the launcher keeps on disk, and what can go: everything cleaned
     here is downloaded or rebuilt again when needed. */
 export function StorageSection() {
-  const s = usePick((s) => ({ fileBusy: s.fileBusy, filesChanged: s.filesChanged, fileOperation: s.fileOperation, openModal: s.openModal, open: s.open, openRecycle: s.openRecycle }));
+  const s = usePick((s) => ({ fileBusy: anyBusy(s), filesChanged: s.filesChanged, fileOperation: s.fileOperation, openModal: s.openModal, open: s.open, openRecycle: s.openRecycle }));
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const mountedRef = useRef(true);

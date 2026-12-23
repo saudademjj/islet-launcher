@@ -13,7 +13,7 @@ import { isEnglish, t } from "../../lib/i18n";
 import { findChineseMods, findModName, hasChinese, slugOfFile, zhDescription, type ModName } from "../../lib/modNames";
 import { normal } from "../../lib/motion";
 import { useWorlds } from "../../lib/worlds";
-import { usePick, useStore, type SearchSource } from "../../store";
+import { usePick, useStore, type SearchSource, isBusy } from "../../store";
 import { isPluginServer, NeedsLoader, OperationLine, packKey, shaderSupport } from "./shared";
 
 const PAGE_SIZE = 10;
@@ -61,7 +61,7 @@ export function BrowseTab({ instance, busy }: { instance: Instance; busy: boolea
   const s = usePick((s) => ({
     search: s.modSearch,
     versions: s.modVersions,
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, instance.id),
     modQuery: s.modQuery,
     mods: s.localMods,
     searchMods: s.searchMods,
@@ -427,7 +427,7 @@ export function BrowseTab({ instance, busy }: { instance: Instance; busy: boolea
               {s.search.error}
             </Notice>
           )}
-          <OperationLine />
+          <OperationLine id={instance.id} />
           {!searched ? (
             <Empty icon="search" title={t(`从 ${curseforge ? "CurseForge" : "Modrinth"} 下载${kindName}`, `Download ${kindName} from ${curseforge ? "CurseForge" : "Modrinth"}`)}>
               {t("输入关键词搜索，或留空浏览热门内容。", "Type keywords or search empty to browse popular items.")}

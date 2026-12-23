@@ -34,7 +34,7 @@ fn op(
         .file_operation(id, operation)
         .map_err(|e| e.user_message())?;
     wait(rx, Duration::from_secs(600), |event| match event {
-        UiEvent::OperationComplete(result) => {
+        UiEvent::OperationComplete { result, .. } => {
             Some(result.map_err(|e| format!("{} | {}", e.message, e.detail.unwrap_or_default())))
         }
         _ => None,

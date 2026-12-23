@@ -86,6 +86,14 @@ async fn fetch(client: &reqwest::Client, task: DownloadTask, cancel: &Cancellati
     download::download_all(vec![task], client.clone(), 1, cancel.clone(), progress).await
 }
 
+/// Refuses a folder that has something in it already.
+pub fn check_empty(destination: &Path) -> AppResult<()> {
+    if fs::read_dir(destination).is_ok_and(|mut entries| entries.next().is_some()) {
+        return Err(AppError::new("server_pack", pick("请选一个空文件夹放服务端。", "Choose an empty folder for the server.")));
+    }
+    Ok(())
+}
+
 /// Builds the server in `destination`, which must be empty or not exist.
 /// `base` is the vanilla version, `java` the Java the world runs with.
 #[allow(clippy::too_many_arguments)]
@@ -100,9 +108,7 @@ pub async fn create(
     destination: &Path,
     cancel: &CancellationToken,
 ) -> AppResult<Summary> {
-    if fs::read_dir(destination).is_ok_and(|mut entries| entries.next().is_some()) {
-        return Err(AppError::new("server_pack", pick("请选一个空文件夹放服务端。", "Choose an empty folder for the server.")));
-    }
+    check_empty(destination)?;
     let loader_version = match instance.loader.as_str() {
         "vanilla" | "paper" | "purpur" => String::new(),
         "fabric" | "quilt" | "forge" | "neoforge" => instance.loader_version.clone().ok_or_else(|| {

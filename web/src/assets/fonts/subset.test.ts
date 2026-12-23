@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-// Relative import to the zero-dependency WOFF2 verifier at repo root.
+// Relative import to the WOFF2 verifier at repo root.
 import { checkFontSubset } from "../../../../scripts/check-font.mjs";
 
 describe("pixel font subset", () => {

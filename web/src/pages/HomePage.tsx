@@ -17,7 +17,7 @@ import { MOD_KEY } from "../lib/platform";
 import { useWorlds } from "../lib/worlds";
 import { usePatchNotes, wikiUrl } from "../lib/news";
 import { useWorldStats, type WorldStats } from "../lib/worldStats";
-import { instanceState, overlayOpen, useActiveAccount, useActiveInstance, useAutoMemory, usePick, useStore, type InstanceState, type LastError, type ModInsights } from "../store";
+import { instanceState, overlayOpen, useActiveAccount, useActiveInstance, useAutoMemory, usePick, useStore, type InstanceState, type LastError, type ModInsights, IMPORT_PACK, isBusy } from "../store";
 import { t } from "../lib/i18n";
 import { LEVELS, useP2p } from "../lib/p2p";
 
@@ -234,7 +234,7 @@ const HeroSky = memo(function HeroSky({ seed }: { seed: string }) {
 
 /** Greeting on the left, creation on the right; also the window's drag area. */
 function StageBar() {
-  const s = usePick((s) => ({ fileBusy: s.fileBusy, openCreate: s.openCreate }));
+  const s = usePick((s) => ({ fileBusy: isBusy(s, IMPORT_PACK), openCreate: s.openCreate }));
   const account = useActiveAccount();
   return (
     <header className="stage-bar" data-tauri-drag-region>
@@ -263,6 +263,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
   const s = usePick((s) => ({
     install: s.install,
     installQueue: s.installQueue,
+    launchQueue: s.launchQueue,
     installOutcome: s.installOutcome,
     running: s.running,
     runningIds: s.runningIds,
@@ -314,7 +315,7 @@ function Stage({ instance, worlds }: { instance: Instance; worlds: WorldList | n
       case "ready":
         return { label: t("开始游戏", "Play"), icon: "play" as const, variant: "primary" as const };
       case "queued":
-        return { label: t("排队下载中 · 取消", "Queued · cancel"), icon: "close" as const, variant: "default" as const };
+        return { label: t("排队中 · 取消", "Queued · cancel"), icon: "close" as const, variant: "default" as const };
       default:
         return { label: t("安装并开始", "Install and play"), icon: "download" as const, variant: "primary" as const };
     }
@@ -793,7 +794,7 @@ function News() {
 
 /** With a single instance, the next step is another world. */
 function NewWorlds() {
-  const s = usePick((s) => ({ openCreate: s.openCreate, fileBusy: s.fileBusy, chooseFiles: s.chooseFiles, fileOperation: s.fileOperation }));
+  const s = usePick((s) => ({ openCreate: s.openCreate, fileBusy: isBusy(s, IMPORT_PACK), chooseFiles: s.chooseFiles, fileOperation: s.fileOperation }));
   return (
     <m.section variants={item} style={{ marginTop: 30 }}>
       <SectionTitle>{t("开辟新世界", "Start another world")}</SectionTitle>

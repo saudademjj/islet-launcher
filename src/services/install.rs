@@ -1,11 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
-use super::{AppServices, InstallProgressData, UiEvent, load_version, lock, projects};
+use super::{AppServices, InstallProgressData, JAVA_DOWNLOAD, STORAGE_MIGRATION, UiEvent, load_version, lock, projects};
 use crate::core::download::{self, DownloadProgress};
 use crate::core::error::{AppError, AppResult};
 use crate::core::instances::Instance;
@@ -42,7 +42,6 @@ impl AppServices {
         instance_id: &str,
         major: u32,
     ) -> AppResult<JavaInstallation> {
-        self.ensure_idle(instance_id)?;
         let target = self.instances.get(instance_id)?;
         // The Java must match what the game runs as (Intel under Rosetta
         // for old versions on Apple Silicon).
@@ -52,7 +51,7 @@ impl AppServices {
         if !(8..=64).contains(&major) {
             return Err(AppError::new("java_version", crate::core::i18n::pick("不支持的 Java 版本。", "Unsupported Java version.")));
         }
-        lock(&self.operations).insert(instance_id.to_string());
+        let busy = self.claim(instance_id)?;
         let result = async {
             let cancel = CancellationToken::new();
             let java = runtime::ensure_java_with_source(
@@ -72,7 +71,7 @@ impl AppServices {
             Ok(java)
         }
         .await;
-        lock(&self.operations).remove(instance_id);
+        drop(busy);
         if result.is_ok() {
             self.load_java_runtimes();
         }
@@ -120,11 +119,9 @@ impl AppServices {
     }
 
     pub fn download_java(self: &Arc<Self>, major: u32) -> AppResult<String> {
-        self.ensure_all_idle()?;
-        let task_id = Uuid::new_v4().to_string();
-        let cancel = CancellationToken::new();
-        lock(&self.operations).insert("java-download".into());
-        lock(&self.tasks).insert(task_id.clone(), cancel.clone());
+        let busy = self.claim(JAVA_DOWNLOAD)?;
+        let (task_id, cancel) = self.new_task();
+        self.show(&busy, Some(&task_id));
         let this = self.clone();
         let task = task_id.clone();
         self.spawn_task(async move {
@@ -135,18 +132,13 @@ impl AppServices {
                 Ok(crate::tr!("Java {} 已就绪：{}", "Java {} is ready: {}", java.version, java.path))
             }
             .await;
-            lock(&this.operations).remove("java-download");
-            lock(&this.tasks).remove(&task);
-            this.send(UiEvent::OperationComplete(
-                result.map_err(|e: AppError| e.to_payload()),
-            ));
+            this.finish_operation(busy, Some(&task), result);
             this.load_java_runtimes();
         });
         Ok(task_id)
     }
 
     pub fn relocate(self: &Arc<Self>, destination: PathBuf) -> AppResult<()> {
-        self.ensure_all_idle()?;
         if std::env::var_os("MC_LAUNCHER_DATA_DIR").is_some() {
             return Err(AppError::new(
                 "storage",
@@ -154,37 +146,34 @@ impl AppServices {
             ));
         }
         let locator = AppPaths::default_root()?.join("storage-location.json");
-        lock(&self.operations).insert("storage-migration".into());
+        let busy = self.claim_all(STORAGE_MIGRATION)?;
+        self.show(&busy, None);
         let this = self.clone();
         self.runtime.as_ref().unwrap().spawn_blocking(move || {
             let result = crate::core::storage::relocate(&this.paths.root, &destination, &locator);
-            lock(&this.operations).remove("storage-migration");
+            // Before the folder is free again: whatever is written to the old
+            // one from here on would be lost.
+            this.moved.store(result.is_ok(), Ordering::SeqCst);
+            drop(busy);
             this.send(UiEvent::StorageChanged(result.map_err(|e| e.to_payload())));
         });
         Ok(())
     }
 
     pub fn install_instance(self: &Arc<Self>, instance_id: &str) -> AppResult<String> {
+        let claim = lock(&self.claims);
         self.ensure_idle(instance_id)?;
         let instance = self.instances.get(instance_id)?;
         if instance.server.is_some() {
             return Err(projects::not_playable());
         }
         let settings = self.settings.get();
-        {
-            let mut installing = lock(&self.installing);
-            if !installing.is_empty() {
-                return Err(AppError::new("install_running", crate::core::i18n::pick("这个世界正在下载，请稍候。", "This world is downloading; please wait.")));
-            }
-            installing.insert(instance_id.to_string(), String::new());
+        if !lock(&self.installing).is_empty() {
+            return Err(AppError::new("install_running", crate::core::i18n::pick("这个世界正在下载，请稍候。", "This world is downloading; please wait.")));
         }
-
-        let task_id = Uuid::new_v4().to_string();
-        let cancel = CancellationToken::new();
-        lock(&self.tasks).insert(task_id.clone(), cancel.clone());
-        if let Some(entry) = lock(&self.installing).get_mut(instance_id) {
-            *entry = task_id.clone();
-        }
+        let (task_id, cancel) = self.new_task();
+        lock(&self.installing).insert(instance_id.to_string(), task_id.clone());
+        drop(claim);
 
         let this = self.clone();
         let task = task_id.clone();

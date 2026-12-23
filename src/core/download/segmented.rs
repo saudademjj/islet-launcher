@@ -60,8 +60,7 @@ pub(super) async fn attempt_segmented(
     }
 
     let (first_start, first_end) = ranges[0];
-    let first_req = client
-        .get(url)
+    let first_req = crate::core::net::get(client, url)
         .header(reqwest::header::RANGE, format!("bytes={first_start}-{first_end}"))
         .header(reqwest::header::ACCEPT_ENCODING, "identity");
     let first_resp = tokio::select! {
@@ -172,8 +171,7 @@ pub(super) async fn attempt_segmented(
         let added_i = added.clone();
         let sc = sub_cancel.clone();
         futures_vec.push(Box::pin(async move {
-            let req = client
-                .get(url)
+            let req = crate::core::net::get(client, url)
                 .header(reqwest::header::RANGE, format!("bytes={start}-{end}"))
                 .header(reqwest::header::ACCEPT_ENCODING, "identity");
             let resp = tokio::select! {

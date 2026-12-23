@@ -10,7 +10,7 @@ import { Button, Field, Input, Segmented } from "../../components/ui";
 import { formatReleaseDate, updateName, versionTypeLabel } from "../../lib/format";
 import { useFormGuard } from "../../lib/formGuard";
 import { t } from "../../lib/i18n";
-import { useAutoMemory, usePick, useStore } from "../../store";
+import { useAutoMemory, usePick, useStore, JAVA_DOWNLOAD, isBusy } from "../../store";
 
 type JavaMode = "auto" | "inherit" | "custom";
 
@@ -18,8 +18,8 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
   const s = usePick((s) => ({
     globalMemory: s.settings.memoryMb,
     memoryAuto: s.settings.memoryAuto,
-    operationTask: s.operationTask,
-    fileBusy: s.fileBusy,
+    javaDownload: s.operations[JAVA_DOWNLOAD],
+    javaBusy: isBusy(s, JAVA_DOWNLOAD),
     mutate: s.mutate,
     fileOperation: s.fileOperation,
     toast: s.toast,
@@ -231,12 +231,12 @@ export function GeneralTab({ instance, busy }: { instance: Instance; busy: boole
                   {t("准备运行时", "Get a runtime")}
                 </span>
                 {[8, 17, 21, 25].map((major) => (
-                  <Button key={major} size="sm" icon="download" disabled={s.fileBusy} onClick={() => void s.downloadJava(major)}>
+                  <Button key={major} size="sm" icon="download" disabled={s.javaBusy} onClick={() => void s.downloadJava(major)}>
                     Java {major}
                   </Button>
                 ))}
-                {s.operationTask && (
-                  <Button size="sm" variant="danger-ghost" onClick={() => void useStore.getState().run("cancel_task", { taskId: s.operationTask })}>
+                {s.javaDownload?.task && (
+                  <Button size="sm" variant="danger-ghost" disabled={s.javaDownload.cancelling} onClick={() => useStore.getState().cancelOperation(JAVA_DOWNLOAD)}>
                     {t("取消任务", "Cancel task")}
                   </Button>
                 )}

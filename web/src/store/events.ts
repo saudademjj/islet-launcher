@@ -1,7 +1,7 @@
 import type { LauncherEvent } from "../api/types";
 import { t } from "../lib/i18n";
-import { startQueuedInstall } from "./launchSlice";
-import { MAX_LOG_LINES, storeRuntime, type SliceGet, type SliceSet } from "./types";
+import { startQueuedInstall, startQueuedLaunch } from "./launchSlice";
+import { findInstance, MAX_LOG_LINES, STORAGE_MIGRATION, storeRuntime, without, type SliceGet, type SliceSet } from "./types";
 
 export function createEventHandler(set: SliceSet, get: SliceGet) {
   return function handleEvent(event: LauncherEvent) {
@@ -21,25 +21,43 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
         s.launchFromShortcut(event.data.instanceId);
         break;
       case "remoteProgress":
-        set({ remoteProgress: event.data });
+        set({ remoteProgress: { ...s.remoteProgress, [event.data.instanceId]: event.data } });
+        break;
+      case "wrappingUp": {
+        const { instanceId, active } = event.data;
+        const others = s.finishing.filter((id) => id !== instanceId);
+        set({ finishing: active ? [...others, instanceId] : others });
+        break;
+      }
+      case "launchProgress":
+        if (s.launchPending === event.data.instanceId) set({ launchStage: event.data });
         break;
       case "operationComplete": {
-        storeRuntime.operationEnds++;
-        const join = s.joinAfterFix;
-        set({
-          operationTask: null,
-          fileBusy: false,
-          filesChanged: s.filesChanged + 1,
-          lastOperationOk: "Ok" in event.data,
-          remoteProgress: null,
-          joinAfterFix: null,
-        });
-        if (join && "Ok" in event.data) void s.launchInstance(join.id, undefined, join.address, true);
+        const { key, task, result } = event.data;
+        const early = storeRuntime.earlyOperationEnds.get(key);
+        if (early) {
+          early.push(event);
+          break;
+        }
+        // The end of earlier work can arrive when the next has begun.
+        const current = s.operations[key];
+        const other = current !== undefined && task !== undefined && task !== current.task;
+        set({ filesChanged: s.filesChanged + 1 });
+        if (!other) {
+          const join = s.joinAfterFix[key];
+          set({
+            operations: without(s.operations, key),
+            operationResults: { ...s.operationResults, [key]: "Ok" in result },
+            remoteProgress: without(s.remoteProgress, key),
+            joinAfterFix: without(s.joinAfterFix, key),
+          });
+          if (join && "Ok" in result && !current?.cancelling) void s.launchInstance(key, undefined, join, true);
+        }
         void s.refresh().then(() => {
           const { modal } = get();
           if (modal?.kind === "manage") {
-            if (!get().instances.some((i) => i.id === modal.id)) set({ modal: null });
-            else {
+            if (!findInstance(get(), modal.id)) set({ modal: null });
+            else if (modal.id === key) {
               void get().reloadLocalMods();
               void get().reloadPacks();
               // Files changed, so names and updates may have too.
@@ -48,8 +66,9 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           }
           if (modal?.kind === "recycle") void get().openRecycle();
         });
-        if ("Ok" in event.data) s.toast(event.data.Ok, "success");
-        else s.toastError(event.data.Err);
+        if ("Ok" in result) s.toast(result.Ok, "success");
+        else if (result.Err.code === "cancelled") s.toast(result.Err.message);
+        else s.toastError(result.Err);
         break;
       }
       case "versions": {
@@ -89,8 +108,12 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
         break;
       }
       case "storageChanged": {
-        storeRuntime.operationEnds++;
-        set({ fileBusy: false });
+        const early = storeRuntime.earlyOperationEnds.get(STORAGE_MIGRATION);
+        if (early) {
+          early.push(event);
+          break;
+        }
+        set({ operations: without(s.operations, STORAGE_MIGRATION) });
         if ("Ok" in event.data) {
           void s.refresh();
           set({ javaRuntimes: [] });
@@ -116,7 +139,9 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
       }
       case "installComplete": {
         if (s.install?.taskId !== event.data.taskId) {
-          if (!s.install) storeRuntime.earlyInstallEnds.set(event.data.taskId, event);
+          // Of a download being started here, or of one this page never had.
+          if (!s.install && storeRuntime.installStarting) storeRuntime.earlyInstallEnds.set(event.data.taskId, event);
+          else void s.refresh();
           break;
         }
         const launchNext = s.launchAfterInstall === event.data.instanceId;
@@ -134,7 +159,8 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
       }
       case "installError": {
         if (s.install?.taskId !== event.data.taskId) {
-          if (!s.install) storeRuntime.earlyInstallEnds.set(event.data.taskId, event);
+          if (!s.install && storeRuntime.installStarting) storeRuntime.earlyInstallEnds.set(event.data.taskId, event);
+          else void s.refresh();
           break;
         }
         set({
@@ -153,14 +179,18 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
       }
       case "launchStarted": {
         const id = event.data.instanceId;
+        const pending = s.launchPending === id;
+        // `stopping` stays: a launch cancelled just as the game came up is
+        // closed by the backend, and that exit is no crash.
         set({
-          launchPending: s.launchPending === id ? null : s.launchPending,
+          launchPending: pending ? null : s.launchPending,
+          launchStage: pending ? null : s.launchStage,
           running: id,
           runningIds: [...s.runningIds.filter((other) => other !== id), id],
-          stopping: s.stopping.filter((other) => other !== id),
           launchSince: { ...s.launchSince, [id]: s.launchSince[id] ?? Date.now() },
         });
         void s.refresh();
+        startQueuedLaunch(set, get);
         break;
       }
       case "launchLogs": {
@@ -176,7 +206,7 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
         const stopped = s.stopping.includes(id);
         const since = s.launchSince[id] ?? 0;
         const runningIds = s.runningIds.filter((other) => other !== id);
-        const { [id]: _ended, ...launchSince } = s.launchSince;
+        const launchSince = without(s.launchSince, id);
         set({
           running: runningIds[runningIds.length - 1] ?? null,
           runningIds,
@@ -200,9 +230,15 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
       }
       case "launchError": {
         const id = event.data.instanceId;
-        if (s.launchPending === id) set({ launchPending: null });
-        const { [id]: _failed, ...launchSince } = s.launchSince;
+        if (s.launchPending === id) set({ launchPending: null, launchStage: null });
+        const launchSince = without(s.launchSince, id);
         const { message, code, detail } = event.data.error;
+        if (code === "cancelled") {
+          set({ stopping: s.stopping.filter((other) => other !== id), launchSince });
+          s.toast(t("已取消启动", "Launch cancelled"));
+          startQueuedLaunch(set, get);
+          break;
+        }
         set({
           lastError: { instanceId: id, message, code, detail, what: "launch" },
           stopping: s.stopping.filter((other) => other !== id),
@@ -214,6 +250,16 @@ export function createEventHandler(set: SliceSet, get: SliceGet) {
           s.launchFix(id, code) ?? { label: t("查看日志", "Show log"), run: () => void get().openLogs(id) },
           detail,
         );
+        startQueuedLaunch(set, get);
+        break;
+      }
+      case "launchDropped": {
+        const id = event.data.instanceId;
+        // A launch this page asked for ends with the answer to its call.
+        if (storeRuntime.resumedLaunch !== id || s.launchPending !== id) break;
+        storeRuntime.resumedLaunch = null;
+        set({ launchPending: null, launchStage: null, stopping: s.stopping.filter((other) => other !== id), launchSince: without(s.launchSince, id) });
+        startQueuedLaunch(set, get);
         break;
       }
       case "accountsChanged":

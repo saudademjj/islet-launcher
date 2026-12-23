@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ExportOptions } from "../api/types";
 import { Modal } from "../components/overlay";
 import { Button, Field, Input, Segmented, Switch } from "../components/ui";
-import { usePick } from "../store";
+import { usePick, isBusy } from "../store";
 import { t } from "../lib/i18n";
 
 /** A world as a Modrinth or CurseForge pack: name it, choose what rides
@@ -11,7 +11,7 @@ import { t } from "../lib/i18n";
 export function ExportPack({ id }: { id: string }) {
   const s = usePick((s) => ({
     instance: s.instances.find((i) => i.id === id) ?? null,
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, id),
     openModal: s.openModal,
     chooseSavePath: s.chooseSavePath,
     fileOperation: s.fileOperation,

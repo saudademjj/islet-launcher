@@ -24,7 +24,7 @@ pub async fn edit_server(
 ) -> CmdResult<Vec<servers::ServerEntry>> {
     let services = state.services();
     blocking(move || {
-        services.ensure_idle(&id)?;
+        let _busy = services.claim(&id)?;
         servers::edit(&services.paths, &id, change)?;
         servers::list(&services.paths, &id)
     })

@@ -2,7 +2,7 @@ import { backend, call, inTauri, toError } from "../api/backend";
 import type { LocalMod, ModInsight, PackLists } from "../api/types";
 import { filterCategories } from "../lib/contentFilters";
 import { t } from "../lib/i18n";
-import { beginOperation, emptySearch, type Actions, type ModSearch, type SliceGet, type SliceSet } from "./types";
+import { STORAGE_MIGRATION, beginOperation, emptySearch, operationKey, without, type Actions, type ModSearch, type SliceGet, type SliceSet } from "./types";
 
 // Reads of the manage panel's lists are numbered: a slow answer for an
 // earlier instance, or an earlier read, never replaces a newer one.
@@ -13,6 +13,8 @@ const newKey = () => `k${++keySeq}-${Date.now()}`;
 
 type ContentActionKeys =
   | "fileOperation"
+  | "fixServerMods"
+  | "cancelOperation"
   | "reloadLocalMods"
   | "reloadPacks"
   | "inspectMods"
@@ -30,17 +32,38 @@ type ContentActionKeys =
 export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, ContentActionKeys> {
   return {
     async fileOperation(id, operation, quiet) {
-      if (get().fileBusy) return;
-      const state = await beginOperation(set, async () => {
+      const state = await beginOperation(set, get, operationKey(id, operation), async () => {
         try {
-          await call("file_operation", { id, operation });
-          return { task: null };
+          return { task: await call<string | null>("file_operation", { id, operation }) };
         } catch (error) {
           get().toastError(error);
           return null;
         }
       });
       if (state === "running" && !quiet) get().toast(t("正在处理文件…", "Working on files…"));
+    },
+
+    async fixServerMods(id, address) {
+      const state = await beginOperation(set, get, id, async () => {
+        // Before the command: the work can end before that returns.
+        set((s) => ({ joinAfterFix: { ...s.joinAfterFix, [id]: address } }));
+        try {
+          return { task: await call<string | null>("file_operation", { id, operation: { kind: "fixServerMods", address } }) };
+        } catch (error) {
+          set((s) => ({ joinAfterFix: without(s.joinAfterFix, id) }));
+          get().toastError(error);
+          return null;
+        }
+      });
+      if (state === "running") get().toast(t("正在处理文件…", "Working on files…"));
+    },
+
+    cancelOperation(key) {
+      const operation = get().operations[key];
+      if (!operation?.task || operation.cancelling) return;
+      // It may be too late to stop the work, but not to stay out of the server.
+      set((s) => ({ operations: { ...s.operations, [key]: { ...operation, cancelling: true } }, joinAfterFix: without(s.joinAfterFix, key) }));
+      void get().run("cancel_task", { taskId: operation.task });
     },
 
     async reloadLocalMods() {
@@ -80,7 +103,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
 
     async updateMods(id, versions) {
       if (versions.length === 0) return;
-      const state = await beginOperation(set, async () => {
+      const state = await beginOperation(set, get, id, async () => {
         const task = await get().run<string>("update_mods", { id, versions });
         return task ? { task } : null;
       });
@@ -133,7 +156,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
     },
 
     async installOptifine(id) {
-      const state = await beginOperation(set, async () => {
+      const state = await beginOperation(set, get, id, async () => {
         const task = await get().run<string | null>("install_optifine", { id });
         return task ? { task } : null;
       });
@@ -142,7 +165,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
 
     async installMod(id, version, save) {
       const kind = get().modSearch.kind;
-      const state = await beginOperation(set, async () => {
+      const state = await beginOperation(set, get, id, async () => {
         const task = kind === "mod" ? await get().run<string>("install_mod", { id, version }) : await get().run<string>("install_pack", { id, version, kind, save: save ?? null });
         return task ? { task } : null;
       });
@@ -192,7 +215,7 @@ export function createContentSlice(set: SliceSet, get: SliceGet): Pick<Actions, 
     async relocate() {
       const [dir] = await get().chooseFiles("storage");
       if (!dir) return;
-      const state = await beginOperation(set, async () => {
+      const state = await beginOperation(set, get, STORAGE_MIGRATION, async () => {
         try {
           await call("relocate_storage", { destination: dir });
           return { task: null };

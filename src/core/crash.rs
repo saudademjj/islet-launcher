@@ -2,9 +2,11 @@
 //! it can be unit tested without the launcher services or a real game, and so
 //! a malformed log can never abort the UI.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
+
+use crate::core::content::ModMeta;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +28,8 @@ pub enum Fix {
     RaiseMemory { mb: u32 },
     InstallMod { query: String },
     OpenMods,
+    /// The mods list, narrowed to one mod.
+    ShowMod { query: String },
     OpenTools,
     Repair,
     None,
@@ -46,6 +50,18 @@ pub fn analyze_with_memory_limit(
     crash_report: Option<&str>,
     total_mb: u64,
 ) -> Vec<Diagnosis> {
+    analyze_with_mods(log, crash_report, total_mb, &BTreeMap::new)
+}
+
+/// Like [`analyze_with_memory_limit`], and names the file of a mod the crash
+/// points at. `installed` gives the mods by file name; reading them can take
+/// a moment, so it is only called when there is a mod to look up.
+pub fn analyze_with_mods(
+    log: &str,
+    crash_report: Option<&str>,
+    total_mb: u64,
+    installed: &dyn Fn() -> BTreeMap<String, ModMeta>,
+) -> Vec<Diagnosis> {
     let mut text = String::with_capacity(log.len() + crash_report.map_or(0, str::len) + 1);
     text.push_str(log);
     if let Some(report) = crash_report {
@@ -54,7 +70,40 @@ pub fn analyze_with_memory_limit(
         }
         text.push_str(report);
     }
-    diagnose(&text, total_mb)
+    let mut diagnoses = diagnose(&text, total_mb);
+    // Suspects are only a guess, so a cause found above goes first; most of
+    // them (no memory, a missing mod) make the mods in the trace innocent.
+    if diagnoses.iter().all(|found| found.kind == "mixinConflict") {
+        let suspects: Vec<Suspect> = suspects(&text)
+            .into_iter()
+            .filter(|suspect| !diagnoses.iter().any(|found| found.title.split_whitespace().any(|word| word == suspect.id)))
+            .collect();
+        if !suspects.is_empty() {
+            let installed = installed();
+            // When several mods failed, this is only the error of one of them.
+            let error = main_error(&text).filter(|_| suspects.iter().filter(|suspect| suspect.failed).count() < 2);
+            let mut files = HashSet::new();
+            let found = suspects
+                .into_iter()
+                // A mod and the library inside it are one file to the player.
+                .filter(|suspect| file_of(suspect, &installed).is_none_or(|(file, _)| files.insert(file.clone())))
+                .take(MAX_SUSPECTS)
+                .map(|suspect| suspect_diagnosis(suspect, &installed, error.as_deref()));
+            diagnoses.extend(found);
+        }
+    }
+    // Keep a crash visible even when no rule recognises it.
+    if diagnoses.is_empty()
+        && let Some(error) = main_error(&text)
+    {
+        diagnoses.push(Diagnosis {
+            kind: "unknown".to_string(),
+            title: crate::core::i18n::pick("未识别的错误", "Unrecognized error").to_string(),
+            detail: crate::tr!("游戏因未识别的错误退出：{error}", "The game quit with an unrecognized error: {error}"),
+            fix: Some(Fix::None),
+        });
+    }
+    diagnoses
 }
 
 fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
@@ -276,19 +325,241 @@ fn diagnose(text: &str, total_mb: u64) -> Vec<Diagnosis> {
         diagnoses.push(Diagnosis { kind: "jvmCrash".to_string(), title, detail, fix: Some(Fix::None) });
     }
 
-    // 10. Keep early JVM failures visible even when no rule recognises them.
-    if diagnoses.is_empty()
-        && let Some(line) = first_exception_line(&lower, text)
-    {
-        diagnoses.push(Diagnosis {
-            kind: "unknown".to_string(),
-            title: crate::core::i18n::pick("未识别的错误", "Unrecognized error").to_string(),
-            detail: crate::tr!("启动日志包含未识别的异常：{line}", "The log has an unrecognized exception: {line}"),
-            fix: Some(Fix::None),
-        });
-    }
-
     diagnoses
+}
+
+/// More than a few suspects is no help to anyone.
+const MAX_SUSPECTS: usize = 3;
+
+/// A mod the game or its loader connects with the crash.
+#[derive(Default)]
+struct Suspect {
+    id: String,
+    /// The loader says this mod itself failed, not just that its code was
+    /// somewhere in the trace.
+    failed: bool,
+    /// What the report says of the mod, where it does: its version, its file
+    /// and the error it failed with.
+    version: Option<String>,
+    file: Option<String>,
+    error: Option<String>,
+}
+
+/// The part of the text after the last crash report's first line. The game
+/// prints its report to the log too, so this works without the file.
+fn crash_report_section(text: &str) -> Option<&str> {
+    const HEADER: &str = "---- Minecraft Crash Report ----";
+    text.rfind(HEADER).map(|at| &text[at + HEADER.len()..])
+}
+
+/// The error that ended the game, with the frames and causes below it. A
+/// crash report has it after its description. In a log it is the last error
+/// with a stack trace: mods log plenty of harmless ones while loading.
+fn final_error(text: &str) -> Option<Vec<&str>> {
+    if let Some(report) = crash_report_section(text) {
+        let lines = report.lines().skip_while(|line| strip_prefix_ci(line, "description:").is_none()).skip(1);
+        let block: Vec<&str> = lines.skip_while(|line| line.trim().is_empty()).take_while(|line| !line.trim().is_empty() && !line.starts_with("--")).collect();
+        if !block.is_empty() {
+            return Some(block);
+        }
+    }
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let thrown = |line: &str| line.contains("Exception") || line.contains("Error:") || line.ends_with("Error");
+    let frame = |line: &str| line.starts_with("at ");
+    let cause = |line: &str| line.starts_with("Caused by:");
+    let first = (0..lines.len()).rev().find(|&at| thrown(lines[at]) && !frame(lines[at]) && !cause(lines[at]) && lines.get(at + 1).is_some_and(|next| frame(next)))?;
+    let below = lines[first + 1..].iter().take_while(|line| frame(line) || cause(line) || line.starts_with("Suppressed:") || line.starts_with("..."));
+    Some(std::iter::once(&lines[first]).chain(below).copied().collect())
+}
+
+/// The mods the crash points at, those the loader blames outright first.
+/// Only the crash itself counts: a mod that failed earlier in the log, or a
+/// chat message about one, did not end the game.
+fn suspects(text: &str) -> Vec<Suspect> {
+    let mut found = Vec::new();
+    for line in final_error(text).unwrap_or_default() {
+        // Fabric and Quilt: "java.lang.RuntimeException: Could not execute
+        // entrypoint stage 'main' due to errors, provided by 'create' at
+        // 'com.simibubi…'!"
+        if let Some(message) = thrown_message(line, "could not execute entrypoint stage")
+            && let Some(at) = find_ci(message, "provided by ")
+        {
+            found.extend(first_quoted(&message[at..]).map(Suspect::that_failed));
+        }
+        // Forge up to 1.12: "LoaderExceptionModCrash: Caught exception from
+        // JEI (jei)".
+        if let Some(message) = thrown_message(line, "caught exception from ") {
+            found.extend(last_parenthesized_id(message).map(Suspect::that_failed));
+        }
+    }
+    if let Some(report) = crash_report_section(text) {
+        found.extend(failed_mod_sections(report));
+        found.extend(suspected_mods(report));
+    }
+    // The same mod is often named in several places, each saying more of it.
+    let mut merged: Vec<Suspect> = Vec::new();
+    for suspect in found.into_iter().filter(|suspect| !NON_MOD_IDS.contains(&suspect.id.as_str())) {
+        match merged.iter_mut().find(|known| known.id == suspect.id) {
+            Some(known) => {
+                known.failed |= suspect.failed;
+                known.version = known.version.take().or(suspect.version);
+                known.file = known.file.take().or(suspect.file);
+                known.error = known.error.take().or(suspect.error);
+            }
+            None => merged.push(suspect),
+        }
+    }
+    merged
+}
+
+/// The message of an exception, from `start` on, when it begins with that.
+fn thrown_message<'a>(line: &'a str, start: &str) -> Option<&'a str> {
+    let at = find_ci(line, start)?;
+    let class = line[..at].trim_end().strip_suffix(':')?.rsplit(char::is_whitespace).next()?;
+    class.contains("Exception").then_some(&line[at..])
+}
+
+impl Suspect {
+    fn that_failed(id: String) -> Self {
+        Self { id, failed: true, ..Default::default() }
+    }
+}
+
+/// Forge and NeoForge give each mod that failed to load its own section:
+/// "-- MOD create --" or "-- Mod loading issue for: create --".
+fn failed_mod_sections(report: &str) -> Vec<Suspect> {
+    let mut found: Vec<Suspect> = Vec::new();
+    // Whether the lines are in the section of the last one found.
+    let mut inside = false;
+    for line in report.lines().map(str::trim) {
+        let Some(title) = line.strip_prefix("-- ").and_then(|rest| rest.strip_suffix("--")) else {
+            if inside && let Some(suspect) = found.last_mut() {
+                let value = |name: &str| strip_prefix_ci(line, name).map(str::trim).filter(|value| !value.is_empty() && !value.contains("MISSING EXCEPTION") && !value.contains("NO FILE"));
+                if let Some(path) = value("mod file:") {
+                    suspect.file = path.rsplit(['/', '\\']).next().map(str::to_string);
+                } else if let Some(version) = value("mod version:") {
+                    suspect.version = Some(version.to_string());
+                } else if let Some(error) = value("exception message:") {
+                    suspect.error = Some(shorten(error));
+                }
+            }
+            continue;
+        };
+        inside = false;
+        let Some(title) = strip_prefix_ci(title, "mod ") else { continue };
+        let id = match find_ci(title, "loading issue for:") {
+            Some(at) => &title[at + "loading issue for:".len()..],
+            None => title,
+        }
+        .trim();
+        // Only a bare id: "-- Mod List --" and the like are other sections.
+        if !id.is_empty()
+            && !id.contains(char::is_whitespace)
+            && !id.eq_ignore_ascii_case("list")
+            && let Some(id) = clean_mod_id(id)
+        {
+            found.push(Suspect::that_failed(id));
+            inside = true;
+        }
+    }
+    found
+}
+
+/// "Suspected Mods: JEI (jei), Create (create)" on one line, or one mod per
+/// indented line below it, as in "Create (create), Version: 0.5.1".
+fn suspected_mods(report: &str) -> Vec<Suspect> {
+    let mut lines = report.lines();
+    let Some(list) = lines.find_map(|line| {
+        let rest = strip_prefix_ci(line.trim(), "suspected mod")?;
+        rest.trim_start_matches(['s', 'S']).trim_start().strip_prefix(':')
+    }) else {
+        return Vec::new();
+    };
+    let suspect = |id: String| Suspect { id, ..Default::default() };
+    let mut found: Vec<Suspect> = list.split(',').filter_map(last_parenthesized_id).map(suspect).collect();
+    for line in lines.take(400) {
+        if !line.starts_with(char::is_whitespace) || line.trim().is_empty() {
+            break;
+        }
+        // Stack frames and links sit between the mods.
+        const VERSION: &str = ", version:";
+        if let Some(at) = find_ci(line, VERSION)
+            && let Some(id) = last_parenthesized_id(&line[..at])
+        {
+            let version = line[at + VERSION.len()..].split_whitespace().next().map(str::to_string);
+            found.push(Suspect { version, ..suspect(id) });
+        }
+    }
+    found
+}
+
+/// The id in the last pair of parentheses; a mod's name can have its own,
+/// as in "Create (Fabric) (create)".
+fn last_parenthesized_id(value: &str) -> Option<String> {
+    value.rfind('(').and_then(|open| parenthesized_id(&value[open..]))
+}
+
+/// The file a suspect is in. Several can have one id, as after an update that
+/// left the old file, and the mods may have changed since the crash: `None`
+/// when what the report says of the mod fits none of them, or more than one.
+fn file_of<'a>(suspect: &Suspect, installed: &'a BTreeMap<String, ModMeta>) -> Option<(&'a String, &'a ModMeta)> {
+    fn only<'a>(mut files: impl Iterator<Item = (&'a String, &'a ModMeta)>) -> Option<(&'a String, &'a ModMeta)> {
+        files.next().filter(|_| files.next().is_none())
+    }
+    let is = |id: &String| id.eq_ignore_ascii_case(&suspect.id);
+    let enabled = || installed.iter().filter(|(file, _)| !file.ends_with(".disabled"));
+    let own = || enabled().filter(|(_, meta)| meta.id.as_ref().is_some_and(is));
+    if own().next().is_none() {
+        // A library bundled inside another mod is that mod's file. The report
+        // has the library's own name and version.
+        return only(enabled().filter(|(_, meta)| meta.provides.iter().any(is)));
+    }
+    if let Some(named) = &suspect.file
+        && let Some(found) = own().find(|(file, _)| named.eq_ignore_ascii_case(file))
+    {
+        return Some(found);
+    }
+    if let Some(version) = &suspect.version {
+        // A placeholder is filled in only as the game loads the mod.
+        let known = |meta: &ModMeta| meta.version.clone().filter(|version| !version.contains("${"));
+        return only(own().filter(|(_, meta)| known(meta).as_ref() == Some(version))).or_else(|| only(own()).filter(|(_, meta)| suspect.file.is_none() && known(meta).is_none()));
+    }
+    only(own()).filter(|_| suspect.file.is_none())
+}
+
+fn suspect_diagnosis(suspect: Suspect, installed: &BTreeMap<String, ModMeta>, error: Option<&str>) -> Diagnosis {
+    let found = file_of(&suspect, installed);
+    let name = found.and_then(|(_, meta)| meta.name.clone()).unwrap_or_else(|| suspect.id.clone());
+    // Without the file, what the report says of it.
+    let reported = || [suspect.file.as_deref(), suspect.version.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    let file = Some(found.map_or_else(reported, |(file, _)| file.clone())).filter(|file| !file.is_empty());
+    let file = file.map(|file| crate::tr!("（{file}）", " ({file})")).unwrap_or_default();
+    let error = suspect.error.as_deref().or(error).map(|error| crate::tr!("错误：{error}", " Error: {error}")).unwrap_or_default();
+    // Another file of that mod than the one that was loaded, which is no
+    // reason to turn this one off.
+    let replaced = found.is_none() && (suspect.file.is_some() || suspect.version.is_some()) && installed.iter().any(|(file, meta)| !file.ends_with(".disabled") && meta.id.as_ref().is_some_and(|id| id.eq_ignore_ascii_case(&suspect.id)));
+    let (title, detail) = if replaced {
+        (
+            if suspect.failed { crate::tr!("模组 {name} 加载失败", "Mod {name} failed to load") } else { crate::tr!("可能是模组 {name} 引起的", "Mod {name} is a likely cause") },
+            crate::tr!("崩溃报告指向模组 {name}{file}，但现在安装的不是报告里的那个文件。请先再启动一次，看看是否还会崩溃。{error}", "The crash report points at {name}{file}, but the file installed now isn't the one in the report. Start the game again first to see whether it still crashes.{error}"),
+        )
+    } else if suspect.failed {
+        (
+            crate::tr!("模组 {name} 加载失败", "Mod {name} failed to load"),
+            crate::tr!("加载器报告模组 {name}{file} 加载时出错。请先更新它，仍然崩溃就先禁用。{error}", "The loader says {name}{file} failed while loading. Update it first; if the game still crashes, disable it for now.{error}"),
+        )
+    } else {
+        (
+            crate::tr!("可能是模组 {name} 引起的", "Mod {name} is a likely cause"),
+            crate::tr!("崩溃报告把模组 {name}{file} 列为可疑模组。请先更新它，仍然崩溃就先禁用再试。{error}", "The crash report lists {name}{file} as a suspect. Update it first; if the game still crashes, disable it and try again.{error}"),
+        )
+    };
+    Diagnosis {
+        kind: "suspectedMod".to_string(),
+        title,
+        detail,
+        fix: Some(if replaced { Fix::None } else { Fix::ShowMod { query: name } }),
+    }
 }
 
 /// Cap a suggested heap size by the machine's physical memory, leaving room
@@ -971,23 +1242,31 @@ fn problematic_frame(text: &str) -> Option<String> {
     (!inner.is_empty()).then(|| inner.chars().take(120).collect())
 }
 
-fn first_exception_line(lower: &str, text: &str) -> Option<String> {
-    if !lower.contains("exception") {
-        return None;
+/// The error that ended the game, in one line.
+fn main_error(text: &str) -> Option<String> {
+    let Some(lines) = final_error(text) else {
+        return text.lines().map(str::trim).find(|line| line.to_ascii_lowercase().contains("exception")).map(shorten);
+    };
+    // Forge's own wrapper; the mod's section has the real error.
+    if lines[0].to_ascii_lowercase().contains("mod loading has failed")
+        && let Some(message) = crash_report_section(text).and_then(|report| failed_mod_sections(report).into_iter().find_map(|mod_| mod_.error))
+    {
+        return Some(message);
     }
-    let line = lower
-        .lines()
-        .zip(text.lines())
-        .find_map(|(l, orig)| l.contains("exception").then_some(orig))?
-        .trim();
-    if line.is_empty() {
-        return None;
-    }
-    let mut value: String = line.chars().take(240).collect();
-    if line.chars().count() > 240 {
+    Some(match lines.iter().rfind(|line| line.starts_with("Caused by:")) {
+        Some(root) => format!("{} · {}", shorten(lines[0]), shorten(root)),
+        None => shorten(lines[0]),
+    })
+}
+
+fn shorten(line: &str) -> String {
+    const LONGEST: usize = 240;
+    let line = line.trim();
+    let mut value: String = line.chars().take(LONGEST).collect();
+    if line.chars().count() > LONGEST {
         value.push('…');
     }
-    Some(value)
+    value
 }
 
 fn leading_u32(value: &str) -> Option<u32> {
@@ -1369,6 +1648,157 @@ mod tests {
         assert_eq!(diagnoses[0].title, "未识别的错误");
         assert!(diagnoses[0].detail.contains("RuntimeException: boom"));
         assert_eq!(diagnoses[0].fix, Some(Fix::None));
+    }
+
+    fn mods(list: &[(&str, &str, &str, &[&str])]) -> BTreeMap<String, ModMeta> {
+        list.iter()
+            .map(|(file, id, name, provides)| {
+                let meta = ModMeta { id: Some(id.to_string()), name: Some(name.to_string()), provides: provides.iter().map(|id| id.to_string()).collect(), ..Default::default() };
+                (file.to_string(), meta)
+            })
+            .collect()
+    }
+
+    const REPORT: &str = "---- Minecraft Crash Report ----\n// Oops.\n\nTime: 2026-12-24 10:00:00\nDescription: Ticking entity\n\n\
+        java.lang.NullPointerException: Cannot invoke \"Entity.level()\"\n\
+        \tat TRANSFORMER/create@0.5.1.f/com.simibubi.create.Train.tick(Train.java:12) ~[create.jar%23222!/:0.5.1.f] {re:classloading}\n\
+        Caused by: java.lang.IllegalStateException: no track\n\tat net.minecraft.Main(SourceFile)\n\n\n\
+        A detailed walkthrough of the error, its code path and all known details is as follows:\n";
+
+    #[test]
+    fn forge_suspects_are_named_with_their_file() {
+        let report = format!(
+            "{REPORT}Suspected Mods: \n\tCreate (Forge) (create), Version: 0.5.1.f\n\t\tIssue tracker URL: https://example.com/(issues)\n\t\tat TRANSFORMER/create@0.5.1.f/com.simibubi.create.Train.tick(SourceFile)\n\
+             \tFlywheel (flywheel), Version: 0.6\nStacktrace:\n\tOther (other), Version: 1\n"
+        );
+        let installed = mods(&[("create-1.20.1-0.5.1.f.jar", "create", "Create", &["flywheel"])]);
+        let found = analyze_with_mods("", Some(&report), 0, &|| installed.clone());
+        assert_eq!(title(&found), ["可能是模组 Create 引起的"]);
+        assert!(found[0].detail.contains("create-1.20.1-0.5.1.f.jar"));
+        assert!(found[0].detail.contains("NullPointerException") && found[0].detail.contains("no track"), "{}", found[0].detail);
+        assert_eq!(found[0].fix, Some(Fix::ShowMod { query: "Create".into() }));
+    }
+
+    #[test]
+    fn suspects_on_one_line_are_read_and_none_is_no_suspect() {
+        let found = analyze("", Some(&format!("{REPORT}Suspected Mods: Just Enough Items (jei), Create (create)\n")));
+        assert_eq!(title(&found), ["可能是模组 jei 引起的", "可能是模组 create 引起的"]);
+        let found = analyze("", Some(&format!("{REPORT}Suspected Mods: NONE\nStacktrace:\n")));
+        assert_eq!(title(&found), ["未识别的错误"]);
+    }
+
+    #[test]
+    fn only_the_error_that_ended_the_game_names_a_failed_mod() {
+        for earlier in [
+            "[main/ERROR]: LoaderException: Caught exception from JEI (jei)\n\tat a.b",
+            "[Render thread/INFO]: [CHAT] <Steve> Caught exception from JEI (jei)",
+            "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'jei' at 'x'!\n\tat a.b",
+        ] {
+            let log = format!("{earlier}\n[main/INFO]: went on\n");
+            let found = analyze(&log, Some(&format!("{REPORT}Suspected Mods: NONE\n")));
+            assert_eq!(title(&found), ["未识别的错误"], "{earlier}");
+            // Without a report too, when another error came last.
+            let found = analyze(&format!("{log}java.lang.IllegalStateException: last\n\tat c.d\n[CHAT] Caught exception from JEI (jei)"), None);
+            assert_eq!(title(&found), ["未识别的错误"], "{earlier}");
+        }
+    }
+
+    #[test]
+    fn a_suspect_is_the_file_the_game_loaded() {
+        let file = |report: &str, installed: &BTreeMap<String, ModMeta>| {
+            let found = analyze_with_mods("", Some(&format!("{REPORT}{report}")), 0, &|| installed.clone());
+            let Some(Fix::ShowMod { query }) = found[0].fix.clone() else { panic!("{found:?}") };
+            (query, installed.keys().filter(|file| found[0].detail.contains(&format!("（{file}）"))).cloned().collect::<Vec<_>>())
+        };
+        let mut two = mods(&[("a-old.jar", "create", "Create", &[]), ("z-new.jar", "create", "Create", &[])]);
+        two.get_mut("a-old.jar").unwrap().version = Some("0.5.0".into());
+        two.get_mut("z-new.jar").unwrap().version = Some("0.5.1".into());
+        // By version, by file, or not at all.
+        assert_eq!(file("Suspected Mods:\n\tCreate (create), Version: 0.5.1\n", &two), ("Create".into(), vec!["z-new.jar".into()]));
+        assert_eq!(file("-- MOD create --\nDetails:\n\tMod File: /home/me/mods/a-old.jar\n", &two), ("Create".into(), vec!["a-old.jar".into()]));
+        assert_eq!(file("Suspected Mods: Create (create)\n", &two), ("create".into(), vec![]));
+        // One that is turned off was not loaded.
+        let off = mods(&[("a-old.jar.disabled", "create", "Create", &[]), ("z-new.jar", "create", "Create", &[])]);
+        assert_eq!(file("Suspected Mods: Create (create)\n", &off), ("Create".into(), vec!["z-new.jar".into()]));
+        // Two mods that both bring the library.
+        let both = mods(&[("a.jar", "a", "A", &["flywheel"]), ("b.jar", "b", "B", &["flywheel"])]);
+        assert_eq!(file("Suspected Mods: Flywheel (flywheel)\n", &both), ("flywheel".into(), vec![]));
+    }
+
+    #[test]
+    fn another_file_of_a_mod_than_the_reported_one_is_left_alone() {
+        let mut installed = mods(&[("z-new.jar", "create", "Create", &[])]);
+        installed.get_mut("z-new.jar").unwrap().version = Some("2".into());
+        let find = |report: &str| analyze_with_mods("", Some(&format!("{REPORT}{report}")), 0, &|| installed.clone()).remove(0);
+        for report in ["-- MOD create --\nDetails:\n\tMod File: a-old.jar\n\tMod Version: 1\n", "-- MOD create --\nDetails:\n\tMod File: a-old.jar\n", "Suspected Mods:\n\tCreate (create), Version: 1\n"] {
+            let found = find(report);
+            assert!(!found.detail.contains("z-new.jar") && !found.detail.contains("禁用"), "{}", found.detail);
+            assert_eq!(found.fix, Some(Fix::None), "{report}");
+        }
+        // The same version under another name is the same file.
+        let found = find("-- MOD create --\nDetails:\n\tMod File: create.jar\n\tMod Version: 2\n");
+        assert!(found.detail.contains("z-new.jar"), "{}", found.detail);
+        // A version that only the running game knows is no difference.
+        installed.get_mut("z-new.jar").unwrap().version = Some("${file.jarVersion}".into());
+        let report = format!("{REPORT}Suspected Mods:\n\tCreate (create), Version: 1\n");
+        assert!(analyze_with_mods("", Some(&report), 0, &|| installed.clone())[0].detail.contains("z-new.jar"));
+    }
+
+    #[test]
+    fn what_a_report_says_of_a_mod_in_several_places_goes_together() {
+        let report = "---- Minecraft Crash Report ----\nDescription: x\n\nnet.minecraftforge.fml.LoaderException: Caught exception from Create (create)\n\tat a.b\n\n\
+            -- MOD create --\nDetails:\n\tMod File: a-old.jar\n\tException message: java.lang.Error: its own\nStacktrace:\n\tat a.b\n";
+        let installed = mods(&[("a-old.jar", "create", "Create", &[]), ("z-new.jar", "create", "Create", &[])]);
+        let found = analyze_with_mods("", Some(report), 0, &|| installed.clone());
+        assert_eq!(found.len(), 1);
+        assert!(found[0].detail.contains("a-old.jar") && found[0].detail.contains("its own"), "{}", found[0].detail);
+    }
+
+    #[test]
+    fn each_failed_mod_has_its_own_error() {
+        let report = "---- Minecraft Crash Report ----\nDescription: Mod loading error has occurred\n\njava.lang.Exception: Mod Loading has failed\n\tat a.b\n\n\n\
+            -- MOD one --\nDetails:\n\tMod File: one.jar\n\tException message: java.lang.Error: first\nStacktrace:\n\tat a.b\n\n\
+            -- MOD two --\nDetails:\n\tMod File: two.jar\n\tException message: MISSING EXCEPTION MESSAGE\n\n-- System Details --\nDetails:\n\tException message: of nobody\n";
+        let found = analyze("", Some(report));
+        assert_eq!(title(&found), ["模组 one 加载失败", "模组 two 加载失败"]);
+        assert!(found[0].detail.contains("java.lang.Error: first"), "{}", found[0].detail);
+        assert!(!found[1].detail.contains("错误："), "{}", found[1].detail);
+    }
+
+    #[test]
+    fn a_library_bundled_in_a_mod_is_found_in_that_mods_file() {
+        let report = format!("{REPORT}Suspected Mod: \n\tFlywheel (flywheel), Version: 0.6\n");
+        let installed = mods(&[("create.jar", "create", "Create", &["flywheel"])]);
+        let found = analyze_with_mods("", Some(&report), 0, &|| installed.clone());
+        assert!(found[0].detail.contains("Create（create.jar）"), "{}", found[0].detail);
+    }
+
+    #[test]
+    fn mods_that_failed_to_load_are_named() {
+        let log = "java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'badmod' at 'com.bad.Main'!\n\tat net.fabricmc.Main";
+        assert_eq!(title(&analyze(log, None)), ["模组 badmod 加载失败"]);
+        let log = "net.minecraftforge.fml.common.LoaderExceptionModCrash: Caught exception from Applied Energistics 2 (appliedenergistics2)\n\tat x";
+        assert_eq!(title(&analyze(log, None)), ["模组 appliedenergistics2 加载失败"]);
+        for section in ["-- MOD badmod --", "-- Mod loading issue for: badmod --"] {
+            let report = format!("{REPORT}{section}\nDetails:\n\tMod File: badmod.jar\n\n-- Mod List --\nDetails:\n");
+            assert_eq!(title(&analyze("", Some(&report))), ["模组 badmod 加载失败"], "{section}");
+        }
+    }
+
+    #[test]
+    fn a_known_cause_leaves_the_suspects_out() {
+        let report = format!("{REPORT}Suspected Mods: Create (create)\njava.lang.OutOfMemoryError: Java heap space\n");
+        assert_eq!(title(&analyze("", Some(&report))), ["内存不足"]);
+    }
+
+    #[test]
+    fn the_crash_report_beats_harmless_exceptions_in_the_log() {
+        let log = format!("[main/WARN]: java.io.FileNotFoundException: optional.json\n\tat a.b\n{REPORT}");
+        let detail = &analyze(&log, None)[0].detail;
+        assert!(detail.contains("NullPointerException") && detail.contains("no track") && !detail.contains("optional.json"), "{detail}");
+        // Without a report, the last error with a stack trace.
+        let log = "java.io.IOException: harmless\n\tat a.b\njava.lang.NoSuchMethodError: 'void x.y()'\n\tat c.d\nCaused by: java.lang.Exception\n\tat e.f";
+        assert!(analyze(log, None)[0].detail.contains("NoSuchMethodError"));
     }
 
     #[test]

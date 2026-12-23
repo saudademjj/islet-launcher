@@ -12,10 +12,10 @@ import { formatPlayTime } from "../lib/format";
 import { MOD_KEY } from "../lib/platform";
 import { readChoice, saveChoice } from "../lib/prefs";
 import { Toolbar } from "../layout/Shell";
-import { instanceState, usePick, useStore } from "../store";
+import { instanceState, usePick, useStore, IMPORT_PACK, isBusy } from "../store";
 import { ImportPackButton } from "./HomePage";
 import { worldGroups } from "../overlays/GroupDialog";
-import { isEnglish, t } from "../lib/i18n";
+import { locale, t } from "../lib/i18n";
 import { useP2p } from "../lib/p2p";
 
 const ORDER_KEY = "mc-launcher.worlds-order";
@@ -27,7 +27,7 @@ export function InstancesPage() {
   const s = usePick((s) => ({
     instances: s.instances,
     activeId: s.settings.activeInstanceId,
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, IMPORT_PACK),
     openCreate: s.openCreate,
     openRecycle: s.openRecycle,
   }));
@@ -72,7 +72,7 @@ export function InstancesPage() {
   );
   // Sorting is a view on the list; the backend keeps its own order.
   if (order === "time") shown.sort((a, b) => b.playSeconds - a.playSeconds);
-  else if (order === "name") shown.sort((a, b) => a.name.localeCompare(b.name, isEnglish ? "en" : "zh-CN"));
+  else if (order === "name") shown.sort((a, b) => a.name.localeCompare(b.name, locale));
   else shown.sort((a, b) => (b.lastLaunchedAt ?? b.createdAt) - (a.lastLaunchedAt ?? a.createdAt));
 
   return (
@@ -239,6 +239,7 @@ function InstanceCard({ instance, active }: { instance: Instance; active: boolea
     organize: s.organize,
     install: s.install,
     installQueue: s.installQueue,
+    launchQueue: s.launchQueue,
     running: s.running,
     runningIds: s.runningIds,
     launchPending: s.launchPending,

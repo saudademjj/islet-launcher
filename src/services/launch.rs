@@ -11,9 +11,11 @@ use super::{
     AppServices, CrashAnalysis, InstancePaths, LaunchTarget, STOP_GRACE, UiEvent,
     instance_mod_count, load_version, lock, projects,
 };
+use crate::core::download::{cancelled_error, unless_cancelled};
 use crate::core::accounts::Account;
 use crate::core::crash;
 use crate::core::error::{AppError, AppResult};
+use crate::core::i18n::Language;
 use crate::core::instances::Instance;
 use crate::core::java::runtime;
 use crate::core::launch;
@@ -22,19 +24,20 @@ use crate::core::mojang::version::java_major;
 use crate::core::options;
 use crate::core::paths::AppPaths;
 use crate::core::platform;
+use crate::core::process::{self, Ended, Left, Wrapped};
 use crate::core::servers;
 use crate::core::settings::{DownloadSource, Settings};
 
 impl AppServices {
     pub fn configure_instance(
-        &self,
+        self: &Arc<Self>,
         id: &str,
         name: &str,
         memory: Option<u32>,
         java: Option<String>,
         loader: &str,
     ) -> AppResult<()> {
-        self.ensure_idle(id)?;
+        let _busy = self.claim(id)?;
         crate::core::java::detect::validate_setting(&self.paths, java.as_deref())?;
         self.instances.configure(id, name, memory, java, loader)
     }
@@ -45,6 +48,7 @@ impl AppServices {
         launch: crate::core::instances::LaunchConfig,
         account_id: Option<String>,
     ) -> AppResult<()> {
+        let _here = self.stay_here()?;
         if let Some(account) = account_id.as_deref().filter(|a| !a.is_empty())
             && self.accounts.get(account).is_none() {
                 return Err(AppError::new("account", crate::core::i18n::pick("这个账号不存在。", "This account doesn't exist.")));
@@ -55,22 +59,22 @@ impl AppServices {
     }
 
     pub fn organize_instance(&self, id: &str, favorite: bool, group: Option<String>) -> AppResult<()> {
+        let _here = self.stay_here()?;
         self.instances.organize(id, favorite, group)
     }
 
-    pub fn change_version(&self, id: &str, version_id: &str, version_type: &str) -> AppResult<()> {
-        self.ensure_idle(id)?;
+    pub fn change_version(self: &Arc<Self>, id: &str, version_id: &str, version_type: &str) -> AppResult<()> {
+        let _busy = self.claim(id)?;
         self.instances.change_version(id, version_id, version_type)
     }
 
     pub fn create_instance(
-        &self,
+        self: &Arc<Self>,
         name: &str,
         version_id: &str,
         version_type: &str,
     ) -> AppResult<Instance> {
-        self.ensure_storage_idle()?;
-        let instance = self.instances.create(name, version_id, version_type)?;
+        let (instance, _busy) = self.create_busy(name, version_id, version_type)?;
         self.settings.update(|settings| {
             if settings.active_instance_id.is_none() {
                 settings.active_instance_id = Some(instance.id.clone());
@@ -79,8 +83,8 @@ impl AppServices {
         Ok(instance)
     }
 
-    pub fn delete_instance(&self, id: &str) -> AppResult<(Vec<Instance>, Settings)> {
-        self.ensure_idle(id)?;
+    pub fn delete_instance(self: &Arc<Self>, id: &str) -> AppResult<(Vec<Instance>, Settings)> {
+        let _busy = self.claim(id)?;
         self.instances.get(id)?;
         self.instances.remove(id)?;
         let remaining = self.instances.list();
@@ -93,7 +97,7 @@ impl AppServices {
     }
 
     pub fn set_active_instance(&self, id: Option<String>) -> AppResult<Settings> {
-        self.ensure_storage_idle()?;
+        let _here = self.stay_here()?;
         if let Some(ref instance_id) = id
             && self.instances.get(instance_id)?.server.is_some() {
                 return Err(projects::not_playable());
@@ -191,10 +195,11 @@ impl AppServices {
             });
         }
 
-        let diagnoses = crash::analyze_with_memory_limit(
+        let diagnoses = crash::analyze_with_mods(
             &log,
             report.as_deref(),
             platform::total_memory_mb(),
+            &|| crate::core::content::mod_meta(&self.paths, instance_id).unwrap_or_default(),
         );
         Ok(CrashAnalysis {
             diagnoses,
@@ -202,18 +207,43 @@ impl AppServices {
         })
     }
 
-    /// Starts the game; with `world`, it opens that singleplayer world
-    /// directly instead of the title screen (Minecraft 1.20+); with `server`,
-    /// it joins that server.
+    /// Whether the game left a crash report since then.
+    pub(super) fn crashed_since(&self, instance_id: &str, since_ms: i64) -> bool {
+        let dir = self.paths.instance_game_dir(instance_id);
+        let since_ms = since_ms - since_ms.rem_euclid(1000);
+        [(dir.join("crash-reports"), "txt", ""), (dir, "log", "hs_err_pid")]
+            .iter()
+            .any(|(dir, extension, prefix)| latest_crash_report(dir, since_ms, extension, prefix).is_ok_and(|found| found.is_some()))
+    }
+
+    /// Starts the game, see `LaunchTicket::start`.
     pub fn launch_instance(
         self: &Arc<Self>,
         instance_id: &str,
         world: Option<String>,
         server: Option<String>,
     ) -> AppResult<()> {
-        self.ensure_idle(instance_id)?;
+        self.reserve_launch(instance_id)?.start(world, server)
+    }
+
+    /// Keeps a world for a launch that is about to start. From here on
+    /// nothing else can change it, and `stop_instance` cancels the launch.
+    pub fn reserve_launch(self: &Arc<Self>, instance_id: &str) -> AppResult<LaunchTicket> {
+        let _claim = lock(&self.claims);
+        // The last game may still be wrapping up; the launch waits for it.
+        self.ensure_free(instance_id)?;
         if self.instances.get(instance_id)?.server.is_some() {
             return Err(projects::not_playable());
+        }
+        let cancel = CancellationToken::new();
+        lock(&self.starting).insert(instance_id.to_string(), cancel.clone());
+        Ok(LaunchTicket { services: self.clone(), id: instance_id.to_string(), cancel, begun: false })
+    }
+
+    fn start_launch(self: &Arc<Self>, mut ticket: LaunchTicket, world: Option<String>, server: Option<String>) -> AppResult<()> {
+        let instance_id = ticket.id.as_str();
+        if ticket.cancel.is_cancelled() {
+            return Err(cancelled_error());
         }
         if world.is_some() && server.is_some() {
             return Err(AppError::new("launch", crate::core::i18n::pick("不能同时进入存档和服务器。", "Can't open a save and a server at the same time.")));
@@ -243,17 +273,9 @@ impl AppServices {
             .accounts
             .get(&account_id)
             .ok_or_else(|| AppError::new("account", crate::core::i18n::pick("当前账号不存在，请重新选择。", "The selected account no longer exists; choose another.")))?;
-        {
-            if lock(&self.launches).contains_key(instance_id)
-                || lock(&self.starting).contains(instance_id)
-            {
-                return Err(AppError::new("already_running", crate::core::i18n::pick("这个世界已经在运行。", "This world is already running.")));
-            }
-            lock(&self.starting).insert(instance_id.to_string());
-        }
-
         let this = self.clone();
         let id = instance_id.to_string();
+        ticket.begun = true;
         self.spawn_task(async move {
             let run_this = this.clone();
             let target = match (&world, &server) {
@@ -262,9 +284,9 @@ impl AppServices {
                 _ => LaunchTarget::Title,
             };
             let result = run_this
-                .run_launch(&id, &instance, &settings, &account, target)
+                .run_launch(&id, &instance, &settings, &account, target, &ticket.cancel)
                 .await;
-            lock(&this.starting).remove(&id);
+            drop(ticket);
             if let Err(error) = result {
                 tracing::warn!(instance = %id, code = error.code(), error = %error, "launch failed");
                 this.send(UiEvent::LaunchError {
@@ -314,48 +336,36 @@ impl AppServices {
 
     /// Asks the game to close the way its window's close button does, so it
     /// saves first, and ends it after `STOP_GRACE` if it is still running.
-    /// `force` skips the wait: progress since the last save is lost.
+    /// `force` skips the wait: progress since the last save is lost. A game
+    /// that is still being prepared is not started at all.
     pub fn stop_instance(self: &Arc<Self>, instance_id: &str, force: bool) -> AppResult<()> {
-        let pid = lock(&self.launches).get(instance_id).copied();
+        let (pid, wrapped) = {
+            // Holding `starting` keeps the launch from slipping past the
+            // cancel, see `run_launch`.
+            let starting = lock(&self.starting);
+            let pid = lock(&self.launches).get(instance_id).copied();
+            let wrapped = lock(&self.wrapped).get(instance_id).cloned();
+            if let (None, Some(launch)) = (pid, starting.get(instance_id)) {
+                launch.cancel();
+                return Ok(());
+            }
+            (pid, wrapped)
+        };
         let Some(pid) = pid.filter(|pid| *pid > 0) else {
             return Err(AppError::new("not_running", crate::core::i18n::pick("这个世界没有在运行。", "This world isn't running.")));
         };
-        #[cfg(unix)]
-        if !force {
-            unsafe {
-                libc::kill(pid as i32, libc::SIGTERM);
-            }
-        }
         let this = self.clone();
         let id = instance_id.to_string();
         self.spawn_task(async move {
-            // taskkill takes a moment; it runs here instead of on the UI thread.
+            // This takes a moment on some systems; not on the UI thread.
             if !force {
-                #[cfg(windows)]
-                let _ = tokio::process::Command::from(crate::core::platform::quiet_command(
-                    "taskkill.exe",
-                ))
-                .args(["/PID", &pid.to_string(), "/T"])
-                .status()
-                .await;
+                end_processes(wrapped.as_ref().map_or_else(|| vec![pid], |game| game.to_stop(pid)), false).await;
                 // Big saves and heavy modpacks can take a while to write out.
                 tokio::time::sleep(STOP_GRACE).await;
             }
             let still_running = lock(&this.launches).get(&id).copied();
             if let Some(pid) = still_running.filter(|current| *current == pid) {
-                #[cfg(unix)]
-                unsafe {
-                    libc::kill(pid as i32, libc::SIGKILL);
-                }
-                #[cfg(windows)]
-                {
-                    let _ = tokio::process::Command::from(crate::core::platform::quiet_command(
-                        "taskkill.exe",
-                    ))
-                    .args(["/PID", &pid.to_string(), "/T", "/F"])
-                    .status()
-                    .await;
-                }
+                end_processes(wrapped.as_ref().map_or_else(|| vec![pid], |game| game.to_kill(pid)), true).await;
             }
         });
         Ok(())
@@ -368,6 +378,7 @@ impl AppServices {
         settings: &Settings,
         account: &Account,
         target: LaunchTarget<'_>,
+        cancel: &CancellationToken,
     ) -> AppResult<()> {
         // Every launch requires a verified Microsoft account owning
         // Minecraft: Java Edition with a live Mojang session.
@@ -386,7 +397,7 @@ impl AppServices {
                 crate::core::i18n::pick("这个版本不支持直接进入存档，需要 Minecraft 1.20 或更高版本。", "This version can't open saves directly; that needs Minecraft 1.20 or later."),
             ));
         }
-        let cancel = CancellationToken::new();
+        self.wait_until_finished(instance_id, cancel).await?;
         let arch = crate::core::mojang::version::game_arch(&version);
         let override_java = instance
             .java_path
@@ -394,33 +405,48 @@ impl AppServices {
             .or(settings.java_path.as_deref());
         // Run account session preparation concurrently with local Java lookup
         // (and avoid constructing the TLS HTTP client until a download or SRV
-        // lookup actually needs the network).
+        // lookup actually needs the network). When one of them fails the
+        // other is stopped through this token, not dropped, so a half
+        // unpacked Java runtime is cleaned up.
+        let stop = cancel.child_token();
         let resolve_java = async {
-            if let Some(found) = runtime::find_installed_java(
-                &self.paths,
-                java_major(&version),
-                override_java,
-                arch,
-                &cancel,
-            )
-            .await?
-            {
+            let found = runtime::find_installed_java(&self.paths, java_major(&version), override_java, arch, &stop).await?;
+            if let Some(found) = found {
                 return Ok(found);
             }
-            let http = self.http()?;
+            let (this, id) = (self.clone(), instance_id.to_string());
+            let report: runtime::JavaProgress = Arc::new(move |stage, done, total| {
+                this.launch_progress(&id, &crate::tr!("准备 Java：{stage}", "Preparing Java: {stage}"), done, total);
+            });
             runtime::ensure_java_with_source(
-                &http,
+                &self.http()?,
                 &self.paths,
                 java_major(&version),
                 override_java,
                 arch,
-                &cancel,
-                None,
+                &stop,
+                Some(report),
                 settings.download_source,
             )
             .await
         };
-        let (session, java) = tokio::try_join!(self.session_for_account(account), resolve_java)?;
+        // Signing in finishes even when the launch is cancelled: stopping it
+        // halfway could lose a refresh token that was just replaced.
+        let (this, player) = (self.clone(), account.clone());
+        let sign_in = tokio::spawn(async move { this.session_for_account(&player).await });
+        let sign_in = unless_cancelled(&stop, async {
+            sign_in.await.map_err(|error| AppError::detail("launch", crate::core::i18n::pick("登录任务意外中断。", "The sign-in stopped unexpectedly."), error.to_string()))?
+        });
+        let (session, java) = tokio::join!(
+            async { sign_in.await.inspect_err(|_| stop.cancel()) },
+            async { resolve_java.await.inspect_err(|_| stop.cancel()) },
+        );
+        let (session, java) = match (session, java) {
+            (Ok(session), Ok(java)) => (session, java),
+            // The one that was only stopped has nothing to say.
+            (Err(error), _) if error.code() != "cancelled" => return Err(error),
+            (_, Err(error)) | (Err(error), _) => return Err(error),
+        };
         let jvm_args = launch::split_args(&launch_config.jvm_args)?;
         let options = launch::LaunchOptions {
             arch: arch.to_string(),
@@ -470,13 +496,18 @@ impl AppServices {
                 // Older versions connect to exactly the host and port given,
                 // so follow the SRV record here as the game's list would.
                 let http = self.http()?;
-                let (host, port) = servers::resolve(&http, address).await?;
+                let (host, port) = unless_cancelled(cancel, servers::resolve(&http, address)).await?;
                 spec.args.extend(["--server".to_string(), host, "--port".to_string(), port.to_string()]);
             }
         }
         // The game starts in English by itself, so only Chinese needs writing.
-        if settings.auto_chinese && !crate::core::i18n::english() {
-            match options::prepare_first_launch(&self.paths, &instance.id, &instance.version_id, "zh_cn") {
+        let game_language = match crate::core::i18n::language() {
+            Language::Simplified => Some("zh_cn"),
+            Language::Traditional => Some("zh_tw"),
+            Language::English => None,
+        };
+        if let Some(code) = game_language.filter(|_| settings.auto_chinese) {
+            match options::prepare_first_launch(&self.paths, &instance.id, &instance.version_id, code) {
                 Ok(true) => tracing::info!(instance = %instance.id, "set the game language to Chinese for the first launch"),
                 Ok(false) => {}
                 Err(error) => tracing::warn!(instance = %instance.id, error = %error, "could not prepare options.txt"),
@@ -495,15 +526,17 @@ impl AppServices {
         // The player's command before the game, in the game folder; a
         // failure stops the launch so its message is not missed.
         if !launch_config.pre_launch.trim().is_empty() {
-            run_pre_launch(&launch_config.pre_launch, &spec.game_dir, &log_path).await?;
+            self.launch_progress(instance_id, crate::core::i18n::pick("运行启动前命令", "Running the pre-launch command"), 0, 0);
+            run_pre_launch(&launch_config.pre_launch, &spec.game_dir, &log_path, cancel).await?;
         }
 
         // A wrapper (gamemoderun, prime-run …) runs Java as its argument.
         let wrapper = launch::split_args(&launch_config.wrapper)?;
+        let mark = Wrapped::mark();
         let mut command = match wrapper.split_first() {
             Some((program, rest)) => {
                 let mut command = Command::new(program);
-                command.args(rest).arg(&spec.java_path);
+                command.args(rest).arg(&spec.java_path).arg(&mark);
                 command
             }
             None => Command::new(&spec.java_path),
@@ -530,22 +563,40 @@ impl AppServices {
                 command.env("DRI_PRIME", "1");
             }
         }
-        let mut child = command.spawn().map_err(|err| {
-            AppError::detail(
-                "launch",
-                crate::core::i18n::pick("启动 Java 进程失败，请检查 Java 路径。", "Couldn't start the Java process; check the Java path."),
-                err.to_string(),
-            )
-        })?;
-        let pid = child
-            .id()
-            .ok_or_else(|| AppError::new("launch", crate::core::i18n::pick("无法获取 Minecraft 进程 ID。", "Couldn't get the Minecraft process ID.")))?;
+        // `stop_instance` cancels while it holds `starting`. So either the
+        // cancel came first and nothing starts, or the game is in `launches`
+        // and is closed like any running one.
+        let (mut child, pid, wrapped) = {
+            let _starting = lock(&self.starting);
+            if cancel.is_cancelled() {
+                return Err(cancelled_error());
+            }
+            let spawned = if wrapper.is_empty() {
+                command.spawn().map(|child| (child, None))
+            } else {
+                Wrapped::start(&mut command, &spec.java_path, mark).map(|(child, game)| (child, Some(Arc::new(game))))
+            };
+            let (child, wrapped) = spawned.map_err(|err| {
+                AppError::detail(
+                    "launch",
+                    crate::core::i18n::pick("启动 Java 进程失败，请检查 Java 路径。", "Couldn't start the Java process; check the Java path."),
+                    err.to_string(),
+                )
+            })?;
+            let pid = child
+                .id()
+                .ok_or_else(|| AppError::new("launch", crate::core::i18n::pick("无法获取 Minecraft 进程 ID。", "Couldn't get the Minecraft process ID.")))?;
+            if let Some(game) = &wrapped {
+                lock(&self.wrapped).insert(instance_id.to_string(), game.clone());
+            }
+            lock(&self.launches).insert(instance_id.to_string(), pid);
+            (child, pid, wrapped)
+        };
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
         let started = std::time::Instant::now();
         let started_ms = crate::core::util::now_millis();
-        lock(&self.launches).insert(instance_id.to_string(), pid);
         if let Err(err) = self.instances.mark_launched(instance_id) {
             tracing::warn!(instance = %instance_id, error = %err, "failed to update last launch time");
         }
@@ -568,21 +619,40 @@ impl AppServices {
         let id = instance_id.to_string();
         let id_for_hook = id.clone();
         tokio::spawn(async move {
-            let status = child.wait().await;
-            let code = status.ok().and_then(|status| status.code());
+            let status = match &wrapped {
+                Some(game) => tokio::select! {
+                    status = child.wait() => status,
+                    () = notice_game(game) => unreachable!("it only looks on"),
+                },
+                None => child.wait().await,
+            };
+            let mut code = status.ok().and_then(|status| status.code());
+            let mut success = code == Some(0);
+            if let Some(game) = wrapped
+                && outlive_wrapper(game, success).await
+            {
+                // The wrapper's code came before the game's end and says
+                // nothing about it, and nobody else was told the game's.
+                code = None;
+                success = !this.crashed_since(&id, started_ms);
+            }
             // The child has exited, but the readers may still be draining
             // buffered stderr/stdout. Wait for them (bounded, in case a
             // grandchild inherited the pipe) before announcing the exit so a
             // crash dialog reads the complete log.
             drain_readers(readers, Duration::from_secs(2), Duration::from_secs(1)).await;
+            // Marked before it leaves `launches`, so the launcher never looks
+            // idle and quits before the saves are backed up.
+            let finishing = this.finishing(&id);
             lock(&this.launches).remove(&id);
+            lock(&this.wrapped).remove(&id);
             if let Err(err) = this.instances.add_play_time(&id, started.elapsed().as_secs()) {
                 tracing::warn!(instance = %id, error = %err, "failed to record play time");
             }
             this.send(UiEvent::LaunchExit {
                 instance_id: id,
                 code,
-                success: code == Some(0),
+                success,
             });
             this.send(UiEvent::AccountsChanged(this.accounts.list()));
             let settings = this.settings.get();
@@ -601,8 +671,44 @@ impl AppServices {
                 && let Err(error) = run_post_exit(&post_exit, &game_dir, &log_path, code).await {
                     tracing::warn!(instance = %id_for_hook, %error, "post-exit command failed");
                 }
+            drop(finishing);
         });
         Ok(())
+    }
+
+    /// Marks a world whose game just ended as busy until the guard is dropped.
+    pub(super) fn finishing(self: &Arc<Self>, id: &str) -> Finishing {
+        lock(&self.finishing).insert(id.to_string());
+        self.send(UiEvent::WrappingUp { instance_id: id.to_string(), active: true });
+        Finishing { services: self.clone(), id: id.to_string() }
+    }
+
+    /// Waits for the last game of this world to finish wrapping up, so a new
+    /// one can't write to saves that are still being backed up.
+    pub(super) async fn wait_until_finished(&self, id: &str, cancel: &CancellationToken) -> AppResult<()> {
+        let mut told = false;
+        loop {
+            // Listening before looking, or the last notice could be missed.
+            let finished = self.finished.notified();
+            tokio::pin!(finished);
+            finished.as_mut().enable();
+            if !lock(&self.finishing).contains(id) {
+                return Ok(());
+            }
+            if !told {
+                told = true;
+                self.launch_progress(id, crate::core::i18n::pick("等上一局的存档备份完", "Waiting for the last game's saves to be backed up"), 0, 0);
+            }
+            unless_cancelled(cancel, async {
+                finished.await;
+                Ok(())
+            })
+            .await?;
+        }
+    }
+
+    fn launch_progress(&self, id: &str, stage: &str, done: u64, total: u64) {
+        self.send(UiEvent::LaunchProgress { instance_id: id.to_string(), stage: stage.to_string(), done, total });
     }
 
     fn spawn_log_reader<R>(
@@ -648,6 +754,124 @@ impl AppServices {
                 let _ = file.flush().await;
             }
         })
+    }
+}
+
+/// A world kept for a launch, from the moment the player asked for it until
+/// the game runs. Dropping it gives the world up again.
+pub struct LaunchTicket {
+    services: Arc<AppServices>,
+    id: String,
+    cancel: CancellationToken,
+    /// The launch itself tells how it ends from here on.
+    begun: bool,
+}
+
+impl LaunchTicket {
+    /// Starts the game; with `world`, it opens that singleplayer world
+    /// directly instead of the title screen (Minecraft 1.20+); with `server`,
+    /// it joins that server.
+    pub fn start(self, world: Option<String>, server: Option<String>) -> AppResult<()> {
+        let services = self.services.clone();
+        services.start_launch(self, world, server)
+    }
+}
+
+impl Drop for LaunchTicket {
+    fn drop(&mut self) {
+        lock(&self.services.starting).remove(&self.id);
+        if !self.begun {
+            self.services.send(UiEvent::LaunchDropped { instance_id: self.id.clone() });
+        }
+    }
+}
+
+/// Ends programs: asked the way their window's close button does, or at once.
+async fn end_processes(pids: Vec<u32>, force: bool) {
+    for pid in pids {
+        #[cfg(unix)]
+        // SAFETY: a plain system call; the id is of a process that runs.
+        unsafe {
+            libc::kill(pid as i32, if force { libc::SIGKILL } else { libc::SIGTERM });
+        }
+        #[cfg(windows)]
+        let _ = Command::from(platform::quiet_command("taskkill.exe")).args(["/PID", &pid.to_string(), "/T"]).args(force.then_some("/F")).status().await;
+    }
+}
+
+async fn left(game: &Arc<Wrapped>) -> std::io::Result<Left> {
+    let game = game.clone();
+    // This takes a moment on some systems.
+    tokio::task::spawn_blocking(move || game.left()).await.unwrap_or_else(|error| Err(std::io::Error::other(error)))
+}
+
+/// Looks for the game until there is one. Never returns.
+async fn notice_game(game: &Arc<Wrapped>) {
+    let mut pause = Duration::from_secs(1);
+    while !game.seen() {
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(Duration::from_secs(60));
+        let _ = left(game).await;
+    }
+    std::future::pending().await
+}
+
+/// How long after its wrapper a game may appear when nothing of the launch is
+/// to be seen meanwhile, as when a service starts it.
+const APPEARS_WITHIN: Duration = Duration::from_secs(15);
+
+/// Waits for a game whose wrapper has ended, `well` if it said so. The world is
+/// in use until then. Tells whether the game did outlive the wrapper.
+pub(super) async fn outlive_wrapper(game: Arc<Wrapped>, well: bool) -> bool {
+    game.wrapper_ended();
+    let ended = std::time::Instant::now();
+    let (mut outlived, mut told, mut missing) = (false, false, 0);
+    loop {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        match left(&game).await {
+            Ok(left) if !left.is_empty() => {
+                missing = 0;
+                if left.games.is_empty() {
+                    continue;
+                }
+                outlived = true;
+                // The player asked when it wasn't there to be asked.
+                if game.killing() {
+                    end_processes(left.games, true).await;
+                } else if game.stopping() && !told {
+                    told = true;
+                    end_processes(left.games, false).await;
+                }
+            }
+            Ok(_) => {
+                // One that just makes way for the next can be missed once.
+                missing += 1;
+                // Also when the player wants it stopped: it can still come.
+                let expected = well && !game.seen() && ended.elapsed() < APPEARS_WITHIN;
+                if missing > 1 && !expected {
+                    return outlived;
+                }
+            }
+            // It may run, so the world stays in use.
+            Err(error) => {
+                tracing::warn!(%error, "couldn't look for the game");
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+}
+
+/// See `AppServices::finishing`.
+pub(super) struct Finishing {
+    services: Arc<AppServices>,
+    id: String,
+}
+
+impl Drop for Finishing {
+    fn drop(&mut self) {
+        lock(&self.services.finishing).remove(&self.id);
+        self.services.finished.notify_waiters();
+        self.services.send(UiEvent::WrappingUp { instance_id: self.id.clone(), active: false });
     }
 }
 
@@ -822,6 +1046,9 @@ pub(super) fn build_excerpt(log: &str, crash_report: Option<&str>) -> String {
 /// Count the enabled jars in an instance's mods directory. `.jar.disabled`
 /// files are not loaded, so they do not influence the heap recommendation.
 /// `.jar` files in the instance's mods folder; disabled mods do not count.
+/// How long a player's own command may take.
+const COMMAND_LIMIT: Duration = Duration::from_secs(300);
+
 /// A player's command for the system shell, run in the game folder.
 fn shell_command(command: &str, dir: &Path) -> Command {
     let mut shell = if cfg!(windows) {
@@ -835,7 +1062,7 @@ fn shell_command(command: &str, dir: &Path) -> Command {
     };
     #[cfg(windows)]
     shell.creation_flags(0x08000000);
-    shell.current_dir(dir).stdin(Stdio::null()).kill_on_drop(true);
+    shell.current_dir(dir).stdin(Stdio::null());
     shell
 }
 
@@ -844,10 +1071,11 @@ fn shell_command(command: &str, dir: &Path) -> Command {
 async fn run_post_exit(command: &str, dir: &Path, log: &Path, code: Option<i32>) -> AppResult<()> {
     let mut shell = shell_command(command, dir);
     shell.env("MC_EXIT_CODE", code.map_or_else(String::new, |c| c.to_string()));
-    let output = tokio::time::timeout(Duration::from_secs(300), shell.output())
-        .await
-        .map_err(|_| AppError::new("post_exit", crate::core::i18n::pick("退出后命令超过 5 分钟没有结束，已停止。", "The post-exit command ran over 5 minutes and was stopped.")))?
-        .map_err(|error| AppError::detail("post_exit", crate::core::i18n::pick("退出后命令无法运行。", "The post-exit command couldn't run."), error.to_string()))?;
+    let output = match process::run(shell, COMMAND_LIMIT, &CancellationToken::new()).await {
+        Ok(Ended::Finished(output)) => output,
+        Ok(_) => return Err(AppError::new("post_exit", crate::core::i18n::pick("退出后命令超过 5 分钟没有结束，已停止。", "The post-exit command ran over 5 minutes and was stopped."))),
+        Err(error) => return Err(AppError::detail("post_exit", crate::core::i18n::pick("退出后命令无法运行或停止。", "The post-exit command couldn't run or be stopped."), error.to_string())),
+    };
     let mut text = format!("[Islet] post-exit: {command} (exit {})\n", output.status.code().map_or("?".to_string(), |c| c.to_string()));
     text.push_str(&String::from_utf8_lossy(&output.stdout));
     text.push_str(&String::from_utf8_lossy(&output.stderr));
@@ -857,13 +1085,15 @@ async fn run_post_exit(command: &str, dir: &Path, log: &Path, code: Option<i32>)
 }
 
 /// Runs the pre-launch command through the system shell and waits for it,
-/// up to five minutes. Its output goes to the game log.
-async fn run_pre_launch(command: &str, dir: &Path, log: &Path) -> AppResult<()> {
-    let mut shell = shell_command(command, dir);
-    let output = tokio::time::timeout(Duration::from_secs(300), shell.output())
-        .await
-        .map_err(|_| AppError::new("pre_launch", crate::core::i18n::pick("启动前命令超过 5 分钟没有结束，已停止启动。", "The pre-launch command ran over 5 minutes; the launch was stopped.")))?
-        .map_err(|error| AppError::detail("pre_launch", crate::core::i18n::pick("启动前命令无法运行。", "The pre-launch command couldn't run."), error.to_string()))?;
+/// up to five minutes. Its output goes to the game log. When cancelled, what
+/// it started has ended too before this returns.
+async fn run_pre_launch(command: &str, dir: &Path, log: &Path, cancel: &CancellationToken) -> AppResult<()> {
+    let output = match process::run(shell_command(command, dir), COMMAND_LIMIT, cancel).await {
+        Ok(Ended::Finished(output)) => output,
+        Ok(Ended::Cancelled) => return Err(cancelled_error()),
+        Ok(Ended::TimedOut) => return Err(AppError::new("pre_launch", crate::core::i18n::pick("启动前命令超过 5 分钟没有结束，已停止启动。", "The pre-launch command ran over 5 minutes; the launch was stopped."))),
+        Err(error) => return Err(AppError::detail("pre_launch", crate::core::i18n::pick("启动前命令无法运行或停止。", "The pre-launch command couldn't run or be stopped."), error.to_string())),
+    };
     let mut text = format!("[Islet] pre-launch: {command}\n");
     text.push_str(&String::from_utf8_lossy(&output.stdout));
     text.push_str(&String::from_utf8_lossy(&output.stderr));

@@ -1072,7 +1072,13 @@ html.reduce-motion *::after {
   right: 0;
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
   padding: 20px 24px;
+}
+
+.enter-stage {
+  color: var(--on-dark-muted);
+  font-size: var(--text-sm);
 }
 
 .enter-body {

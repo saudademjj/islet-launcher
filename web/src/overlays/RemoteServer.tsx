@@ -7,7 +7,7 @@ import { WorldChoice } from "../components/WorldChoice";
 import { Button, Field, Input, Notice, ProgressBar, Segmented, Status, Switch, Tabs } from "../components/ui";
 import { formatBytes, formatRelative } from "../lib/format";
 import { t } from "../lib/i18n";
-import { findInstance, usePick, useStore } from "../store";
+import { findInstance, usePick, useStore, isBusy } from "../store";
 
 const EULA = "https://aka.ms/MinecraftEULA";
 const SUPPORTED = ["vanilla", "fabric", "quilt", "forge", "neoforge", "paper", "purpur"];
@@ -81,9 +81,11 @@ function targetFrom(form: Form, saved: RemoteTarget | null): RemoteTarget {
 export function RemoteServer({ id }: { id: string }) {
   const s = usePick((s) => ({
     instance: findInstance(s, id),
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, id),
     filesChanged: s.filesChanged,
-    progress: s.remoteProgress?.instanceId === id ? s.remoteProgress : null,
+    progress: s.remoteProgress[id] ?? null,
+    operation: s.operations[id],
+    cancelOperation: s.cancelOperation,
     openModal: s.openModal,
     closeModal: s.closeModal,
     openUrl: s.openUrl,
@@ -268,7 +270,16 @@ export function RemoteServer({ id }: { id: string }) {
         {s.progress.stage}
         {s.progress.total > 0 ? ` · ${formatBytes(s.progress.done)} / ${formatBytes(s.progress.total)}` : s.progress.done > 0 ? ` · ${s.progress.done}s` : "…"}
       </span>
-      <ProgressBar ratio={s.progress.total > 0 ? s.progress.done / s.progress.total : null} />
+      <div className="row gap-12">
+        <div className="fill">
+          <ProgressBar ratio={s.progress.total > 0 ? s.progress.done / s.progress.total : null} />
+        </div>
+        {s.operation?.task && (
+          <Button size="sm" variant="danger-ghost" disabled={s.operation.cancelling} title={t("正在运行的服务器在上传完之前不受影响", "A running server is left alone until the upload is complete")} onClick={() => s.cancelOperation(id)}>
+            {s.operation.cancelling ? t("正在取消…", "Cancelling…") : t("取消", "Cancel")}
+          </Button>
+        )}
+      </div>
     </div>
   );
 

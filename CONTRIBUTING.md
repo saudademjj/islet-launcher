@@ -55,15 +55,17 @@ web/src/
   layout/ pages/ overlays/ components/
   styles/                    tokens.css（颜色、动效令牌）与分层样式（app.css 聚合导入）
   dev/selftest.ts            前后端接口自测（仅开发）
-scripts/                     打包、更新清单、第三方许可清单、字体子集校验与生成
+macros/                      后台提示的繁体版本：`tr!` 编译时查表用的宏和对照表
+scripts/                     打包、更新清单、第三方许可清单、繁体转换、字体子集校验与生成
 ```
 
 ## 界面约定
 
 - 视觉：森林绿外框、纸色内容区、亮绿色作唯一强调色，全部纯实色，不用渐变和毛玻璃；原创像素风图标和地形。
 - 动效：统一时长（120 / 200 / 300 ms），进场 ease-out、退场 ease-in；尊重系统和设置里的「减少动效」。
-- 文案：所有界面文字用 `t("中文", "English")` 同时写中英文。
-- 界面小字用的 Fusion Pixel 已按用到的字符子集化。构建与测试会自动执行 `npm run check:font`（零依赖校验）；新增中文文字导致缺字时，运行 `npm run font:subset`（或 `uv run --with fonttools --with brotli python3 scripts/subset-font.py --fetch`）即可自动下载缓存官方 OFL 源字体到 `.cache/fonts/` 并重新生成子集。
+- 文案：所有界面文字用 `t("中文", "English")` 同时写中英文，后台提示用 `tr!("中文", "English")` 或 `pick("中文", "English")`。
+- 繁体中文不用手写：界面文字在构建时由 `scripts/zh-hant.mjs` 自动转换；改了后台提示后运行 `npm run i18n:hant` 更新 `macros/zh-hant.tsv` 并一起提交，`npm test` 会检查它是否最新。译得不合台湾习惯的词加到脚本里的 `TERMS`。
+- 界面小字用的 Fusion Pixel 已按用到的字符子集化。构建与测试会自动执行 `npm run check:font`（离线校验，含繁体字形）；新增中文文字导致缺字时，运行 `npm run font:subset`（或 `uv run --with fonttools --with brotli python3 scripts/subset-font.py --fetch`）即可自动下载缓存官方 OFL 源字体到 `.cache/fonts/` 并重新生成子集。
 
 ## 打包
 

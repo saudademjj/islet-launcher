@@ -128,21 +128,23 @@ export async function run() {
       return `${mods.length} mods, ${lines.length} log lines`;
     });
     await step("file_operation backup → operationComplete", async () => {
-      const event = waitFor("operationComplete");
+      const event = waitFor("operationComplete", (e) => e.data.key === id);
       await call("file_operation", { id, operation: { kind: "backup" } });
       const e = await event;
-      expect("Ok" in e.data, "Err" in e.data ? e.data.Err.message : "");
-      return (e.data as { Ok: string }).Ok;
+      const { result } = e.data;
+      expect("Ok" in result, "Err" in result ? result.Err.message : "");
+      return (result as { Ok: string }).Ok;
     });
     await step("delete_instance / recycled / restoreDeleted", async () => {
       const snap = await call<Snapshot>("delete_instance", { id });
       expect(!snap.instances.some((i) => i.id === id), "still listed");
       const bin = await call<Instance[]>("recycled_instances");
       expect(bin.some((i) => i.id === id), "not in recycle bin");
-      const event = waitFor("operationComplete");
+      const event = waitFor("operationComplete", (e) => e.data.key === id);
       await call("file_operation", { id, operation: { kind: "restoreDeleted" } });
       const e = await event;
-      expect("Ok" in e.data, "Err" in e.data ? e.data.Err.message : "");
+      const { result } = e.data;
+      expect("Ok" in result, "Err" in result ? result.Err.message : "");
       const back = await call<Snapshot>("bootstrap");
       expect(back.instances.some((i) => i.id === id), "not restored");
       await call("delete_instance", { id });

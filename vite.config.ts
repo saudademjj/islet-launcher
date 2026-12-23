@@ -1,10 +1,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
+import { hantPlugin } from "./scripts/zh-hant.mjs";
+
 // The web UI lives in web/; Tauri bundles the built files from dist/.
 export default defineConfig({
   root: "web",
-  plugins: [react()],
+  plugins: [hantPlugin(), react()],
   clearScreen: false,
   server: {
     port: 5173,

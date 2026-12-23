@@ -27,6 +27,7 @@ import json
 import os
 import pathlib
 import shutil
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -52,8 +53,17 @@ def is_excluded(rel: str) -> bool:
     )
 
 
+def collect_hant_chars() -> set[str]:
+    """What the UI shows in Traditional Chinese, which the build converts."""
+    node = shutil.which("node")
+    if not node:
+        sys.exit("error: Node.js is needed for the Traditional Chinese characters (run npm ci first)")
+    script = ROOT / "scripts" / "zh-hant.mjs"
+    return set(subprocess.run([node, str(script), "--web-chars"], check=True, capture_output=True, cwd=ROOT).stdout.decode("utf-8"))
+
+
 def collect_subset_chars() -> set[str]:
-    chars = set(BASE_CHARS)
+    chars = BASE_CHARS | collect_hant_chars()
     for path in sorted(WEB.rglob("*.ts*")):
         rel = path.relative_to(WEB).as_posix()
         if is_excluded(rel):
@@ -65,15 +75,16 @@ def collect_subset_chars() -> set[str]:
 def collect_prod_cjk_chars() -> set[str]:
     # Verify common CJK ideographs and fullwidth punctuation in production UI files
     # (skipping unit tests, regex range endpoints like \u4dbf/\u9fff/\ufaff and emoji).
-    prod_chars: set[str] = set()
+    def is_ui_char(ch: str) -> bool:
+        cp = ord(ch)
+        return (0x3000 <= cp <= 0x303F) or (0x4E00 <= cp <= 0x9FA5) or (0xFF00 <= cp <= 0xFFEF)
+
+    prod_chars = {ch for ch in collect_hant_chars() if is_ui_char(ch)}
     for path in sorted(WEB.rglob("*.ts*")):
         rel = path.relative_to(WEB).as_posix()
         if is_excluded(rel):
             continue
-        for ch in path.read_text(encoding="utf-8"):
-            cp = ord(ch)
-            if (0x3000 <= cp <= 0x303F) or (0x4E00 <= cp <= 0x9FA5) or (0xFF00 <= cp <= 0xFFEF):
-                prod_chars.add(ch)
+        prod_chars |= {ch for ch in path.read_text(encoding="utf-8") if is_ui_char(ch)}
     return prod_chars
 
 
