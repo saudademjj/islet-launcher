@@ -1,56 +1,56 @@
 const Release = {
   "repo": "https://github.com/saudademjj/islet-launcher",
-  "tag": "v0.5.13",
+  "tag": "v0.5.14",
   "files": {
     "aarch64.AppImage": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-aarch64.AppImage",
-      "digest": "sha256:909484ab31759610bc8f4b6282268be49bcd7b3136bcf14fae89d2fffe9410cc",
-      "size": "82.4 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-aarch64.AppImage",
+      "digest": "sha256:5fe0407af6e69a9e46d404b67b6457ba135ca0ae7d81523d9537ca8429814724",
+      "size": "82.6 MB"
     },
     "amd64.deb": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-amd64.deb",
-      "digest": "sha256:29a7c992898c16c2c3f20517de813336080946017d211ec0b92315242cd0673e",
-      "size": "10.9 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-amd64.deb",
+      "digest": "sha256:770d0eec0af75c4b9f2bb6358027fa8f8769f4169d001433db2b2178d0d2f837",
+      "size": "11.1 MB"
     },
     "arm64-portable.exe": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-arm64-portable.exe",
-      "digest": "sha256:ac3e1f7de0e2efa24ef5ca2e594723311dac9c6194a97c30d64e04e977511b5c",
-      "size": "15.4 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-arm64-portable.exe",
+      "digest": "sha256:1de25629554882e2ad93484b8b41980d8d4f995f3f86f5acd429ef55eddf9734",
+      "size": "15.7 MB"
     },
     "arm64-setup.exe": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-arm64-setup.exe",
-      "digest": "sha256:03afa1b4b88d46de02c235b1ad94db990c284ca546fc3eb1676fe572250d58e1",
-      "size": "5.0 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-arm64-setup.exe",
+      "digest": "sha256:82899d1f9f42fc734ebf1e2557e3895b53584c3f01b7ddb225dacba3650571aa",
+      "size": "5.1 MB"
     },
     "arm64.deb": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-arm64.deb",
-      "digest": "sha256:a373eb8ced9896f55e081a9eee4c321c35dc89b978c458c8b643dbe7535bad64",
-      "size": "10.3 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-arm64.deb",
+      "digest": "sha256:01e1a139b470d8eab8188baea1047e88337ca398673b3012e1a0d0d4ac3cc5c3",
+      "size": "10.4 MB"
     },
     "arm64.dmg": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-arm64.dmg",
-      "digest": "sha256:f6cfa30967d3951e18c2e02bedaf701bb75ab84afd5f7ad95ba854eabc436716",
-      "size": "7.0 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-arm64.dmg",
+      "digest": "sha256:6d3c147a5a05b8950be5c2e03cf337e0ad8b238c7fd224467541e0a220cf9eee",
+      "size": "7.1 MB"
     },
     "x64-portable.exe": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-x64-portable.exe",
-      "digest": "sha256:8deebdbe49af834d317d7e74fac8c252d8d55978f8d752483042af56e4273f46",
-      "size": "17.5 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-x64-portable.exe",
+      "digest": "sha256:32cdbb100d542354d6cab46dccd0035f3caa10210ceb7d6e37bf0533eb673274",
+      "size": "17.9 MB"
     },
     "x64-setup.exe": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-x64-setup.exe",
-      "digest": "sha256:55119cc95e5f2efb6c45d4a0f6094e9f96f86af6cf92f0eb8999b558285cd1fe",
-      "size": "5.6 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-x64-setup.exe",
+      "digest": "sha256:fd28611c3045b1ddacd4a2a895f01f08e5689b5a634d174c7c47155a113ee6ec",
+      "size": "5.8 MB"
     },
     "x86_64.AppImage": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-x86_64.AppImage",
-      "digest": "sha256:906f0ce42f0882b2acf7005309bb42212ff1bd4d15926c8056d5d4a7f5ad85ef",
-      "size": "84.8 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-x86_64.AppImage",
+      "digest": "sha256:0dce32b62e4a26e9207dd0286fce7ea70ac3dde776a5cd067ba760ebc5623efb",
+      "size": "85.0 MB"
     },
     "x86_64.dmg": {
-      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.13/Islet-0.5.13-x86_64.dmg",
-      "digest": "sha256:8c38417031a626a40097f80e041be77d7779a736f4e093be2fbeb4ae42a90b0e",
-      "size": "7.8 MB"
+      "url": "https://github.com/saudademjj/islet-launcher/releases/download/v0.5.14/Islet-0.5.14-x86_64.dmg",
+      "digest": "sha256:77c8484b5373fe45003cfdb672c5e71c4f75ce858e7bb827f300e785889e3d95",
+      "size": "8.0 MB"
     }
   }
 };
