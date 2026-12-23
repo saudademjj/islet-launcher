@@ -36,7 +36,7 @@ Islet uses a Rust core and the system WebView. The Windows installer is 5&nbsp;M
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
 <b>Self-hosted multiplayer &amp; servers</b><br>
-Configure your own EasyTier node for encrypted Scaffolding (`U/`) P2P rooms, forward over SSH, or export and deploy a dedicated `online-mode=true` server to your own host.
+Configure your own EasyTier node for encrypted Scaffolding (<code>U/</code>) P2P rooms, forward over SSH, or export and deploy a dedicated <code>online-mode=true</code> server to your own host.
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
@@ -118,7 +118,7 @@ Download the packages from the **[latest release](https://github.com/saudademjj/
 - **World import**: Import worlds from the official Minecraft Launcher, HMCL, PCL, Prism Launcher, and MultiMC.
 - **Shortcuts and integrations**: Use the ⌘K / Ctrl+K command palette, drag-and-drop file installation, desktop shortcuts, and Discord Rich Presence.
 - **Privacy**: Islet collects no telemetry and stores sign-in tokens only in your system keychain.
-- **Localization and themes**: Supports English, Simplified Chinese, and Traditional Chinese, in light and dark themes.
+- **Localization and themes**: Supports English, Simplified Chinese, and Traditional Chinese (v0.5.14 and later), in light and dark themes.
 
 CurseForge search works automatically when built with a read-only CurseForge HTTPS proxy (`MC_LAUNCHER_CURSEFORGE_URL`), or after entering a free personal API key in Settings → Download.
 

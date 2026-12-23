@@ -36,7 +36,7 @@
 <td width="33%" valign="top">
 <img src="docs/images/icons/signal.svg" width="40" alt=""><br>
 <b>自建节点联机与开服</b><br>
-支持填写自建 EasyTier 节点进行加密 Scaffolding（`U/`）点对点联机，也支持自有服务器 SSH 隧道转发与一键导出/部署独立服务端。
+支持填写自建 EasyTier 节点进行加密 Scaffolding（<code>U/</code>）点对点联机，也支持自有服务器 SSH 隧道转发与一键导出/部署独立服务端。
 </td>
 <td width="33%" valign="top">
 <img src="docs/images/icons/mod.svg" width="40" alt=""><br>
@@ -118,7 +118,7 @@
 - **世界导入**：支持从官方启动器、HMCL、PCL、Prism Launcher 和 MultiMC 导入世界。
 - **快捷操作与集成**：支持 ⌘K / Ctrl+K 命令面板、拖入文件安装、桌面快捷方式和 Discord 状态显示。
 - **隐私**：不收集任何遥测数据，登录令牌仅保存在系统钥匙串中。
-- **语言与主题**：支持简体中文、繁体中文与 English，提供浅色和深色主题。
+- **语言与主题**：支持简体中文、繁体中文（v0.5.14 起）与 English，提供浅色和深色主题。
 
 若发行版未配置只读 CurseForge 代理，可在「设置 → 下载」填入个人免费的 API Key 以启用 CurseForge 搜索。
 
