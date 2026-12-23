@@ -282,7 +282,7 @@ impl Wrapped {
         Ok((child, game))
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn mark_for_tests(&self) -> String {
         self.mark.clone()
     }
