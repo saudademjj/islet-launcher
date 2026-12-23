@@ -11,7 +11,7 @@ import { formatBytes } from "../../lib/format";
 import { t } from "../../lib/i18n";
 import { normal } from "../../lib/motion";
 import { matchItem, queryWords } from "../../lib/search";
-import { usePick, useStore } from "../../store";
+import { usePick, useStore, isBusy } from "../../store";
 import { OperationLine, shaderSupport } from "./shared";
 
 type PackFilter = "all" | "active" | "inactive";
@@ -25,7 +25,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
     chooseFiles: s.chooseFiles,
     fileOperation: s.fileOperation,
     installOptifine: s.installOptifine,
-    busy: s.fileBusy || s.runningIds.includes(instance.id) || s.launchPending === instance.id,
+    busy: isBusy(s, instance.id) || s.runningIds.includes(instance.id) || s.launchPending === instance.id,
   }));
   useEffect(() => {
     if (s.packs === null) void useStore.getState().reloadPacks();
@@ -239,7 +239,7 @@ export function PacksTab({ instance, browse }: { instance: Instance; browse: (ki
           </section>
         );
       })}
-      <OperationLine />
+      <OperationLine id={instance.id} />
     </div>
   );
 }

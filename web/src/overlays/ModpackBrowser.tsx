@@ -12,7 +12,7 @@ import { MODPACK_GROUPS, SORTS, modpackChoice, type FilterChoice, type SearchSor
 import { formatBytes, formatCount } from "../lib/format";
 import { t } from "../lib/i18n";
 import { normal } from "../lib/motion";
-import { usePick, useStore } from "../store";
+import { usePick, useStore, IMPORT_PACK, isBusy } from "../store";
 
 /** Both sources return this many hits per page. */
 const PAGE_SIZE = 20;
@@ -26,7 +26,7 @@ const VERSION_TYPE: Record<string, string> = { beta: t("测试版", "Beta"), alp
 const packSize = (version: ModVersion) => (version.files.find((file) => file.primary) ?? version.files[0])?.size ?? 0;
 
 export function ModpackBrowser() {
-  const s = usePick((s) => ({ close: s.closeModal, busy: s.fileBusy, task: s.operationTask, install: s.fileOperation, configured: Boolean(s.settings.curseforgeKey.trim() || s.appInfo.curseforgeConfigured) }));
+  const s = usePick((s) => ({ close: s.closeModal, busy: isBusy(s, IMPORT_PACK), operation: s.operations[IMPORT_PACK], install: s.fileOperation, configured: Boolean(s.settings.curseforgeKey.trim() || s.appInfo.curseforgeConfigured) }));
   const [source, setSource] = useState<"modrinth" | "curseforge">("modrinth");
   const [query, setQuery] = useState("");
   const [game, setGame] = useState("");
@@ -150,12 +150,12 @@ export function ModpackBrowser() {
             {error}
           </Notice>
         )}
-        {s.busy && s.task && (
+        {s.operation?.task && (
           <div className="row muted" style={{ fontSize: "var(--text-sm)" }}>
             <span className="spinner" />{t(" 正在下载整合包并创建世界…", " Downloading the modpack and creating the world…")}
             <div className="spacer" />
-            <Button size="sm" variant="danger-ghost" onClick={() => void useStore.getState().run("cancel_task", { taskId: s.task })}>
-              {t("取消", "Cancel")}
+            <Button size="sm" variant="danger-ghost" disabled={s.operation.cancelling} onClick={() => useStore.getState().cancelOperation(IMPORT_PACK)}>
+              {s.operation.cancelling ? t("正在取消…", "Cancelling…") : t("取消", "Cancel")}
             </Button>
           </div>
         )}

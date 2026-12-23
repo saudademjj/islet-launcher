@@ -701,15 +701,6 @@ pub async fn complete_login(
     Ok((account, session, ms_token.refresh_token, lifetime))
 }
 
-pub async fn refresh_login(
-    client: &reqwest::Client,
-    client_id: &str,
-    refresh_token: &str,
-) -> AppResult<(Account, MinecraftSession, Option<String>, Duration)> {
-    let token = refresh_ms_token(client, client_id, refresh_token).await?;
-    complete_login(client, token).await
-}
-
 pub fn pkce_pair() -> (String, String) {
     let verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));

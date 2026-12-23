@@ -193,7 +193,7 @@ function HostCard({ name }: { name: string }) {
   const portRef = useRef<HTMLInputElement>(null);
   useIntent("host", portRef);
   const world = useActiveInstance();
-  const game = usePick((s) => ({ runningIds: s.runningIds, launchPending: s.launchPending, install: s.install, installQueue: s.installQueue }));
+  const game = usePick((s) => ({ runningIds: s.runningIds, launchPending: s.launchPending, install: s.install, installQueue: s.installQueue, launchQueue: s.launchQueue }));
   const worldState = world ? instanceState(world, game) : null;
   const live = useRef(true);
   const inFlight = useRef(false);

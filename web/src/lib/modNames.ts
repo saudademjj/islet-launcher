@@ -9,7 +9,17 @@ export interface ModName {
   slug: string;
   en: string;
   zh: string;
+  /** `zh` as written here, added by the build (scripts/zh-hant.mjs): `zh`
+      itself is Traditional when the page is. */
+  zhHans?: string;
+  /** The build adds the Traditional form of each. */
   aliases?: string[];
+}
+
+/** The Chinese names a mod can be searched by, in both scripts: many players
+    paste one from a page in the other. */
+export function chineseNames(mod: ModName): string[] {
+  return [...new Set([mod.zh, mod.zhHans ?? mod.zh, ...(mod.aliases ?? [])])];
 }
 
 const CURATED: ModName[] = [
@@ -314,7 +324,7 @@ function getNameIndex(): Map<string, ModName> {
   if (nameIndex) return nameIndex;
   const map = new Map<string, ModName>();
   for (const mod of MOD_NAMES) {
-    for (const raw of [mod.slug, mod.en, mod.zh, ...(mod.aliases ?? [])]) {
+    for (const raw of [mod.slug, mod.en, ...chineseNames(mod)]) {
       const k = key(raw);
       if (k && !map.has(k)) map.set(k, mod);
     }
@@ -328,7 +338,7 @@ function getZhIndex() {
   zhIndex = MOD_NAMES.map((mod, order) => ({
     mod,
     order,
-    keys: [mod.zh, ...(mod.aliases ?? [])].map(key).filter(Boolean),
+    keys: chineseNames(mod).map(key).filter(Boolean),
   }));
   return zhIndex;
 }

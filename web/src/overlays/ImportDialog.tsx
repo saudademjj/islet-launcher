@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { Modal } from "../components/overlay";
 import { Button, Empty } from "../components/ui";
 import { loaderLabel } from "../lib/format";
-import { usePick } from "../store";
+import { usePick, IMPORT_PACK, isBusy } from "../store";
 import { t } from "../lib/i18n";
 
 const KIND_LABEL: Record<string, string> = { official: t("官方启动器", "Official launcher"), isolated: t("版本隔离", "Isolated version"), prism: "Prism / MultiMC" };
@@ -15,7 +15,7 @@ const KIND_LABEL: Record<string, string> = { official: t("官方启动器", "Off
     (the official launcher, HMCL, PCL, Prism). Nothing is moved; saves, mods
     and settings are copied into a new world. */
 export function ImportDialog() {
-  const s = usePick((s) => ({ fileBusy: s.fileBusy, filesChanged: s.filesChanged, lastOk: s.lastOperationOk, closeModal: s.closeModal, chooseFiles: s.chooseFiles, fileOperation: s.fileOperation }));
+  const s = usePick((s) => ({ fileBusy: isBusy(s, IMPORT_PACK), importing: IMPORT_PACK in s.operations, importOk: s.operationResults[IMPORT_PACK], closeModal: s.closeModal, chooseFiles: s.chooseFiles, fileOperation: s.fileOperation }));
   const [known, setKnown] = useState<[string, string][]>([]);
   const [folder, setFolder] = useState<string | null>(null);
   const [found, setFound] = useState<ImportCandidate[] | null>(null);
@@ -38,10 +38,10 @@ export function ImportDialog() {
 
   // An import finished: mark it done (a failure was already shown).
   useEffect(() => {
-    if (!pending) return;
-    if (s.lastOk) setImported((list) => [...list, pending]);
+    if (!pending || s.importing) return;
+    if (s.importOk) setImported((list) => [...list, pending]);
     setPending(null);
-  }, [s.filesChanged]);
+  }, [s.importing]);
 
   const scan = async (path: string) => {
     const seq = ++scanSeqRef.current;

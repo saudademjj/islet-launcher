@@ -1,11 +1,13 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
+import { hantPlugin } from "./scripts/zh-hant.mjs";
+
 // Unit tests for pure UI logic (default node environment) and interactive
 // React component tests (opt-in happy-dom via `@vitest-environment happy-dom`).
 export default defineConfig({
   root: "web",
-  plugins: [react()],
+  plugins: [hantPlugin(), react()],
   test: {
     environment: "node",
     include: ["src/**/*.test.{ts,tsx}"],

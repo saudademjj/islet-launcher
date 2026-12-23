@@ -256,12 +256,13 @@ const SKIP: &[&str] = &[
 ];
 
 /// Creates the world and copies the game in. Returns the new world.
-pub fn import(paths: &AppPaths, store: &InstanceStore, source: &Path) -> AppResult<Instance> {
+/// `create` makes the empty world from a name, a version and its type.
+pub fn import(paths: &AppPaths, store: &InstanceStore, source: &Path, create: impl FnOnce(&str, &str, &str) -> AppResult<Instance>) -> AppResult<Instance> {
     let found = prism(source)
         .or_else(|| version_folder(source))
         .ok_or_else(|| AppError::new("import_game", crate::core::i18n::pick("这里没有可导入的游戏版本。", "No importable game version here.")))?;
     let name: String = found.name.chars().take(40).collect();
-    let instance = store.create(&name, &found.version_id, &found.version_type)?;
+    let instance = create(&name, &found.version_id, &found.version_type)?;
     let result = (|| -> AppResult<Instance> {
         store.configure(&instance.id, &name, None, None, &found.loader)?;
         // A loader version the launcher cannot read is chosen again at install.
@@ -368,7 +369,7 @@ mod tests {
         let root = dir.path().join("launcher");
         let paths = AppPaths::from_root(&root).unwrap();
         let store = InstanceStore::load(paths.clone()).unwrap();
-        let instance = import(&paths, &store, &version).unwrap();
+        let instance = import(&paths, &store, &version, |name, version, kind| store.create(name, version, kind)).unwrap();
         assert_eq!((instance.version_id.as_str(), instance.loader.as_str(), instance.loader_version.as_deref()), ("1.21.1", "fabric", Some("0.16.0")));
         let game = paths.instance_game_dir(&instance.id);
         assert!(game.join("saves/Home/level.dat").is_file());

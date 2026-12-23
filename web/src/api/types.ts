@@ -12,7 +12,7 @@ export interface Settings {
   memoryAuto: boolean;
   hideOnLaunch: boolean;
   closeToTray?: boolean;
-  /** Set the game language to Simplified Chinese before a first launch. */
+  /** Set the game language to the launcher's before a first launch. */
   autoChinese: boolean;
   javaPath: string | null;
   theme: Theme;
@@ -26,7 +26,7 @@ export interface Settings {
   systemNotifications?: boolean;
   discordApplicationId?: string;
   /** "system", "zh" or "en". */
-  language: "system" | "zh" | "en";
+  language: "system" | "zh" | "zh-Hant" | "en";
   proxyMode: "system" | "none" | "custom";
   proxyUrl: string;
   /** Back up each save the game changed, after it exits. */
@@ -221,6 +221,8 @@ export interface Snapshot {
   accounts: Account[];
   instances: Instance[];
   appInfo: AppInfo;
+  /** Grows with every snapshot, so an older answer that comes late is known. */
+  revision?: number;
 }
 
 export interface BootstrapSnapshot extends Snapshot {
@@ -229,6 +231,20 @@ export interface BootstrapSnapshot extends Snapshot {
   systemMemory?: SystemMemory;
   startupLaunch?: string | null;
   installWarning?: string | null;
+  work?: RunningWork;
+}
+
+/** Work that goes on in the backend while the page loads again. */
+export interface RunningWork {
+  /** Worlds being downloaded and the task that cancels each. */
+  installing: Record<string, string>;
+  starting: string[];
+  running: string[];
+  finishing: string[];
+  /** Background work by its key, and the task that cancels it if one can. */
+  operations: Record<string, string | null>;
+  /** Sign-ins, with what their window shows once that is known. */
+  logins: { loginId: string; started: LoginStart | null }[];
 }
 
 export interface VersionSummary {
@@ -377,6 +393,7 @@ export type CrashFix =
   | { kind: "raiseMemory"; mb: number }
   | { kind: "installMod"; query: string }
   | { kind: "openMods" }
+  | { kind: "showMod"; query: string }
   | { kind: "openTools" }
   | { kind: "repair" }
   | { kind: "none" };
@@ -412,6 +429,14 @@ export interface InstallProgress {
   message: string;
 }
 
+/** What a launch is waiting for before the game starts; bytes when downloading. */
+export interface LaunchProgress {
+  instanceId: string;
+  stage: string;
+  done: number;
+  total: number;
+}
+
 export interface LoginStart {
   loginId: string;
   mode: string;
@@ -422,7 +447,13 @@ export interface LoginStart {
 }
 
 export type LauncherEvent =
-  | { type: "operationComplete"; data: Res<string> }
+  /** `key` is the world the work was for, or one of the keys in `store/types.ts`. */
+  | { type: "operationComplete"; data: { key: string; task?: string | null; result: Res<string> } }
+  /** A world's last game ended; its saves are being backed up until `active` is false. */
+  | { type: "wrappingUp"; data: { instanceId: string; active: boolean } }
+  /** A launch was given up before it began. Whoever asked for it knows why. */
+  | { type: "launchDropped"; data: { instanceId: string } }
+  | { type: "launchProgress"; data: LaunchProgress }
   | { type: "remoteProgress"; data: RemoteProgress }
   | { type: "launchRequest"; data: { instanceId: string } }
   | { type: "quitRequested" }

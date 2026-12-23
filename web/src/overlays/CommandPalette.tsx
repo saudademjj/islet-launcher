@@ -12,7 +12,7 @@ import { Motd, Signal } from "../components/Server";
 import { Identicon } from "../components/ui";
 import { biomeStyle, useBiome } from "../lib/biome";
 import { formatBytes, formatPlayTime, formatRelative, loaderLabel, updateName } from "../lib/format";
-import { findModName, slugOfFile } from "../lib/modNames";
+import { chineseNames, findModName, slugOfFile } from "../lib/modNames";
 import { useP2p } from "../lib/p2p";
 import { MOD_KEY } from "../lib/platform";
 import { usePrefs } from "../lib/prefs";
@@ -177,6 +177,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
     launchPending: s.launchPending,
     install: s.install,
     installQueue: s.installQueue,
+    launchQueue: s.launchQueue,
     reduceMotion: s.reduceMotion,
     versions: s.versions,
     systemMemory: s.systemMemory,
@@ -319,7 +320,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
           kind: "mod",
           label,
           sub: t(`${mod.enabled ? "模组" : "已禁用"} · ${mod.name}`, `${mod.enabled ? "Mod" : "Disabled"} · ${mod.name}`),
-          keywords: `mod 模组 ${slug} ${known?.aliases?.join(" ") ?? ""}`,
+          keywords: `mod 模组 ${slug} ${known ? chineseNames(known).join(" ") : ""}`,
           icon: <ModIcon src={modIcons[mod.name]} seed={slug} size={24} glyph="mod" />,
           value: mod.enabled ? undefined : t("已禁用", "Disabled"),
           primary: { label: t("打开模组页", "Open Mods tab"), run: () => store.openManage(active.id, "mods") },
@@ -355,7 +356,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
             kind: "pack",
             label: name,
             sub: t(`${kind === "shader" ? "光影" : "资源包"} · ${active.name}`, `${kind === "shader" ? "Shader" : "Resource pack"} · ${active.name}`),
-            keywords: kind === "shader" ? t("shader 光影 iris", "shader 光影 iris") : t("resource pack 资源包 材质", "resource pack 资源包 材质"),
+            keywords: kind === "shader" ? "shader 光影 iris" : "resource pack 资源包 材质",
             icon: <ModIcon src={pack.icon ?? packInsights[`${kind}:${pack.name}`]?.iconUrl} seed={pack.name} size={24} glyph={kind === "shader" ? "sun" : "pack"} />,
             primary: { label: t("打开资源包与光影", "Open Packs & shaders"), run: () => store.openManage(active.id, "packs") },
             secondary: { label: t("打开文件夹", "Open folder"), run: () => void store.open({ kind: "contentDir", id: active.id, content: kind }) },
@@ -379,12 +380,12 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
     }
 
     // Settings, one row each, showing the current value.
-    const toggle = (id: string, label: string, sub: string, on: boolean, flip: () => void, keywords: string): Item => ({
+    const toggle = (id: string, label: string, sub: string, on: boolean, flip: () => void, search: { keywords: string }): Item => ({
       id: `setting:${id}`,
       kind: "setting",
       label,
       sub,
-      keywords: `setting 设置 开关 ${keywords}`,
+      keywords: `setting 设置 开关 ${search.keywords}`,
       icon: glyph("settings"),
       value: on ? t("开", "On") : t("关", "Off"),
       primary: { label: on ? t("关闭", "Turn off") : t("开启", "Turn on"), run: flip },
@@ -437,10 +438,10 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
       value: settings.javaPath ? t("指定", "Custom") : t("自动", "Auto"),
       primary: { label: t("在设置中修改", "Change in Settings"), run: () => store.openSettings("game") },
     });
-    list.push(toggle("hide", t("游戏启动后隐藏启动器", "Hide the launcher while playing"), t("游戏退出后自动回来", "It comes back when the game exits"), settings.hideOnLaunch, () => update({ hideOnLaunch: !settings.hideOnLaunch }, settings.hideOnLaunch ? t("启动后不再隐藏", "The launcher stays visible while playing") : t("启动后会隐藏启动器", "The launcher hides while playing")), t("hide 隐藏 最小化", "hide 隐藏 最小化")));
-    list.push(toggle("chinese", t("新世界使用启动器的语言", "New worlds use the launcher's language"), t("首次启动时自动设为启动器语言", "Matches the launcher language on first start"), settings.autoChinese, () => update({ autoChinese: !settings.autoChinese }, settings.autoChinese ? t("新世界不再自动设置语言", "New worlds no longer get a language set") : t("新世界会使用启动器的语言", "New worlds will use the launcher's language")), t("language chinese 中文 语言", "language chinese 中文 语言")));
-    list.push(toggle("motion", t("减少动效", "Reduce motion"), t("关闭过渡和滑动动画", "Turns off transitions and sliding animations"), s.reduceMotion, () => store.setReduceMotion(!s.reduceMotion), t("motion animation 动画 动效", "motion animation 动画 动效")));
-    list.push(toggle("dev", t("状态栏显示技术信息", "Technical details in the status bar"), t("下载源、Java、内存和平台", "Download source, Java, memory and platform"), devInfo, () => usePrefs.getState().setDevInfo(!devInfo), t("status bar developer 状态栏 技术", "status bar developer 状态栏 技术")));
+    list.push(toggle("hide", t("游戏启动后隐藏启动器", "Hide the launcher while playing"), t("游戏退出后自动回来", "It comes back when the game exits"), settings.hideOnLaunch, () => update({ hideOnLaunch: !settings.hideOnLaunch }, settings.hideOnLaunch ? t("启动后不再隐藏", "The launcher stays visible while playing") : t("启动后会隐藏启动器", "The launcher hides while playing")), { keywords: "hide 隐藏 最小化" }));
+    list.push(toggle("chinese", t("新世界使用启动器的语言", "New worlds use the launcher's language"), t("首次启动时自动设为启动器语言", "Matches the launcher language on first start"), settings.autoChinese, () => update({ autoChinese: !settings.autoChinese }, settings.autoChinese ? t("新世界不再自动设置语言", "New worlds no longer get a language set") : t("新世界会使用启动器的语言", "New worlds will use the launcher's language")), { keywords: "language chinese 中文 语言" }));
+    list.push(toggle("motion", t("减少动效", "Reduce motion"), t("关闭过渡和滑动动画", "Turns off transitions and sliding animations"), s.reduceMotion, () => store.setReduceMotion(!s.reduceMotion), { keywords: "motion animation 动画 动效" }));
+    list.push(toggle("dev", t("状态栏显示技术信息", "Technical details in the status bar"), t("下载源、Java、内存和平台", "Download source, Java, memory and platform"), devInfo, () => usePrefs.getState().setDevInfo(!devInfo), { keywords: "status bar developer 状态栏 技术" }));
     const themes: [Theme, string][] = [
       ["system", t("跟随系统", "System")],
       ["light", t("浅色", "Light")],
@@ -522,7 +523,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
     const set = (patch: Partial<typeof s.settings>, message: string) =>
       void store.mutate("update_settings", { settings: { ...useStore.getState().settings, ...patch } }, message);
 
-    const memory = q.match(/^(?:内存|默认内存|neicun|nc|memory|mem)\s*(\d+(?:\.\d+)?)\s*(g|gb|m|mb)?$/i);
+    const memory = q.match(/^(?:内存|默认内存|記憶體|預設記憶體|neicun|nc|memory|mem)\s*(\d+(?:\.\d+)?)\s*(g|gb|m|mb)?$/i);
     if (memory) {
       const n = Number(memory[1]);
       const unit = memory[2]?.toLowerCase();
@@ -537,7 +538,7 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
         primary: { label: ok ? t("应用", "Apply") : t("打开设置", "Open Settings"), run: () => (ok ? set({ memoryAuto: false, memoryMb: mb }, t(`默认内存已设为 ${mb} MB`, `Default memory set to ${mb} MB`)) : store.openSettings("game")) },
       });
     }
-    const threads = q.match(/^(?:并发|bingfa|bf|concurrency|threads)\s*(\d+)$/i);
+    const threads = q.match(/^(?:并发|併發|bingfa|bf|concurrency|threads)\s*(\d+)$/i);
     if (threads) {
       const n = Number(threads[1]);
       const ok = n >= 1 && n <= 64;
@@ -549,9 +550,9 @@ function useItems(query: string): { items: Item[]; quick: Item[] } {
         primary: { label: ok ? t("应用", "Apply") : t("打开设置", "Open Settings"), run: () => (ok ? set({ maxConcurrentDownloads: n }, t(`下载并发已设为 ${n}`, `Parallel downloads set to ${n}`)) : store.openSettings("download")) },
       });
     }
-    const theme = q.match(/^(?:主题|theme|zhuti)\s*(深色|浅色|跟随系统|dark|light|system)$/i);
+    const theme = q.match(/^(?:主题|主題|theme|zhuti)\s*(深色|浅色|淺色|跟随系统|跟隨系統|dark|light|system)$/i);
     if (theme) {
-      const value: Theme = /深色|dark/i.test(theme[1]) ? "dark" : /浅色|light/i.test(theme[1]) ? "light" : "system";
+      const value: Theme = /深色|dark/i.test(theme[1]) ? "dark" : /浅色|淺色|light/i.test(theme[1]) ? "light" : "system";
       out.push({ id: "quick:theme", kind: "setting", label: t(`切换到${value === "dark" ? "深色" : value === "light" ? "浅色" : "跟随系统"}主题`, `Switch to the ${value === "dark" ? "dark" : value === "light" ? "light" : "system"} theme`), icon: glyph("palette"), primary: { label: t("应用", "Apply"), run: () => set({ theme: value }, t("主题已切换", "Theme switched")) } });
     }
 

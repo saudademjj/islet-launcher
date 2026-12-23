@@ -3,29 +3,39 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
-use super::{AppServices, FileOperation, UiEvent, human_bytes, load_version, lock};
+use super::{AppServices, FileOperation, SHARED_FILES, UiEvent, human_bytes, load_version};
 use crate::core::content::ContentKind;
+use crate::core::download::{cancelled_error, unless_cancelled};
 use crate::core::error::{AppError, AppResult};
 use crate::core::java::runtime;
 use crate::core::manage::{self, ItemKind};
 use crate::core::mojang::version::{VersionJson, java_major};
 
 impl AppServices {
-    pub fn file_operation(self: &Arc<Self>, id: &str, operation: FileOperation) -> AppResult<()> {
-        self.ensure_idle(id)?;
-        // Shared files: nothing may be installing or running meanwhile.
-        if matches!(operation, FileOperation::Clean { .. } | FileOperation::PurgeRecycle { only: None }) {
-            self.ensure_all_idle()?;
-        }
-        lock(&self.operations).insert(id.to_string());
-        let this = self.clone();
-        let id = id.to_string();
+    /// Works on a world's files in the background; the result arrives as
+    /// `OperationComplete`. Only that world is busy meanwhile. Returns a task
+    /// id when the operation can be cancelled with `cancel_task`.
+    pub fn file_operation(self: &Arc<Self>, id: &str, operation: FileOperation) -> AppResult<Option<String>> {
         let Some(runtime) = &self.runtime else {
-            lock(&self.operations).remove(&id);
             return Err(AppError::new("runtime", crate::core::i18n::pick("后台任务不可用。", "Background tasks are unavailable.")));
         };
+        let busy = match &operation {
+            // Shared files: nothing may be installing or running meanwhile.
+            FileOperation::Clean { .. } | FileOperation::PurgeRecycle { only: None } => self.claim_all(SHARED_FILES)?,
+            FileOperation::PurgeRecycle { only: Some(recycled) } => self.claim(recycled)?,
+            _ => self.claim(id)?,
+        };
+        let (task, cancel) = if operation.cancellable() {
+            let (task, cancel) = self.new_task();
+            (Some(task), cancel)
+        } else {
+            (None, CancellationToken::new())
+        };
+        self.show(&busy, task.as_deref());
+        let started = task.clone();
+        let this = self.clone();
+        let id = id.to_string();
         runtime.spawn_blocking(move || {
             let result = (|| -> AppResult<String> {
                 match operation {
@@ -73,13 +83,13 @@ impl AppServices {
                         Ok(crate::tr!("{} 个模组已移到回收站。", "{} mods moved to the recycle bin.", names.len()))
                     }
                     FileOperation::ImportPack { path } => {
-                        this.import_pack(&path)?;
+                        this.import_pack(&path, &cancel)?;
                         Ok(crate::core::i18n::pick("整合包已导入，首次开始游戏时安装。", "Modpack imported; it installs the first time you play.").into())
                     }
                     FileOperation::InstallModpack { version } => {
                         let key = this.settings.get().effective_curseforge_key();
-                        let (file, source) = tokio::runtime::Handle::current().block_on(crate::core::modpacks::download_online(&this.http()?, &key, &this.paths, &version))?;
-                        let imported = this.import_pack(&file);
+                        let (file, source) = tokio::runtime::Handle::current().block_on(crate::core::modpacks::download_online(&this.http()?, &key, &this.paths, &version, &cancel))?;
+                        let imported = this.import_pack(&file, &cancel);
                         let _ = std::fs::remove_file(&file);
                         // Without the record the world still plays; it just can't update online.
                         if let Err(error) = crate::core::modpacks::record_source(&this.paths, &imported?, &source) {
@@ -122,12 +132,16 @@ impl AppServices {
                         ))
                     }
                     FileOperation::ExportServer { destination, options } => {
-                        let cancel = CancellationToken::new();
-                        let (summary, pack) = this.export_server(&id, &destination, options.clone(), &cancel)?;
+                        // Built beside where it goes, so an export that fails
+                        // or is cancelled leaves the folder empty again.
+                        crate::core::server_pack::check_empty(&destination)?;
+                        std::fs::create_dir_all(&destination)?;
+                        let stage = tempfile::Builder::new().prefix(".islet-export-").tempdir_in(&destination)?;
+                        let (summary, pack) = this.export_server(&id, stage.path(), options.clone(), &cancel)?;
                         let instance = this.instances.get(&id)?;
                         let what = if crate::core::instances::runs_plugins(&instance.loader) { crate::core::i18n::pick("插件", "plugins") } else { crate::core::i18n::pick("模组", "mods") };
                         let mut message = if instance.server.is_some() {
-                            this.write_deploy_kit(&destination, this.server_java_major(&instance)?, &cancel)?;
+                            this.write_deploy_kit(stage.path(), this.server_java_major(&instance)?, &cancel)?;
                             crate::tr!("服务端已生成，带 {} 个{what}：上传到 Linux 服务器后运行 sh islet.sh setup 即可开服，详见文件夹里的说明。", "Server ready with {} {what}: upload it to a Linux server and run sh islet.sh setup; the folder's readme has more.", summary.mods)
                         } else {
                             crate::tr!("服务端已生成，带 {} 个{what}：运行文件夹里的 start.bat（Windows）或 start.sh 启动。", "Server ready with {} {what}: run start.bat (Windows) or start.sh in its folder.", summary.mods)
@@ -138,22 +152,29 @@ impl AppServices {
                         if let Some(pack) = pack {
                             message += &crate::tr!("把「{}」发给好友，导入后就能进服。", " Send \"{}\" to friends; once imported they can join.", pack.file_name().unwrap_or_default().to_string_lossy());
                         }
+                        if cancel.is_cancelled() {
+                            return Err(cancelled_error());
+                        }
+                        for entry in std::fs::read_dir(stage.path())? {
+                            let entry = entry?;
+                            std::fs::rename(entry.path(), destination.join(entry.file_name()))?;
+                        }
                         if !options.accept_eula {
                             message += crate::core::i18n::pick("首次启动后要在 eula.txt 里同意 EULA。", " Agree to the EULA in eula.txt after the first start.");
                         }
                         Ok(message)
                     }
-                    FileOperation::DeployServer { options } => this.deploy_server(&id, options, &CancellationToken::new()),
+                    FileOperation::DeployServer { options } => this.deploy_server(&id, options, &cancel),
                     FileOperation::FixServerMods { address } => {
-                        let (added, removed) = tokio::runtime::Handle::current().block_on(crate::core::server_mods::fix(&this.http()?, &this.paths, &id, &address, &CancellationToken::new()))?;
+                        let (added, removed) = tokio::runtime::Handle::current().block_on(crate::core::server_mods::fix(&this.http()?, &this.paths, &id, &address, &cancel))?;
                         Ok(crate::tr!("已补齐 {added} 个模组{}，现在可以进服了。", "Added {added} mods{}; you can join now.",
                             if removed > 0 { crate::tr!("，{removed} 个旧版本已移入回收站", ", {removed} old versions moved to the recycle bin") } else { String::new() }))
                     }
-                    FileOperation::UpdatePack { path } => this.update_pack(&id, &path),
+                    FileOperation::UpdatePack { path } => this.update_pack(&id, &path, &cancel),
                     FileOperation::UpdateModpackOnline { version } => {
                         let key = this.settings.get().effective_curseforge_key();
-                        let (file, source) = tokio::runtime::Handle::current().block_on(crate::core::modpacks::download_online(&this.http()?, &key, &this.paths, &version))?;
-                        let updated = this.update_pack(&id, &file);
+                        let (file, source) = tokio::runtime::Handle::current().block_on(crate::core::modpacks::download_online(&this.http()?, &key, &this.paths, &version, &cancel))?;
+                        let updated = this.update_pack(&id, &file, &cancel);
                         let _ = std::fs::remove_file(&file);
                         let message = updated?;
                         crate::core::modpacks::record_source(&this.paths, &id, &source)?;
@@ -214,7 +235,15 @@ impl AppServices {
                         Ok(if only.is_some() { crate::core::i18n::pick("已永久删除这个世界。", "World deleted for good.").into() } else { crate::core::i18n::pick("回收站已清空。", "Recycle bin emptied.").into() })
                     }
                     FileOperation::ImportGame { source } => {
-                        let instance = crate::core::import::import(&this.paths, &this.instances, &source)?;
+                        // The new world is listed while its files are still
+                        // being copied; nothing else may touch it until then.
+                        let mut copying = None;
+                        let instance = crate::core::import::import(&this.paths, &this.instances, &source, |name, version, kind| {
+                            let (instance, busy) = this.create_busy(name, version, kind)?;
+                            copying = Some(busy);
+                            Ok(instance)
+                        })?;
+                        drop(copying);
                         this.set_active_instance(Some(instance.id))?;
                         Ok(crate::tr!("已导入「{}」，开始游戏时会下载所需文件。", "Imported \"{}\"; the files it needs download when you play.", instance.name))
                     }
@@ -224,25 +253,19 @@ impl AppServices {
                     }
                 }
             })();
-            lock(&this.operations).remove(&id);
-            this.send(UiEvent::OperationComplete(
-                result.map_err(|e| e.to_payload()),
-            ));
+            this.finish_operation(busy, task.as_deref(), result);
         });
-        Ok(())
+        Ok(started)
     }
 
-    /// Looks a CurseForge pack's files up; runs on a blocking thread, so it
-    /// waits on the runtime for the network part.
-    /// Moves a modpack world to the pack version in `path`.
-    fn update_pack(&self, id: &str, path: &Path) -> AppResult<String> {
-        let update = match crate::core::curseforge::read_manifest(path)? {
-            Some(manifest) => {
-                let files = self.resolve_curseforge_pack(&manifest)?;
-                crate::core::modpacks::update(&self.paths, &self.instances, id, path, Some((&manifest, files)))?
-            }
-            None => crate::core::modpacks::update(&self.paths, &self.instances, id, path, None)?,
-        };
+    /// Moves a modpack world to the pack version in `path`. Cancelling works
+    /// until the first of the world's files changes.
+    fn update_pack(&self, id: &str, path: &Path, cancel: &CancellationToken) -> AppResult<String> {
+        let resolved = self.resolve_curseforge_pack(path, cancel)?;
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
+        let update = crate::core::modpacks::update(&self.paths, &self.instances, id, path, resolved.as_ref().map(|(manifest, files)| (manifest, files.clone())))?;
         Ok(crate::tr!("整合包已更新{}{}，开始游戏时会下载新文件。", "Modpack updated{}{}; new files download when you play.",
             if update.version_changed { crate::core::i18n::pick("（游戏或加载器版本也变了）", " (the game or loader version changed too)") } else { "" },
             if update.removed > 0 { crate::tr!("，{} 个旧文件移到了回收站", "; {} old files went to the recycle bin", update.removed) } else { String::new() }
@@ -250,23 +273,30 @@ impl AppServices {
     }
 
     /// Makes a new world from a `.mrpack` or CurseForge `.zip` and selects
-    /// it; returns its id.
-    fn import_pack(&self, path: &Path) -> AppResult<String> {
-        let instance = match crate::core::curseforge::read_manifest(path)? {
-            Some(manifest) => {
-                let files = self.resolve_curseforge_pack(&manifest)?;
-                crate::core::modpacks::import_curseforge(&self.paths, &self.instances, path, &manifest, files)?
-            }
+    /// it; returns its id. Cancelling works until the world is made.
+    fn import_pack(&self, path: &Path, cancel: &CancellationToken) -> AppResult<String> {
+        let resolved = self.resolve_curseforge_pack(path, cancel)?;
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
+        let instance = match resolved {
+            Some((manifest, files)) => crate::core::modpacks::import_curseforge(&self.paths, &self.instances, path, &manifest, files)?,
             None => crate::core::modpacks::import(&self.paths, &self.instances, path)?,
         };
         self.set_active_instance(Some(instance.id.clone()))?;
         Ok(instance.id)
     }
 
-    fn resolve_curseforge_pack(&self, manifest: &crate::core::curseforge::PackManifest) -> AppResult<Vec<crate::core::curseforge::ResolvedFile>> {
+    /// A CurseForge pack's manifest with its files looked up, or nothing for
+    /// a pack in another format. Runs on a blocking thread, so it waits on
+    /// the runtime for the network part.
+    #[allow(clippy::type_complexity)]
+    fn resolve_curseforge_pack(&self, path: &Path, cancel: &CancellationToken) -> AppResult<Option<(crate::core::curseforge::PackManifest, Vec<crate::core::curseforge::ResolvedFile>)>> {
+        let Some(manifest) = crate::core::curseforge::read_manifest(path)? else { return Ok(None) };
         let key = self.settings.get().effective_curseforge_key();
         let http = self.http()?;
-        tokio::runtime::Handle::current().block_on(crate::core::curseforge::resolve_pack(&http, &key, manifest))
+        let files = tokio::runtime::Handle::current().block_on(unless_cancelled(cancel, crate::core::curseforge::resolve_pack(&http, &key, &manifest)))?;
+        Ok(Some((manifest, files)))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -327,12 +357,10 @@ impl AppServices {
     /// Installs or updates mods (with required dependencies) in the background;
     /// the result arrives as `OperationComplete`.
     pub fn install_mod(self: &Arc<Self>, id: &str, versions: Vec<String>) -> AppResult<String> {
-        self.ensure_idle(id)?;
         let instance = self.instances.get(id)?;
-        let task_id = Uuid::new_v4().to_string();
-        let cancel = CancellationToken::new();
-        lock(&self.tasks).insert(task_id.clone(), cancel.clone());
-        lock(&self.operations).insert(id.to_string());
+        let busy = self.claim(id)?;
+        let (task_id, cancel) = self.new_task();
+        self.show(&busy, Some(&task_id));
         let this = self.clone();
         let task = task_id.clone();
         self.spawn_task(async move {
@@ -350,11 +378,7 @@ impl AppServices {
                 Ok::<String, AppError>(done.join(" "))
             }
             .await;
-            lock(&this.operations).remove(&instance.id);
-            lock(&this.tasks).remove(&task);
-            this.send(UiEvent::OperationComplete(
-                result.map_err(|e| e.to_payload()),
-            ));
+            this.finish_operation(busy, Some(&task), result);
         });
         Ok(task_id)
     }
@@ -362,12 +386,10 @@ impl AppServices {
     /// and Quilt) or runs its local vanilla installer. Runs in the background;
     /// the result arrives as `OperationComplete`.
     pub fn install_optifine(self: &Arc<Self>, id: &str, jar_path: PathBuf) -> AppResult<String> {
-        self.ensure_idle(id)?;
         let instance = self.instances.get(id)?;
-        let task_id = Uuid::new_v4().to_string();
-        let cancel = CancellationToken::new();
-        lock(&self.tasks).insert(task_id.clone(), cancel.clone());
-        lock(&self.operations).insert(id.to_string());
+        let busy = self.claim(id)?;
+        let (task_id, cancel) = self.new_task();
+        self.show(&busy, Some(&task_id));
         let this = self.clone();
         let task = task_id.clone();
         self.spawn_task(async move {
@@ -389,9 +411,7 @@ impl AppServices {
                 Ok(crate::tr!("已导入 {file} 并安装 OptiFabric。", "Imported {file} and installed OptiFabric."))
             }
             .await;
-            lock(&this.operations).remove(&instance.id);
-            lock(&this.tasks).remove(&task);
-            this.send(UiEvent::OperationComplete(result.map_err(|e: AppError| e.to_payload())));
+            this.finish_operation(busy, Some(&task), result);
         });
         Ok(task_id)
     }
@@ -405,12 +425,10 @@ impl AppServices {
         kind: ContentKind,
         save: Option<String>,
     ) -> AppResult<String> {
-        self.ensure_idle(id)?;
         let instance = self.instances.get(id)?;
-        let task_id = Uuid::new_v4().to_string();
-        let cancel = CancellationToken::new();
-        lock(&self.tasks).insert(task_id.clone(), cancel.clone());
-        lock(&self.operations).insert(id.to_string());
+        let busy = self.claim(id)?;
+        let (task_id, cancel) = self.new_task();
+        self.show(&busy, Some(&task_id));
         let this = self.clone();
         let task = task_id.clone();
         self.spawn_task(async move {
@@ -431,11 +449,7 @@ impl AppServices {
                 .await
             }
             .await;
-            lock(&this.operations).remove(&instance.id);
-            lock(&this.tasks).remove(&task);
-            this.send(UiEvent::OperationComplete(
-                result.map_err(|e| e.to_payload()),
-            ));
+            this.finish_operation(busy, Some(&task), result);
         });
         Ok(task_id)
     }

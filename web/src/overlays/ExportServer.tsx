@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Modal } from "../components/overlay";
 import { WorldChoice } from "../components/WorldChoice";
 import { Button, Field, Input, Switch } from "../components/ui";
-import { findInstance, usePick } from "../store";
+import { findInstance, usePick, isBusy } from "../store";
 import { t } from "../lib/i18n";
 
 const SUPPORTED = ["vanilla", "fabric", "quilt", "forge", "neoforge", "paper", "purpur"];
@@ -15,7 +15,7 @@ const EULA = "https://aka.ms/MinecraftEULA";
 export function ExportServer({ id }: { id: string }) {
   const s = usePick((s) => ({
     instance: findInstance(s, id),
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, id),
     openModal: s.openModal,
     closeModal: s.closeModal,
     openUrl: s.openUrl,

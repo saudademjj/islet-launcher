@@ -4,9 +4,9 @@ import { useEffect, useRef } from "react";
 import type { Theme } from "../../api/types";
 import type { IconName } from "../../components/Icon";
 import { Button, CardHeader, Segmented } from "../../components/ui";
-import { rememberLanguage, t, type Language } from "../../lib/i18n";
+import { LANGUAGE_NAMES, rememberLanguage, t, type Language } from "../../lib/i18n";
 import { item } from "../../lib/motion";
-import { usePick, useStore } from "../../store";
+import { usePick, useStore, anyWork } from "../../store";
 
 export const REPOSITORY = "https://github.com/saudademjj/islet-launcher";
 
@@ -70,13 +70,15 @@ export function Presets({ values, current, label, onPick }: { values: number[]; 
 /** Interface language. Switching saves it and reloads the page, so every
     string (also those built when modules load) changes together. */
 export function LanguageRow() {
-  const s = usePick((s) => ({ settings: s.settings, busy: s.runningIds.length > 0 || s.install != null || s.fileBusy, toast: s.toast }));
+  const s = usePick((s) => ({ settings: s.settings, toast: s.toast }));
   const choose = async (language: Language) => {
     if (language === s.settings.language) return;
-    if (s.busy) return s.toast(t("请先结束运行中的游戏和任务", "Stop running games and tasks first"), "error");
+    if (anyWork(useStore.getState())) return s.toast(t("请先结束运行中的游戏和任务", "Stop running games and tasks first"), "error");
     const saved = await useStore.getState().mutate("update_settings", { settings: { ...useStore.getState().settings, language } });
     if (!saved) return;
     rememberLanguage(language);
+    // Something may have started while it was saved.
+    if (anyWork(useStore.getState())) return s.toast(t("语言已保存，重启启动器后生效", "Language saved; it changes when the launcher restarts"));
     window.location.reload();
   };
   return (
@@ -88,8 +90,9 @@ export function LanguageRow() {
         onChange={(language) => void choose(language)}
         options={[
           { value: "system", label: t("跟随系统", "System") },
-          { value: "zh", label: t("简体中文", "简体中文") },
-          { value: "en", label: "English" },
+          { value: "zh", label: LANGUAGE_NAMES.simplified },
+          { value: "zh-Hant", label: LANGUAGE_NAMES.traditional },
+          { value: "en", label: LANGUAGE_NAMES.english },
         ]}
       />
     </div>

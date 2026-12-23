@@ -7,10 +7,11 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
-use super::{AppServices, UiEvent, lock};
+use super::{AppServices, Busy, UiEvent, lock};
+use crate::core::download::{cancelled_error, unless_cancelled};
 use crate::core::error::{AppError, AppResult};
 use crate::core::i18n::pick;
-use crate::core::remote::{self, Probe, Session, State, Target};
+use crate::core::remote::{self, Ended, Probe, Session, State, Switch, Target};
 use crate::core::servers::ServerStatus;
 
 /// What the dialog needs to show a world's server.
@@ -63,9 +64,58 @@ fn not_set_up() -> AppError {
     AppError::new("remote_missing", pick("这个世界还没有连接云服务器。", "This world has no server connected yet."))
 }
 
+/// Runs a step of a deployment to its end unless it is cancelled first. For
+/// blocking threads.
+fn step<T>(cancel: &CancellationToken, future: impl Future<Output = AppResult<T>>) -> AppResult<T> {
+    tokio::runtime::Handle::current().block_on(unless_cancelled(cancel, future))
+}
+
 /// The folder the friends' pack is kept in.
 fn pack_dir(services: &AppServices, id: &str) -> PathBuf {
     services.paths.instance_dir(id).join("server-pack")
+}
+
+fn upload_busy() -> AppError {
+    AppError::new("remote_busy", pick("服务器上还有一次更新在进行，等它完成再试。", "Another update is still running on the server; wait for it to finish."))
+}
+
+/// For when nothing says how a switch ended.
+fn unknown_end() -> AppError {
+    AppError::new("remote", pick("还不知道服务器上的更新结果。它会自己做完，不成功就恢复原来的服务器。过一会儿看看服务器的状态，需要时再更新一次。", "The result of the update on the server isn't known yet. The server finishes it by itself, or has the old server back. Check its state in a while, and update again if needed."))
+}
+
+/// What to tell the player when a switch didn't end with the new server.
+fn switch_error(switch: &Switch, update: bool) -> Option<AppError> {
+    let untouched = match switch.at.as_str() {
+        "lock" if switch.detail.contains(remote::UPLOAD_BUSY) => return Some(upload_busy()),
+        "" | "lock" => Some(pick("上传没能开始替换，服务器没有改动。", "The files couldn't begin to change places; the server is unchanged.")),
+        "changed" => Some(pick("准备期间，这台服务器被另一次更新改动了，所以这次没有进行。请再试一次。", "Another update changed the server while this one was prepared, so this one wasn't made. Try again.")),
+        _ => None,
+    };
+    if switch.ended == Some(Ended::Failed)
+        && let Some(message) = untouched
+    {
+        return Some(AppError::detail("remote", message, switch.detail.clone()));
+    }
+    let failed = match switch.at.as_str() {
+        "stop" => pick("没能确认服务器已经停止，更新没有进行。", "Couldn't make sure the server stopped, so it wasn't updated."),
+        "backup" => pick("更新前备份存档失败。", "Backing up the world before the update failed."),
+        "configure" => pick("设置服务器失败。", "Couldn't set the server up."),
+        "start" => pick("服务器启动失败。", "The server didn't start."),
+        _ => pick("替换服务器文件失败。", "Couldn't replace the server's files."),
+    };
+    let detail = format!("{failed}\n{}", switch.detail);
+    match switch.ended {
+        Some(Ended::Ok) => None,
+        Some(Ended::Cancelled) => Some(cancelled_error()),
+        Some(Ended::Failed) if update => Some(AppError::detail("remote", pick("更新没有成功，已经恢复成原来的服务器。", "The update didn't work; the old server is back."), detail)),
+        Some(Ended::Failed) => Some(AppError::detail("remote", failed, switch.detail.clone())),
+        Some(Ended::Stuck | Ended::Gone) | None => Some(AppError::detail(
+            "remote",
+            pick("更新没有成功，也没能恢复原来的服务器，它可能停着。再更新一次，会先恢复再更新。", "The update didn't work and the old server couldn't be put back; it may be stopped. Update again: that restores it first."),
+            detail,
+        )),
+    }
 }
 
 impl AppServices {
@@ -75,6 +125,17 @@ impl AppServices {
             return Some(secret.clone());
         }
         crate::core::keychain::load_secret(&key)
+    }
+
+    /// Keeps a host for one upload, backup or start at a time, whichever
+    /// world asks: two worlds can share a host, and even a folder on it.
+    fn claim_host(self: &Arc<Self>, target: &Target) -> AppResult<Busy> {
+        // The host key tells hosts apart better than their names.
+        let host = target.fingerprint.clone().unwrap_or_else(|| format!("{}:{}", target.host, target.port));
+        self.claim(&format!("host:{host}")).map_err(|error| match error.code() {
+            "instance_busy" => AppError::new("remote_busy", pick("这台服务器正在上传、备份或启停，请等它完成。", "This server is busy with an upload, a backup, a start or a stop; wait for it to finish.")),
+            _ => error,
+        })
     }
 
     fn remove_remote_secret(&self, key: &str) {
@@ -157,9 +218,19 @@ impl AppServices {
         Ok(probe)
     }
 
+    /// Keeps the pack friends import, in place of the last one.
+    fn keep_pack(&self, id: &str, file: &Path) -> AppResult<PathBuf> {
+        let dir = pack_dir(self, id);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let kept = dir.join(file.file_name().unwrap_or_default());
+        std::fs::rename(file, &kept).or_else(|_| std::fs::copy(file, &kept).map(|_| ()))?;
+        Ok(kept)
+    }
+
     /// Changes how a deployed server is kept (memory, port, schedule…)
     /// without uploading it again.
-    pub async fn remote_settings(&self, id: &str, target: Target) -> AppResult<()> {
+    pub async fn remote_settings(self: &Arc<Self>, id: &str, target: Target) -> AppResult<()> {
         let previous = remote::load(&self.paths, id).ok_or_else(not_set_up)?;
         let mut saved = previous.clone();
         saved.memory_mb = target.memory_mb;
@@ -170,9 +241,10 @@ impl AppServices {
         saved.daily_backup = target.daily_backup;
         saved.keep_backups = target.keep_backups;
         saved.validate()?;
+        let _busy = self.claim_host(&saved)?;
         if saved.deployed_at.is_some() {
             let session = Session::connect(&saved, self.remote_secret(id, &saved).as_deref()).await?;
-            let result = session.run_ok(&remote::configure_script(&saved), "改设置失败。", "Couldn't change the settings.").await;
+            let result = session.run_ok(&format!("{}&& {} && {}", remote::cd(&saved.dir), remote::configure_script(&saved), remote::schedule_script(&saved)), "改设置失败。", "Couldn't change the settings.").await;
             session.close().await;
             result?;
         }
@@ -203,10 +275,11 @@ impl AppServices {
     }
 
     /// start, stop, restart or backup.
-    pub async fn remote_action(&self, id: &str, action: &str) -> AppResult<String> {
+    pub async fn remote_action(self: &Arc<Self>, id: &str, action: &str) -> AppResult<String> {
         if !matches!(action, "start" | "stop" | "restart" | "backup") {
             return Err(AppError::new("remote", pick("未知操作。", "Unknown action.")));
         }
+        let _busy = self.claim_host(&remote::load(&self.paths, id).ok_or_else(not_set_up)?)?;
         let (target, session) = self.remote_session(id).await?;
         let output = session.run_ok(&format!("{}&& sh islet.sh {action}", remote::cd(&target.dir)), "服务器没有完成这个操作。", "The server couldn't do that.").await;
         session.close().await;
@@ -257,23 +330,38 @@ impl AppServices {
 
     /// Builds the world's server, uploads it and starts it; an update keeps
     /// the world and the host's own settings. Runs on a blocking thread.
+    ///
+    /// Everything new waits beside the running server until it is complete.
+    /// Then the host by itself stops the server, copies the world if the game
+    /// version changes and lets the files change places, and has the old ones
+    /// back if anything fails before the new server has started. Cancelling
+    /// leaves the server as it was until the files move; after that it only
+    /// stops the wait for the new one to come up.
     pub(super) fn deploy_server(self: &Arc<Self>, id: &str, options: DeployOptions, cancel: &CancellationToken) -> AppResult<String> {
         let runtime = tokio::runtime::Handle::current();
         let mut target = remote::load(&self.paths, id).ok_or_else(not_set_up)?;
         let instance = self.instances.get(id)?;
         let report = |zh: &'static str, en: &'static str, done: u64, total: u64| self.remote_progress(id, pick(zh, en), done, total);
 
+        let _busy = self.claim_host(&target)?;
         report("连接服务器", "Connecting", 0, 0);
-        let session = runtime.block_on(Session::connect(&target, self.remote_secret(id, &target).as_deref()))?;
+        let mut session = step(cancel, Session::connect(&target, self.remote_secret(id, &target).as_deref()))?;
         let previous = target.clone();
-        let probe = remote::parse_probe(&runtime.block_on(session.run_ok(&remote::probe_script(&target.dir), "无法读取服务器信息。", "Couldn't look around the server."))?);
+        let recovered = step(cancel, session.run(&remote::recover_script(&target.dir)))?;
+        if recovered.stderr.contains(remote::UPLOAD_BUSY) {
+            return Err(upload_busy());
+        }
+        if !recovered.ok() {
+            return Err(AppError::detail("remote", pick("上一次更新没有完成，也没能恢复。", "The last update didn't finish, and couldn't be undone."), recovered.stderr));
+        }
+        let probe = remote::parse_probe(&step(cancel, session.run_ok(&remote::probe_script(&target.dir), "无法读取服务器信息。", "Couldn't look around the server."))?);
         if probe.os != "Linux" {
             return Err(AppError::detail("remote", pick("目前只支持 Linux 服务器。", "Only Linux servers are supported for now."), probe.os));
         }
         if !matches!(probe.arch.as_str(), "x86_64" | "aarch64") {
             return Err(AppError::detail("remote", pick("服务器的处理器架构不受支持。", "The server's processor isn't supported."), probe.arch));
         }
-        if let Some(tool) = ["tar", "mkfifo", "setsid"].into_iter().find(|tool| !probe.has(tool)) {
+        if let Some(tool) = ["tar", "mkfifo", "setsid", "flock"].into_iter().find(|tool| !probe.has(tool)) {
             return Err(AppError::detail("remote", pick("服务器缺少必要的系统命令。", "The server lacks a command Islet needs."), tool));
         }
         let update = probe.deployed;
@@ -283,6 +371,7 @@ impl AppServices {
 
         let build = self.paths.cache.join("remote").join(format!("{id}-{}", uuid::Uuid::new_v4().simple()));
         let archive = build.with_extension("tar.gz");
+        let upload = remote::Deploy::new(&target.dir, &probe);
         let result = (|| -> AppResult<String> {
             report("生成服务端", "Building the server", 0, 0);
             let server_options = crate::core::server_pack::ServerOptions {
@@ -297,28 +386,15 @@ impl AppServices {
             };
             let (summary, pack) = self.export_server(id, &build, server_options, cancel)?;
             std::fs::write(build.join("islet.sh"), remote::script())?;
-            let pack = match pack {
-                Some(file) => {
-                    let dir = pack_dir(self, id);
-                    let _ = std::fs::remove_dir_all(&dir);
-                    std::fs::create_dir_all(&dir)?;
-                    let kept = dir.join(file.file_name().unwrap_or_default());
-                    std::fs::rename(&file, &kept).or_else(|_| std::fs::copy(&file, &kept).map(|_| ()))?;
-                    Some(kept)
-                }
-                None => None,
-            };
+            std::fs::create_dir_all(build.join(".islet"))?;
+            std::fs::write(build.join(remote::VERSION_FILE), format!("{}\n", instance.version_id))?;
 
             let major = self.server_java_major(&instance)?;
             if probe.java.as_ref().is_none_or(|(_, have)| *have != major) {
                 report("在服务器上安装 Java", "Installing Java on the server", 0, 0);
-                self.remote_java(id, &session, &target, &probe, major, cancel)?;
+                self.remote_java(id, &session, &upload, &probe, major, cancel)?;
             }
 
-            if update {
-                report("停止服务器", "Stopping the server", 0, 0);
-                runtime.block_on(session.run(&format!("{}&& sh islet.sh stop", remote::cd(&target.dir))))?;
-            }
             report("打包", "Packing", 0, 0);
             let size = remote::pack(&build, &archive, update)?;
             if probe.free_mb.is_some_and(|free| free < size / 1024 / 1024 * 3 + 512) {
@@ -326,50 +402,86 @@ impl AppServices {
             }
             report("上传", "Uploading", 0, size);
             let progress = |sent: u64| report("上传", "Uploading", sent, size);
-            let output = runtime.block_on(session.upload(&remote::unpack_script(&target.dir, update), &archive, &progress))?;
+            let output = step(cancel, session.upload(&upload.receive(size), &archive, &progress))?;
             if !output.ok() {
-                return Err(AppError::detail("remote", pick("上传后解压失败。", "Unpacking the upload failed."), output.stderr));
+                return Err(AppError::detail("remote", pick("上传没有完成。", "The upload didn't finish."), output.stderr));
             }
-            runtime.block_on(session.run_ok(&remote::configure_script(&target), "设置服务器失败。", "Couldn't set the server up."))?;
-            // A project's settings follow it to a server that already has its
-            // own server.properties.
-            let properties: Vec<String> = crate::core::server_pack::project_properties(&instance)
-                .into_iter()
-                .map(|(key, value)| format!("sh islet.sh set-prop {key} {}", remote::quote(&value)))
-                .collect();
-            if update && !properties.is_empty() {
-                let script = format!("{}&& {}", remote::cd(&target.dir), properties.join(" && "));
-                runtime.block_on(session.run_ok(&script, "设置服务器失败。", "Couldn't set the server up."))?;
+            report("解压", "Unpacking", 0, 0);
+            runtime.block_on(session.run_ok(&upload.unpack(), "上传后解压失败，服务器没有改动。", "Unpacking the upload failed; the server is unchanged."))?;
+            if cancel.is_cancelled() {
+                return Err(cancelled_error());
             }
+            // Another game version can convert the world for good.
+            let copy_world = update && probe.version.as_ref() != Some(&instance.version_id);
+            let mut configure = vec![remote::configure_script(&target)];
+            if update {
+                // A project's settings follow it to a server that already has
+                // its own server.properties.
+                configure.extend(crate::core::server_pack::project_properties(&instance).into_iter().map(|(key, value)| format!("sh islet.sh set-prop {key} {}", remote::quote(&value))));
+            }
+            // Without an answer, or one that doesn't say how it ended, it may
+            // have begun all the same.
+            if let Ok(began) = runtime.block_on(session.run(&upload.begin(copy_world, &configure.join(" && "))))
+                && began.status.is_some_and(|status| status != 0)
+            {
+                return Err(AppError::detail("remote", pick("更新没能开始，服务器没有改动。", "The update couldn't begin; the server is unchanged."), began.stderr));
+            }
+            let switch = self.follow_switch(id, &target, &mut session, &upload, cancel)?;
+            if let Some(error) = switch_error(&switch, update) {
+                return Err(error);
+            }
+            let schedule = format!("{}&& {}", remote::cd(&target.dir), remote::schedule_script(&target));
+            let scheduled = runtime.block_on(session.run_ok(&schedule, "开机自启和每日备份没有设置成功。", "Starting at boot and the daily backup couldn't be set up."));
+            if let Err(error) = &scheduled {
+                tracing::warn!(%error, "couldn't schedule the server");
+            }
+            // On a host that has no way to do it, only turning it on is a loss.
+            // After an error the host may go on with what was set before.
+            let unscheduled = scheduled.map_or(true, |how| how.trim() == "none" && (target.autostart || target.daily_backup));
+            let unscheduled = if unscheduled { pick("但开机自启和每日备份的设置没有生效。", " But the settings for starting at boot and the daily backup didn't take effect.") } else { "" };
+            // The server that now runs needs the mods in this pack.
+            let pack = pack.map(|file| self.keep_pack(id, &file)).transpose()?;
 
-            report("启动服务器", "Starting the server", 0, 0);
-            runtime.block_on(session.run_ok(&format!("{}&& sh islet.sh start", remote::cd(&target.dir)), "服务器启动失败。", "The server didn't start."))?;
             let started = std::time::Instant::now();
-            loop {
-                std::thread::sleep(Duration::from_secs(4));
-                if cancel.is_cancelled() {
-                    return Err(AppError::new("cancelled", pick("操作已取消。", "Cancelled.")));
-                }
-                let state = remote::parse_state(&runtime.block_on(session.run_ok(&format!("{}&& sh islet.sh status", remote::cd(&target.dir)), "读取服务器状态失败。", "Couldn't read the server's state."))?);
+            let ready = loop {
+                let status = step(cancel, async {
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    session.run_ok(&format!("{}&& sh islet.sh status", remote::cd(&target.dir)), "读取服务器状态失败。", "Couldn't read the server's state.").await
+                });
+                let state = match status {
+                    Ok(text) => remote::parse_state(&text),
+                    Err(_) if cancel.is_cancelled() => break false,
+                    Err(error) => return Err(error),
+                };
                 if state.ready {
-                    break;
+                    break true;
                 }
                 if !state.running {
                     let log = runtime.block_on(session.run(&format!("{}&& sh islet.sh log 30", remote::cd(&target.dir)))).map(|o| o.stdout).unwrap_or_default();
-                    return Err(AppError::detail("remote", pick("服务器启动后又退出了，看看详情里的日志。", "The server stopped right after starting; see the log in the details."), log));
+                    let mut message = pick("服务器启动后又退出了，看看详情里的日志。", "The server stopped right after starting; see the log in the details.").to_string();
+                    if let Some(backup) = &switch.backup {
+                        message += &crate::tr!("更新前的存档备份在服务器的 {}。", " The world from before the update is in {} on the server.", backup);
+                    }
+                    return Err(AppError::detail("remote", message, log));
                 }
                 let waited = started.elapsed().as_secs();
                 report("等待服务器启动", "Waiting for the server", waited, 0);
                 if waited > 20 * 60 {
                     return Err(AppError::new("remote", pick("服务器 20 分钟还没启动完，请在云服务器管理里看看日志。", "The server hasn't finished starting after 20 minutes; check its log.")));
                 }
-            }
+            };
 
-            report("检查好友能否连上", "Checking friends can reach it", 0, 0);
             let address = target.public_address();
-            let reachable = runtime.block_on(crate::core::servers::ping(&self.http()?, &address)).is_ok();
+            let mut reachable = false;
+            if ready {
+                report("检查好友能否连上", "Checking friends can reach it", 0, 0);
+                reachable = runtime.block_on(crate::core::servers::ping(&self.http()?, &address)).is_ok();
+            }
             target.deployed_at = Some(crate::core::util::now_millis());
             self.save_remote_target(id, Some(&previous), &target)?;
+            if !ready {
+                return Ok(pick("新的服务端已经上传，服务器正在启动；没有等它启动完，稍后可以在云服务器管理里查看状态。", "The new server is uploaded and starting. Islet didn't wait for it; check its state in the server manager in a moment.").to_string() + unscheduled);
+            }
 
             let what = if crate::core::instances::runs_plugins(&instance.loader) { crate::core::i18n::pick("插件", "plugins") } else { crate::core::i18n::pick("模组", "mods") };
             let mut message = if update {
@@ -380,6 +492,7 @@ impl AppServices {
             if let Some(pack) = &pack {
                 message += &crate::tr!("把「{}」发给好友，导入后就能进服。", " Send \"{}\" to friends; once imported they can join.", pack.file_name().unwrap_or_default().to_string_lossy());
             }
+            message += unscheduled;
             if !reachable {
                 message += &crate::tr!(
                     "但从本机无法连通 {address}：请在云服务器防火墙中放行 TCP {} 端口。",
@@ -389,45 +502,119 @@ impl AppServices {
             }
             Ok(message)
         })();
+        // Best effort: a later upload clears what stays behind.
+        let _ = runtime.block_on(tokio::time::timeout(Duration::from_secs(60), session.run(&upload.discard())));
         runtime.block_on(session.close());
         let _ = std::fs::remove_dir_all(&build);
         let _ = std::fs::remove_file(&archive);
         result
     }
 
-    /// Puts the Java the game needs in the server folder: fetched by the
-    /// host itself when it can, else downloaded here and uploaded.
-    fn remote_java(&self, id: &str, session: &Session, target: &Target, probe: &Probe, major: u32, cancel: &CancellationToken) -> AppResult<()> {
+    /// Follows the switch, which the host makes by itself, to its end. A lost
+    /// connection is made anew.
+    fn follow_switch(&self, id: &str, target: &Target, session: &mut Session, upload: &remote::Deploy, cancel: &CancellationToken) -> AppResult<Switch> {
+        let runtime = tokio::runtime::Handle::current();
+        let look = |session: &Session| {
+            runtime.block_on(async {
+                let script = upload.look(cancel.is_cancelled());
+                let seen = session.run_ok(&script, "读取更新的进度失败。", "Couldn't read how far the update is.");
+                tokio::time::timeout(Duration::from_secs(30), seen).await.ok()?.ok()
+            })
+        };
+        let mut heard = std::time::Instant::now();
+        let mut stage = String::new();
+        let mut copied = 0;
+        let mut moved_on = std::time::Instant::now();
+        let mut cancelled = false;
+        // What came of finishing a switch that the host had ended.
+        let mut recovered: Option<Result<(), String>> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            let Some(text) = look(session) else {
+                if heard.elapsed() > Duration::from_secs(120) {
+                    return Err(AppError::new(
+                        "remote",
+                        pick("和服务器的连接断了，还不知道更新的结果。服务器会自己做完更新，不成功就恢复原来的服务器。连上后再更新一次。", "The connection to the server was lost, so the result isn't known yet. The server finishes the update by itself, or has the old server back. Update again once it can be reached."),
+                    ));
+                }
+                let secret = self.remote_secret(id, target);
+                let again = Session::connect(target, secret.as_deref());
+                if let Ok(Ok(fresh)) = runtime.block_on(tokio::time::timeout(Duration::from_secs(30), again)) {
+                    *session = fresh;
+                }
+                continue;
+            };
+            heard = std::time::Instant::now();
+            let switch = remote::parse_switch(&text);
+            match switch.ended {
+                None => {}
+                // The host ended it, as when it ran out of memory. Finishing it
+                // leaves an end to be seen in the next round, unless it had not
+                // touched anything.
+                Some(Ended::Gone) => match recovered.take() {
+                    Some(Ok(())) if switch.stage.is_empty() => return Ok(Switch { ended: Some(Ended::Failed), ..switch }),
+                    Some(Ok(())) => return Err(unknown_end()),
+                    Some(Err(detail)) => return Ok(Switch { ended: Some(Ended::Stuck), detail, ..switch }),
+                    None => {
+                        let script = remote::recover_script(&target.dir);
+                        let recover = session.run(&script);
+                        recovered = match runtime.block_on(async { tokio::time::timeout(Duration::from_secs(300), recover).await }) {
+                            Ok(Ok(output)) if output.ok() => Some(Ok(())),
+                            // Another launcher is at it already.
+                            Ok(Ok(output)) if output.stderr.contains(remote::UPLOAD_BUSY) => None,
+                            Ok(Ok(output)) if output.status.is_some() => Some(Err(output.stderr)),
+                            // The connection was lost, or it takes long. What
+                            // became of it is seen in the next rounds.
+                            _ => None,
+                        };
+                    }
+                },
+                Some(_) => return Ok(switch),
+            }
+            // A disk that hangs must not keep the player here for good.
+            if switch.stage != stage || switch.copied != copied || cancel.is_cancelled() != cancelled {
+                (copied, cancelled) = (switch.copied, cancel.is_cancelled());
+                moved_on = std::time::Instant::now();
+            } else if moved_on.elapsed() > Duration::from_secs(if cancelled { 5 * 60 } else { 20 * 60 }) {
+                return Err(unknown_end());
+            }
+            if switch.stage != stage {
+                stage = switch.stage;
+                let doing = match stage.as_str() {
+                    "stop" => Some(pick("停止服务器", "Stopping the server")),
+                    "backup" => Some(pick("备份存档", "Backing up the world")),
+                    "replace" => Some(pick("替换文件", "Replacing the files")),
+                    "start" => Some(pick("启动服务器", "Starting the server")),
+                    "restore" => Some(pick("恢复原来的服务器", "Putting the old server back")),
+                    _ => None,
+                };
+                if let Some(doing) = doing {
+                    self.remote_progress(id, doing, 0, 0);
+                }
+            }
+        }
+    }
+
+    /// Gets the Java the game needs to the host, beside the server until the
+    /// files change places: fetched by the host itself when it can, else
+    /// downloaded here and uploaded.
+    fn remote_java(&self, id: &str, session: &Session, upload: &remote::Deploy, probe: &Probe, major: u32, cancel: &CancellationToken) -> AppResult<()> {
         let runtime = tokio::runtime::Handle::current();
         let source = self.settings.get().download_source;
         let http = self.http()?;
         let java = runtime.block_on(crate::core::java::runtime::linux_runtime(&http, major, &probe.arch, source, cancel))?;
-        let dir = remote::quote(&target.dir);
-        let extract = "rm -rf java.new && mkdir java.new && tar -xzf .islet/jre.tar.gz -C java.new --strip-components=1 && rm -rf java && mv java.new java && rm -f .islet/jre.tar.gz && java/bin/java -version";
-        let prepare = format!("cd \"$HOME\" && mkdir -p {dir} && cd {dir} && mkdir -p .islet && rm -f .islet/jre.tar.gz");
         if (probe.has("curl") || probe.has("wget")) && probe.has("sha256sum") {
-            let urls: Vec<String> = java.urls.iter().map(|u| remote::quote(u)).collect();
-            let script = format!(
-                "{prepare} && ok=0
-for u in {urls}; do
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 --connect-timeout 15 -o .islet/jre.tar.gz \"$u\" && ok=1 && break; fi
-  if command -v wget >/dev/null 2>&1; then wget -q -T 15 -O .islet/jre.tar.gz \"$u\" && ok=1 && break; fi
-done
-[ $ok = 1 ] || exit 3
-echo {sum} | sha256sum -c - >/dev/null 2>&1 || {{ rm -f .islet/jre.tar.gz; exit 4; }}
-{extract}",
-                urls = urls.join(" "),
-                sum = remote::quote(&format!("{}  .islet/jre.tar.gz", java.sha256)),
-            );
-            if runtime.block_on(session.run(&script)).is_ok_and(|o| o.ok()) {
-                return Ok(());
+            match step(cancel, session.run(&upload.fetch_java(&java.sha256, &java.urls))) {
+                Ok(output) if output.ok() => return Ok(()),
+                Err(error) if error.code() == "cancelled" => return Err(error),
+                _ => {}
             }
             tracing::warn!("the host couldn't fetch Java itself; uploading it");
         }
         let archive = runtime.block_on(crate::core::java::runtime::download_linux_runtime(&http, &self.paths, &java, cancel))?;
         let size = std::fs::metadata(&archive)?.len();
         let progress = |sent: u64| self.remote_progress(id, pick("上传 Java", "Uploading Java"), sent, size);
-        let output = runtime.block_on(session.upload(&format!("{prepare} && cat > .islet/jre.tar.gz && {extract}"), &archive, &progress))?;
+        let output = step(cancel, session.upload(&upload.receive_java(), &archive, &progress))?;
         if !output.ok() {
             return Err(AppError::detail("remote", pick("在服务器上安装 Java 失败。", "Couldn't install Java on the server."), output.stderr));
         }

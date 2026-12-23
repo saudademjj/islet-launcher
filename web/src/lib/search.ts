@@ -1,6 +1,6 @@
 import TinyPinyin from "tiny-pinyin";
 
-import { MOD_NAMES } from "./modNames";
+import { chineseNames, MOD_NAMES } from "./modNames";
 
 // Search that works the way Chinese players type: the characters themselves,
 // full pinyin ("jixie"), initials ("jxdl") or a mix ("jixiedl"), English
@@ -214,7 +214,7 @@ export function matchItem(label: string, others: string[], words: string[]): Mat
   return { score: score / words.length, marks: [...marks].sort((a, b) => a - b) };
 }
 
-let indexedMods: { zhLower: string; enLower: string; slug: string; tokens: string[] }[] | null = null;
+let indexedMods: { zhLower: string[]; enLower: string; slug: string; tokens: string[] }[] | null = null;
 const aliasCache = new Map<string, string>();
 
 /** Names a text is also known by: for 机械动力 that is Create and create. A
@@ -224,15 +224,15 @@ export function aliasesOf(text: string): string {
   const cached = aliasCache.get(text);
   if (cached !== undefined) return cached;
   indexedMods ??= MOD_NAMES.map((mod) => ({
-    zhLower: mod.zh.toLowerCase(),
+    zhLower: [mod.zh, mod.zhHans ?? mod.zh].map((name) => name.toLowerCase()),
     enLower: mod.en.toLowerCase(),
     slug: mod.slug,
-    tokens: [mod.slug, mod.en, mod.zh, ...(mod.aliases ?? [])],
+    tokens: [mod.slug, mod.en, ...chineseNames(mod)],
   }));
   const lower = text.toLowerCase();
   const found: string[] = [];
   for (const mod of indexedMods) {
-    if (lower.includes(mod.zhLower) || (mod.slug.length > 3 && lower.includes(mod.slug)) || (mod.enLower.length > 3 && lower.includes(mod.enLower))) {
+    if (mod.zhLower.some((name) => lower.includes(name)) || (mod.slug.length > 3 && lower.includes(mod.slug)) || (mod.enLower.length > 3 && lower.includes(mod.enLower))) {
       found.push(...mod.tokens);
     }
     if (found.length > 24) break;

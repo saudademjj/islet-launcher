@@ -5,7 +5,7 @@ import { Celestial, Clouds, Landscape, PX, Stars } from "../components/Pixel";
 import { SceneCover } from "../components/SceneCover";
 import { Button } from "../components/ui";
 import { biomeStyle, useBiome } from "../lib/biome";
-import { skyPhase } from "../lib/format";
+import { launchStageLabel, skyPhase } from "../lib/format";
 import { MOD_KEY } from "../lib/platform";
 import { usePick } from "../store";
 import { t } from "../lib/i18n";
@@ -33,7 +33,7 @@ type Shown = { id: string; phase: "starting" | "running" };
     loading screen fills the wait. It follows the launch state and never
     blocks it; "keep using the launcher" puts it away. */
 export function EnterWorld() {
-  const s = usePick((s) => ({ launchPending: s.launchPending, running: s.running, instances: s.instances }));
+  const s = usePick((s) => ({ launchPending: s.launchPending, launchStage: s.launchStage, running: s.running, instances: s.instances, stopping: s.stopping, cancelLaunch: s.cancelLaunch }));
   const [shown, setShown] = useState<Shown | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
 
@@ -79,6 +79,9 @@ export function EnterWorld() {
           id={instance.id}
           name={instance.name}
           ready={shown.phase === "running"}
+          stage={s.launchStage?.instanceId === shown.id ? launchStageLabel(s.launchStage) : null}
+          cancelling={s.stopping.includes(shown.id)}
+          onCancel={() => s.cancelLaunch(shown.id)}
           onDismiss={() => {
             setDismissed(shown.id);
             setShown(null);
@@ -89,7 +92,7 @@ export function EnterWorld() {
   );
 }
 
-function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready: boolean; onDismiss: () => void }) {
+function Scene({ id, name, ready, stage, cancelling, onCancel, onDismiss }: { id: string; name: string; ready: boolean; /** What takes long, e.g. Java being downloaded. */ stage: string | null; cancelling: boolean; onCancel: () => void; onDismiss: () => void }) {
   const biome = useBiome(id);
   const phase = skyPhase();
   const night = phase === "night";
@@ -120,6 +123,11 @@ function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready
       <SceneCover id={id} full className="enter-cover" />
 
       <div className="enter-top" data-tauri-drag-region>
+        {!ready && (
+          <Button variant="hero" size="sm" disabled={cancelling} onClick={onCancel}>
+            {cancelling ? t("正在取消…", "Cancelling…") : t("取消启动", "Cancel launch")}
+          </Button>
+        )}
         <Button variant="hero" size="sm" onClick={onDismiss}>
           {t("在后台继续", "Continue in background")}
         </Button>
@@ -133,6 +141,7 @@ function Scene({ id, name, ready, onDismiss }: { id: string; name: string; ready
         <span className="enter-eyebrow">{ready ? t("世界已就绪", "World ready") : t("正在进入世界", "Entering the world")}</span>
         <span className="enter-name">{name}</span>
         {ready ? <span className="enter-ready">{t("祝你玩得开心", "Have fun")}</span> : <BlockLoader />}
+        {!ready && stage && <span className="enter-stage">{stage}</span>}
       </m.div>
 
       <div className="enter-tip">

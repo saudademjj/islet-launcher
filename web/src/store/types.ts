@@ -6,6 +6,7 @@ import type {
   FileOp,
   Instance,
   JavaInstallation,
+  LaunchProgress,
   LauncherEvent,
   LoaderVersion,
   LocalMod,
@@ -24,6 +25,7 @@ import type {
   VersionSummary,
 } from "../api/types";
 import type { FilterChoice, SearchSort } from "../lib/contentFilters";
+import { t } from "../lib/i18n";
 
 export type Page = "home" | "instances" | "multiplayer" | "server" | "accounts" | "settings";
 
@@ -112,6 +114,44 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
+/** What background work that belongs to no single world keeps busy; the
+    backend uses the same names (`src/services/mod.rs`). */
+export const SHARED_FILES = "shared-files";
+export const IMPORT_PACK = "import-pack";
+export const JAVA_DOWNLOAD = "java-download";
+export const STORAGE_MIGRATION = "storage-migration";
+
+/** Background work on files. `task` is there when it can be cancelled. */
+export interface Operation {
+  task: string | null;
+  cancelling: boolean;
+}
+
+/** The key the backend keeps busy for this operation. */
+export function operationKey(id: string | null, operation: FileOp): string {
+  if (operation.kind === "clean") return SHARED_FILES;
+  if (operation.kind === "purgeRecycle") return operation.only ?? SHARED_FILES;
+  return id ?? IMPORT_PACK;
+}
+
+/** Whether background work holds this world (or other key) now. Work on
+    another world doesn't count. */
+export function isBusy(s: Pick<State, "operations" | "finishing">, key: string): boolean {
+  return [key, SHARED_FILES, STORAGE_MIGRATION].some((busy) => busy in s.operations) || s.finishing.includes(key);
+}
+
+/** Whether anything is going on that loading the page again would disturb. */
+export function anyWork(s: State): boolean {
+  return (
+    anyBusy(s) || s.runningIds.length > 0 || s.launchPending != null || s.launchQueue.length > 0 || s.install != null || storeRuntime.installStarting || s.installQueue.length > 0 || s.authBusy || s.loginPending != null
+  );
+}
+
+/** Whether any background work is running, for things that need all of it done. */
+export function anyBusy(s: Pick<State, "operations" | "finishing">): boolean {
+  return Object.keys(s.operations).length > 0 || s.finishing.length > 0;
+}
+
 export interface InstallState {
   taskId: string;
   instanceId: string;
@@ -123,6 +163,10 @@ export interface InstallState {
   /** Smoothed bytes per second for the current stage. */
   speed: number | null;
   sample: { at: number; bytes: number } | null;
+}
+
+export function newInstall(taskId: string, instanceId: string): InstallState {
+  return { taskId, instanceId, stage: "metadata", done: 0, total: 0, bytes: 0, totalBytes: 0, speed: null, sample: null };
 }
 
 export type FilePurpose =
@@ -188,6 +232,13 @@ export interface State {
   running: string | null;
   runningIds: string[];
   launchPending: string | null;
+  /** Worlds to start once that launch is through, from downloads and other
+      work that ended with "then play". */
+  launchQueue: { id: string; world?: string; server?: string }[];
+  /** What that launch is waiting for, when it takes a while. */
+  launchStage: LaunchProgress | null;
+  /** Worlds whose last game ended but whose saves are still being backed up. */
+  finishing: string[];
   /** Worlds the user asked the launcher to stop. */
   stopping: string[];
   /** Wall-clock start of each world's launch, used to bound crash analysis. */
@@ -226,26 +277,28 @@ export interface State {
   /** The launcher quits by itself once games and work finish. */
   quitScheduled: boolean;
   toasts: Toast[];
-  fileBusy: boolean;
+  /** Background work on files, by the world (or other key) it keeps busy. */
+  operations: Record<string, Operation>;
+  /** How the last operation on each key ended; gone while one is running. */
+  operationResults: Record<string, boolean>;
   /** Counts finished file operations; lists of files reload when it moves. */
   filesChanged: number;
-  /** Whether the last file operation succeeded. */
-  lastOperationOk: boolean;
   /** A newer launcher, once a check found one. */
   update: Release | null;
   /** Warning when running from a read-only DMG / App Translocation. */
   installWarning: string | null;
-  operationTask: string | null;
-  /** A server upload under way: its stage and bytes or seconds. */
-  remoteProgress: RemoteProgress | null;
-  /** Join this server once the missing mods are in. */
-  joinAfterFix: { id: string; address: string } | null;
+  /** Server uploads under way, by world: the stage and bytes or seconds. */
+  remoteProgress: Record<string, RemoteProgress>;
+  /** The server each world joins once the mods it lacks are in. */
+  joinAfterFix: Record<string, string>;
 
   loader: { key: string; versions: LoaderVersion[]; loading: boolean; error: string | null };
   modSearch: ModSearch;
   modVersions: { key: string; project: string | null; versions: ModVersion[]; loading: boolean };
   /** Initial query used when the crash dialog opens the download page. */
   modQuery: string;
+  /** What the mods list is narrowed to when it opens from the crash dialog. */
+  modFilter: string;
   localMods: LocalMod[];
   /** Names, icons and updates for local mods, from their hashes on Modrinth. */
   modInsights: ModInsights;
@@ -288,6 +341,8 @@ export interface Actions {
   primaryAction(id: string): void;
   /** Asks the game to save and quit; `force` ends the process at once. */
   stopInstance(id: string, force: boolean): void;
+  /** Gives up a launch that is still being prepared. */
+  cancelLaunch(id: string): void;
   /** Starts a download, or queues it behind the running one; true only when it started now. */
   installInstance(id: string, launch?: boolean): Promise<boolean>;
   /** Takes a waiting world off the download queue. */
@@ -336,6 +391,10 @@ export interface Actions {
 
   /** `quiet` skips the "working" toast for operations that finish at once. */
   fileOperation(id: string | null, operation: FileOp, quiet?: boolean): Promise<void>;
+  /** Fetches the mods a server needs that the world lacks, then joins it. */
+  fixServerMods(id: string, address: string): Promise<void>;
+  /** Stops the operation on this world (or other key), if it can be stopped. */
+  cancelOperation(key: string): void;
   reloadLocalMods(): Promise<void>;
   reloadPacks(): Promise<void>;
   inspectMods(): Promise<void>;
@@ -411,9 +470,12 @@ export const initialState: State = {
   launchAfterInstall: null,
   launchAfterLogin: null,
   installQueue: [],
+  launchQueue: [],
   running: null,
   runningIds: [],
   launchPending: null,
+  launchStage: null,
+  finishing: [],
   stopping: [],
   launchSince: {},
   launchToken: 0,
@@ -438,19 +500,19 @@ export const initialState: State = {
   leavingPage: null,
   quitScheduled: false,
   toasts: [],
-  fileBusy: false,
+  operations: {},
+  operationResults: {},
   filesChanged: 0,
-  lastOperationOk: true,
   update: null,
   installWarning: null,
-  operationTask: null,
-  remoteProgress: null,
-  joinAfterFix: null,
+  remoteProgress: {},
+  joinAfterFix: {},
 
   loader: { key: "", versions: [], loading: false, error: null },
   modSearch: emptySearch(),
   modVersions: { key: "", project: null, versions: [], loading: false },
   modQuery: "",
+  modFilter: "",
   localMods: [],
   modInsights: noInsights,
   localPacks: null,
@@ -465,37 +527,57 @@ export const storeRuntime = {
   // install_instance starts the task before it returns its id, so a task that
   // finishes at once can report before the UI knows the id.
   earlyInstallEnds: new Map<string, LauncherEvent>(),
-  // Background operations end with one event that names no task, and it can
-  // arrive before the command that started them returns.
-  operationEnds: 0,
+  // Ends that came while a command that starts work under that key had not
+  // returned yet: only its answer tells whether they are about that work.
+  earlyOperationEnds: new Map<string, LauncherEvent[]>(),
   // A login can end before start_login returns its id; ended ids are remembered
   // so a late return does not mark them pending again.
   earlyLoginEnds: new Map<string, LauncherEvent>(),
   endedLogins: new Set<string>(),
   loginAttempt: 0,
+  // The newest snapshot applied; older answers can come after it.
+  revision: 0,
   // True while a download is being handed to the backend, before `install` holds it.
   installStarting: false,
+  // A launch that was being prepared as the page loaded again. The call that
+  // asked for it is gone, so an event has to tell when it is given up.
+  resumedLaunch: null as string | null,
 };
 
 export function findInstance(state: { instances: Instance[]; serverProjects: Instance[] }, id: string): Instance | null {
   return state.instances.find((i) => i.id === id) ?? state.serverProjects.find((i) => i.id === id) ?? null;
 }
 
-/** Starts a background operation with the files marked busy from the start,
-    so its end event clears them even when it comes before `start` returns.
+/** Starts a background operation with its key marked busy from the start, so
+    its end event clears it even when it comes before `start` returns.
     "running" when it is still going, "done" when it already ended, "failed" when it never started. */
 export async function beginOperation(
   set: SliceSet,
+  get: SliceGet,
+  key: string,
   start: () => Promise<{ task: string | null } | null>,
 ): Promise<"running" | "done" | "failed"> {
-  const ends = storeRuntime.operationEnds;
-  set({ fileBusy: true });
-  const started = await start();
-  if (storeRuntime.operationEnds !== ends) return started ? "done" : "failed";
-  if (!started) {
-    set({ fileBusy: false });
+  if (isBusy(get(), key)) {
+    get().toast(t("请等当前的文件操作完成", "Wait for the current file work to finish"));
     return "failed";
   }
-  if (started.task) set({ operationTask: started.task });
-  return "running";
+  const early: LauncherEvent[] = [];
+  storeRuntime.earlyOperationEnds.set(key, early);
+  set((s) => ({
+    operations: { ...s.operations, [key]: { task: null, cancelling: false } },
+    operationResults: without(s.operationResults, key),
+  }));
+  const started = await start();
+  storeRuntime.earlyOperationEnds.delete(key);
+  if (!started) set((s) => ({ operations: without(s.operations, key) }));
+  else if (started.task) set((s) => ({ operations: { ...s.operations, [key]: { task: started.task, cancelling: false } } }));
+  for (const event of early) get().handleEvent(event);
+  if (!started) return "failed";
+  return get().operations[key] ? "running" : "done";
+}
+
+/** The record without one key. */
+export function without<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const { [key]: _gone, ...rest } = record;
+  return rest;
 }

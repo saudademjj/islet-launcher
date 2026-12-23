@@ -3,6 +3,7 @@
 // ships in the Tauri window.
 
 import type { Backend } from "./backend";
+import { operationKey } from "../store/types";
 import { t } from "../lib/i18n";
 import type {
   Account,
@@ -46,7 +47,7 @@ const settings: Settings = {
   // The demo keeps the language across reloads, as the real settings file does.
   language: ((): Settings["language"] => {
     const saved = typeof localStorage === "undefined" ? null : localStorage.getItem("mc-launcher.language");
-    return saved === "zh" || saved === "en" ? saved : "system";
+    return saved === "zh" || saved === "zh-Hant" || saved === "en" ? saved : "system";
   })(),
   proxyMode: "system",
   proxyUrl: "",
@@ -297,6 +298,25 @@ let gameOptions: GameOptions = { exists: true, lang: "zh_cn", renderDistance: 12
 const listeners = new Set<(event: LauncherEvent) => void>();
 const emit = (event: LauncherEvent) => listeners.forEach((l) => l(event));
 const later = (ms: number, f: () => void) => window.setTimeout(f, ms);
+const completed = (key: string, message: string) => emit({ type: "operationComplete", data: { key, result: { Ok: message } } });
+/** Work that `cancel_task` can stop: its timers and the key it ends for. */
+const tasks = new Map<string, { key: string; timers: number[] }>();
+function task(key: string, steps: [number, () => void][]): string {
+  const id = `task-${Date.now()}-${tasks.size}`;
+  const last = Math.max(...steps.map(([ms]) => ms));
+  tasks.set(id, {
+    key,
+    timers: steps.map(([ms, f]) =>
+      later(ms, () => {
+        if (ms === last) tasks.delete(id);
+        f();
+      }),
+    ),
+  });
+  return id;
+}
+/** Launches still being prepared. */
+const starting = new Map<string, number>();
 const fail = (message: string, code = "demo") => Promise.reject({ code, message, detail: null });
 
 // Worlds running now, each with its log timer.
@@ -492,10 +512,7 @@ const commands: Record<string, (args: any) => unknown> = {
   load_java_runtimes: () => later(600, () => emit({ type: "javaRuntimes", data: java })),
   choose_java_binary: () => java[0]?.path ?? null,
 
-  download_java: ({ major }) => {
-    later(1500, () => emit({ type: "operationComplete", data: { Ok: `Java ${major} 已就绪` } }));
-    return "task-java";
-  },
+  download_java: ({ major }) => task("java-download", [[1500, () => completed("java-download", `Java ${major} 已就绪`)]]),
   load_loader_versions: ({ key, loader }) =>
     later(450, () =>
       emit({
@@ -533,15 +550,13 @@ const commands: Record<string, (args: any) => unknown> = {
         data: { key, result: { Ok: ["0.6.5", "0.6.4", "0.6.2"].map((v, i) => ({ id: `${project}@${v}`, project_id: project, name: `${project} ${v}`, version_number: v, version_type: i === 1 ? "beta" : "release", game_versions: ["1.21.4"], loaders: kind === "mod" ? ["fabric"] : kind === "shader" ? ["iris", "optifine"] : ["minecraft"], files: [{ filename: `${project}-${v}.${kind === "mod" ? "jar" : "zip"}`, primary: true, size: 900_000 + i * 1000 }], dependencies: i || kind !== "mod" ? [] : [{ project_id: "fabric-api", dependency_type: "required" }] })) } },
       }),
     ),
-  install_pack: ({ version, kind }) => {
-    later(1400, () => {
+  install_pack: ({ id, version, kind }) =>
+    task(id, [[1400, () => {
       const list = kind === "shader" ? packs.shaderpacks : packs.resourcepacks;
       const name = `${version}.zip`;
       if (!list.some((p) => p.name === name)) list.push({ name, bytes: 2_000_000, folder: false, icon: null, active: null });
-      emit({ type: "operationComplete", data: { Ok: `已安装${kind === "shader" ? "光影包" : "资源包"}：${name}` } });
-    });
-    return "task-pack";
-  },
+      completed(id, `已安装${kind === "shader" ? "光影包" : "资源包"}：${name}`);
+    }]]),
   list_packs: () => ({ resourcepacks: [...packs.resourcepacks], shaderpacks: [...packs.shaderpacks] }),
   inspect_mods: () =>
     new Promise((resolve) =>
@@ -564,15 +579,13 @@ const commands: Record<string, (args: any) => unknown> = {
         );
       }, 700),
     ),
-  update_mods: ({ versions }) => {
-    for (const version of versions as string[]) updatedProjects.add(version.split("@")[0]);
-    later(1600, () => {
+  update_mods: ({ id, versions }) =>
+    task(id, [[1600, () => {
+      for (const version of versions as string[]) updatedProjects.add(version.split("@")[0]);
       lastModChange = { createdMs: Date.now(), added: versions.length, replaced: versions.length };
-      emit({ type: "operationComplete", data: { Ok: `已安装或更新 ${versions.length} 个模组（包含必需依赖）；在「模组」页可以撤销这一次。` } });
-    });
-    return "task-update";
-  },
-  install_mod: () => (later(1800, () => emit({ type: "operationComplete", data: { Ok: "模组已安装，必需依赖已一并添加。" } })), "task-mod"),
+      completed(id, `已安装或更新 ${versions.length} 个模组（包含必需依赖）；在「模组」页可以撤销这一次。`);
+    }]]),
+  install_mod: ({ id }) => task(id, [[1800, () => completed(id, "模组已安装，必需依赖已一并添加。")]]),
   list_mods: ({ id }) => (id === "s-paper" ? [...plugins] : id === "s-fabric" ? mods.slice(1, 2) : [...mods]),
   create_server_project: ({ name, versionId, loader }) => {
     const created = { ...instance(`s-${Date.now()}`, name, versionId, loader, false, null), server: { ...projectDefaults } };
@@ -834,15 +847,15 @@ const commands: Record<string, (args: any) => unknown> = {
     instances = instances.map((i) => (i.id === id ? { ...i, versionId, installed: false } : i));
     return snapshot();
   },
-  install_optifine: () => {
+  install_optifine: ({ id }) => {
     const file = "OptiFine_1.20.1_HD_U_I6.jar";
-    later(900, () => emit({ type: "operationComplete", data: { Ok: `已导入 ${file} 并安装 OptiFabric。` } }));
-    return "task-optifine";
+    return task(id, [[900, () => completed(id, `已导入 ${file} 并安装 OptiFabric。`)]]);
   },
   upload_log: () => new Promise((resolve) => setTimeout(() => resolve("https://mclo.gs/demo123"), 600)),
   create_shortcut: () => "/Users/demo/Desktop/生存 1.21.app",
   recycled_instances: () => [...recycled],
   file_operation: ({ id, operation }) => {
+    const key = operationKey(id, operation);
     if (operation.kind === "toggleMod") mods = mods.map((m) => (m.name === operation.name ? { ...m, enabled: !m.enabled } : m));
     if (operation.kind === "setMods") mods = mods.map((m) => (operation.names.includes(m.name) ? { ...m, enabled: operation.enabled } : m));
     if (operation.kind === "recycleMods") mods = mods.filter((m) => !operation.names.includes(m.name));
@@ -886,37 +899,48 @@ const commands: Record<string, (args: any) => unknown> = {
     if (operation.kind === "recycle" && operation.item === "mod") mods = mods.filter((m) => m.name !== operation.name);
     if (operation.kind === "deployServer") {
       const stages: [string, number, number][] = [["连接服务器", 0, 0], ["生成服务端", 0, 0], ["在服务器上安装 Java", 0, 0], ["上传", 40_000_000, 160_000_000], ["上传", 120_000_000, 160_000_000], ["等待服务器启动", 12, 0]];
-      stages.forEach(([stage, done, total], i) => later(600 * i, () => emit({ type: "remoteProgress", data: { instanceId: id, stage, done, total } })));
-      return later(600 * stages.length, () => {
-        if (remoteTarget) remoteTarget = { ...remoteTarget, deployedAt: Date.now() };
-        remoteRunning = true;
-        emit({ type: "operationComplete", data: { Ok: messages.deployServer } });
-      });
+      return task(id, [
+        ...stages.map(([stage, done, total], i): [number, () => void] => [600 * i, () => emit({ type: "remoteProgress", data: { instanceId: id, stage, done, total } })]),
+        [600 * stages.length, () => {
+          if (remoteTarget) remoteTarget = { ...remoteTarget, deployedAt: Date.now() };
+          remoteRunning = true;
+          completed(id, messages.deployServer);
+        }],
+      ]);
     }
-    later(700, () => emit({ type: "operationComplete", data: { Ok: messages[operation.kind] } }));
+    if (["installModpack", "updateModpackOnline", "exportServer", "fixServerMods"].includes(operation.kind)) return task(key, [[2400, () => completed(key, messages[operation.kind])]]);
+    later(700, () => completed(key, messages[operation.kind]));
+    return null;
   },
   relocate_storage: () => later(1500, () => emit({ type: "storageChanged", data: { Ok: "/Volumes/Games/MC" } })),
   install_instance: ({ id }) => {
     if (installing) return fail("该世界正在下载，请稍候。");
-    const task = `task-${Date.now()}`;
+    const taskId = `task-${Date.now()}`;
     const totalBytes = 617_600_000;
     let tick = 0;
     const timer = window.setInterval(() => {
       tick += 1;
       const stage = tick < 4 ? "metadata" : tick < 40 ? "download" : tick < 46 ? "java" : "finalize";
       const ratio = Math.min(1, Math.max(0, (tick - 4) / 36));
-      emit({ type: "installProgress", data: { taskId: task, instanceId: id, stage, done: Math.round(5229 * ratio), total: 5229, bytes: Math.round(totalBytes * ratio), totalBytes, message: "" } });
+      emit({ type: "installProgress", data: { taskId, instanceId: id, stage, done: Math.round(5229 * ratio), total: 5229, bytes: Math.round(totalBytes * ratio), totalBytes, message: "" } });
       if (tick >= 48) {
         window.clearInterval(timer);
         installing = null;
         instances = instances.map((i) => (i.id === id ? { ...i, installed: true } : i));
-        emit({ type: "installComplete", data: { taskId: task, instanceId: id, versionId: instances.find((i) => i.id === id)?.versionId ?? "" } });
+        emit({ type: "installComplete", data: { taskId, instanceId: id, versionId: instances.find((i) => i.id === id)?.versionId ?? "" } });
       }
     }, 200);
-    installing = { task, timer };
-    return task;
+    installing = { task: taskId, timer };
+    return taskId;
   },
   cancel_task: ({ taskId }) => {
+    const work = tasks.get(taskId);
+    if (work) {
+      work.timers.forEach((timer) => window.clearTimeout(timer));
+      tasks.delete(taskId);
+      emit({ type: "operationComplete", data: { key: work.key, task: taskId, result: { Err: { code: "cancelled", message: t("操作已取消。", "Cancelled."), detail: null } } } });
+      return;
+    }
     const current = installing;
     if (current && current.task === taskId) {
       window.clearInterval(current.timer);
@@ -925,7 +949,11 @@ const commands: Record<string, (args: any) => unknown> = {
     }
   },
   launch_instance: ({ id }) => {
-    later(900, () => {
+    // `localStorage.mockJava = "1"` shows a launch that downloads Java first.
+    const slow = localStorage.getItem("mockJava") === "1";
+    if (slow) for (let i = 1; i <= 10; i++) later(400 * i, () => starting.has(id) && emit({ type: "launchProgress", data: { instanceId: id, stage: t("准备 Java：下载运行时", "Preparing Java: Downloading the runtime"), done: i * 19_000_000, total: 190_000_000 } }));
+    const timer = later(slow ? 4600 : 900, () => {
+      starting.delete(id);
       // `localStorage.mockSignIn = "auth_expired"` in the console tries sign-in expiry out.
       const player = accounts.find((a) => a.id === (instances.find((i) => i.id === id)?.accountId ?? settings.activeAccountId));
       const hasOwner = accounts.some((a) => a.ownership === true);
@@ -953,8 +981,15 @@ const commands: Record<string, (args: any) => unknown> = {
       }, 300);
       running.set(id, timer);
     });
+    starting.set(id, timer);
   },
   stop_instance: ({ id, force }) => {
+    if (starting.has(id)) {
+      window.clearTimeout(starting.get(id));
+      starting.delete(id);
+      later(200, () => emit({ type: "launchError", data: { instanceId: id, error: { code: "cancelled", message: t("操作已取消。", "Cancelled."), detail: null } } }));
+      return;
+    }
     // A gentle stop takes a few seconds, the way a real game saves first.
     window.clearTimeout(stopTimers.get(id));
     stopTimers.set(
@@ -963,7 +998,9 @@ const commands: Record<string, (args: any) => unknown> = {
         stopTimers.delete(id);
         window.clearInterval(running.get(id));
         running.delete(id);
+        emit({ type: "wrappingUp", data: { instanceId: id, active: true } });
         emit({ type: "launchExit", data: { instanceId: id, code: 0, success: true } });
+        later(2500, () => emit({ type: "wrappingUp", data: { instanceId: id, active: false } }));
       }, force ? 300 : 4000),
     );
   },

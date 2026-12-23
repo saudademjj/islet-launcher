@@ -436,6 +436,7 @@ pub async fn install_with_source(
     if !valid_version(&profile_id) {
         return Err(AppError::new("loader", crate::core::i18n::pick("安装器版本路径无效。", "Invalid installer version path.")));
     }
+    let _turn = installer_turn(cancel).await?;
     let base_dir = paths.version_cache_dir(&base.id);
     crate::core::util::atomic_write(
         &base_dir.join(format!("{}.json", base.id)),
@@ -499,6 +500,14 @@ pub async fn install_with_source(
     }
     let overlay: VersionJson = serde_json::from_slice(&std::fs::read(installed)?)?;
     Ok((merge(base, overlay)?, selected))
+}
+
+/// Waits until no other installer runs. They all work in the shared cache
+/// folder, through the same `launcher_profiles.json`, so one at a time: hold
+/// this from preparing that folder until the result has been read.
+pub(crate) async fn installer_turn(cancel: &CancellationToken) -> AppResult<tokio::sync::MutexGuard<'static, ()>> {
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    download::unless_cancelled(cancel, async { Ok(TURN.lock().await) }).await
 }
 
 /// Collects remote library downloads from a modern Forge or NeoForge

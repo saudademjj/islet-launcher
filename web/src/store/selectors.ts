@@ -11,15 +11,15 @@ export function usePick<T extends object>(selector: (s: Store) => T): T {
   return useStore(useShallow(selector));
 }
 
-export function instanceState(instance: Instance, s: Pick<State, "runningIds" | "launchPending" | "install" | "installQueue">): InstanceState {
+export function instanceState(instance: Instance, s: Pick<State, "runningIds" | "launchPending" | "launchQueue" | "install" | "installQueue">): InstanceState {
   if (s.runningIds.includes(instance.id)) return "running";
   if (s.launchPending === instance.id) return "starting";
   if (s.install?.instanceId === instance.id) return "installing";
-  if (s.installQueue.some((queued) => queued.id === instance.id)) return "queued";
+  if ([...s.installQueue, ...s.launchQueue].some((queued) => queued.id === instance.id)) return "queued";
   return instance.installed ? "ready" : "notInstalled";
 }
 
-export { findInstance } from "./types";
+export { IMPORT_PACK, JAVA_DOWNLOAD, SHARED_FILES, STORAGE_MIGRATION, anyBusy, anyWork, findInstance, isBusy } from "./types";
 
 export function useActiveInstance(): Instance | null {
   return useStore((s) => s.instances.find((i) => i.id === s.settings.activeInstanceId) ?? null);

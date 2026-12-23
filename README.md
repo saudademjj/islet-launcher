@@ -118,7 +118,7 @@ Download the packages from the **[latest release](https://github.com/saudademjj/
 - **World import**: Import worlds from the official Minecraft Launcher, HMCL, PCL, Prism Launcher, and MultiMC.
 - **Shortcuts and integrations**: Use the ⌘K / Ctrl+K command palette, drag-and-drop file installation, desktop shortcuts, and Discord Rich Presence.
 - **Privacy**: Islet collects no telemetry and stores sign-in tokens only in your system keychain.
-- **Localization and themes**: Supports English and Simplified Chinese, in light and dark themes.
+- **Localization and themes**: Supports English, Simplified Chinese, and Traditional Chinese, in light and dark themes.
 
 CurseForge search works automatically when built with a read-only CurseForge HTTPS proxy (`MC_LAUNCHER_CURSEFORGE_URL`), or after entering a free personal API key in Settings → Download.
 

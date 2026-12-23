@@ -301,12 +301,15 @@ pub async fn launch_instance(
     server: Option<String>,
 ) -> CmdResult<()> {
     let services = state.services();
+    // Kept while the questions below are open, so the launch can be cancelled
+    // and the options approved are the ones it starts with.
+    let launch = services.reserve_launch(&id).map_err(fail)?;
     let instance = services.instances.get(&id).map_err(fail)?;
     if instance.installed {
         super::review_launch_options(&app, &services, None, &services.settings.get().launch).await?;
         super::review_launch_options(&app, &services, Some(&instance), &instance.launch).await?;
     }
-    services.launch_instance(&id, world, server).map_err(fail)?;
+    launch.start(world, server).map_err(fail)?;
     crate::tray::wake_watcher();
     Ok(())
 }
@@ -331,7 +334,7 @@ pub async fn write_game_options(
 ) -> CmdResult<options::GameOptions> {
     let services = state.services();
     blocking(move || {
-        services.ensure_idle(&id)?;
+        let _busy = services.claim(&id)?;
         let instance = services.instances.get(&id)?;
         options::write(&services.paths, &id, &instance.version_id, &options)?;
         options::read(&services.paths, &id)

@@ -1,8 +1,8 @@
 import { backend, call, toError } from "../api/backend";
-import type { BootstrapSnapshot, Instance, Release, Snapshot, SystemMemory } from "../api/types";
+import type { BootstrapSnapshot, Instance, LauncherEvent, Release, RunningWork, Snapshot, SystemMemory } from "../api/types";
 import { copyToClipboard } from "../lib/clipboard";
 import { isEnglish, lang, preference, rememberLanguage, resolve, t } from "../lib/i18n";
-import { emptySearch, findInstance, MOTION_KEY, noInsights, type Actions, type SliceGet, type SliceSet } from "./types";
+import { emptySearch, findInstance, MOTION_KEY, newInstall, noInsights, storeRuntime, type Actions, type SliceGet, type SliceSet, type State } from "./types";
 
 let toastSeq = 0;
 
@@ -42,15 +42,38 @@ type UiActionKeys =
   | "closeLogs"
   | "toggleLogs";
 
+/** The state of work that was already going on as the page loaded. */
+function resumed(snapshot: Snapshot, work: RunningWork): Partial<State> {
+  const [download] = Object.entries(work.installing);
+  const [login] = work.logins;
+  const started = snapshot.instances.filter((i) => work.running.includes(i.id)).map((i): [string, number] => [i.id, i.lastLaunchedAt ?? Date.now()]);
+  return {
+    install: download ? newInstall(download[1], download[0]) : null,
+    launchPending: work.starting[0] ?? null,
+    running: work.running[work.running.length - 1] ?? null,
+    runningIds: work.running,
+    launchSince: Object.fromEntries([...started, ...work.starting.map((id): [string, number] => [id, Date.now()])]),
+    finishing: work.finishing,
+    operations: Object.fromEntries(Object.entries(work.operations).map(([key, task]) => [key, { task, cancelling: false }])),
+    // Its window opens again, with what it showed if that is known already.
+    loginPending: login?.loginId ?? null,
+    auth: login?.started ?? null,
+    authBusy: login !== undefined && !login.started,
+  };
+}
+
 export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiActionKeys> {
   return {
     async init() {
+      // Events first, so nothing that happens after the snapshot is missed.
+      // They wait until it is applied: together they then give what goes on
+      // now, also when the page was loaded again in the middle of work.
+      const early: LauncherEvent[] = [];
+      let caughtUp = false;
+      await backend().subscribe((event) => (caughtUp ? get().handleEvent(event) : early.push(event)));
       // One startup IPC call fetches snapshot + startup state and syncs
       // language/unsaved flags, avoiding a multi-call waterfall before first paint.
-      const [, snapshot] = await Promise.all([
-        backend().subscribe((event) => get().handleEvent(event)),
-        call<BootstrapSnapshot>("bootstrap", { english: isEnglish, startup: true }),
-      ]);
+      const snapshot = await call<BootstrapSnapshot>("bootstrap", { language: lang, startup: true });
       // The saved language wins; the page started with the cached one, so
       // reload once if they differ (a reset WebView, or a first run).
       if (snapshot.settings.language !== preference) {
@@ -61,7 +84,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
           return;
         }
       }
-      if (isEnglish) backend().setWindowTitle("Islet");
+      if (lang !== "zh") backend().setWindowTitle(isEnglish ? "Islet" : "草島");
       get().applySnapshot(snapshot);
       set({
         ready: true,
@@ -69,10 +92,14 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
         ...(snapshot.loginConfigured !== undefined ? { loginConfigured: snapshot.loginConfigured } : {}),
         ...(snapshot.systemMemory !== undefined ? { systemMemory: snapshot.systemMemory } : {}),
         ...(snapshot.installWarning !== undefined ? { installWarning: snapshot.installWarning } : {}),
+        ...(snapshot.work ? resumed(snapshot, snapshot.work) : {}),
       });
+      storeRuntime.resumedLaunch = get().launchPending;
+      caughtUp = true;
+      for (const event of early) get().handleEvent(event);
       // Fall back to individual commands only for test stubs returning a bare Snapshot.
       if (snapshot.quitScheduled === undefined) {
-        void call("set_language", { english: isEnglish }).catch(() => {});
+        void call("set_language", { language: lang }).catch(() => {});
         void call("set_unsaved_changes", { unsaved: false }).catch(() => {});
         void call<boolean>("quit_scheduled").then((quitScheduled) => set({ quitScheduled })).catch(() => {});
       }
@@ -124,6 +151,10 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
     },
 
     applySnapshot(snapshot) {
+      if (snapshot.revision !== undefined) {
+        if (snapshot.revision < storeRuntime.revision) return;
+        storeRuntime.revision = snapshot.revision;
+      }
       set({
         settings: snapshot.settings,
         accounts: snapshot.accounts,
@@ -282,6 +313,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
     openManage(id, tab = "general", query = "", kind) {
       const instance = findInstance(get(), id);
       // Vanilla cannot load mods, so its downloads start at resource packs.
+      const search = tab === "mods" ? "" : query.trim();
       const browseKind = kind ?? (instance?.loader === "vanilla" ? "resourcepack" : "mod");
       set({
         modal: { kind: "manage", id, tab },
@@ -290,7 +322,8 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
         localMods: [],
         localPacks: null,
         modInsights: noInsights,
-        modQuery: query,
+        modQuery: search,
+        modFilter: tab === "mods" ? query.trim() : "",
         modSearch: emptySearch(browseKind),
         modVersions: { key: "", project: null, versions: [], loading: false },
       });
@@ -301,7 +334,7 @@ export function createUiSlice(set: SliceSet, get: SliceGet): Pick<Actions, UiAct
         void get().reloadPacks();
       }
       if (tab === "general" && get().javaRuntimes.length === 0) get().scanJava();
-      if (query.trim()) get().searchMods(id, query.trim(), 0, browseKind);
+      if (search) get().searchMods(id, search, 0, browseKind);
     },
 
     async openRecycle() {

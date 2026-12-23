@@ -2384,6 +2384,7 @@ dependencies = [
  "fs2",
  "futures",
  "hex",
+ "islet-macros",
  "keyring",
  "libc",
  "md5",
@@ -2430,6 +2431,10 @@ dependencies = [
  "tokio-util",
  "tracing",
 ]
+
+[[package]]
+name = "islet-macros"
+version = "0.1.0"
 
 [[package]]
 name = "itoa"

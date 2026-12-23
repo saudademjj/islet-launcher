@@ -1,0 +1,10 @@
+[package]
+name = "islet-macros"
+version = "0.1.0"
+description = "Traditional Chinese messages for Islet, looked up while compiling"
+license = "GPL-3.0-only"
+edition = "2024"
+publish = false
+
+[lib]
+proc-macro = true

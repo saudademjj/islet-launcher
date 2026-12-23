@@ -210,15 +210,18 @@ pub fn newer_version<'a>(versions: &'a [crate::core::modrinth::ModVersion], curr
 /// `cf:<project>:<file>`) into the cache, checked against its SHA-1.
 /// Returns the file, ready to import, and where it came from; the caller
 /// removes the file afterwards.
-pub async fn download_online(client: &reqwest::Client, curseforge_key: &str, paths: &AppPaths, version: &str) -> AppResult<(std::path::PathBuf, PackSource)> {
-    let (urls, name, sha1, project) = if version.starts_with(crate::core::curseforge::PREFIX) {
-        let (urls, name, sha1) = crate::core::curseforge::modpack_file(client, curseforge_key, version).await?;
-        let project = crate::core::curseforge::parse_id(version).map(|(id, _)| format!("{}{id}", crate::core::curseforge::PREFIX)).unwrap_or_default();
-        (urls, name, sha1, project)
-    } else {
-        let (url, name, sha1, project) = crate::core::modrinth::modpack_file(client, version).await?;
-        (vec![url], name, sha1, project)
+pub async fn download_online(client: &reqwest::Client, curseforge_key: &str, paths: &AppPaths, version: &str, cancel: &tokio_util::sync::CancellationToken) -> AppResult<(std::path::PathBuf, PackSource)> {
+    let lookup = async {
+        if version.starts_with(crate::core::curseforge::PREFIX) {
+            let (urls, name, sha1) = crate::core::curseforge::modpack_file(client, curseforge_key, version).await?;
+            let project = crate::core::curseforge::parse_id(version).map(|(id, _)| format!("{}{id}", crate::core::curseforge::PREFIX)).unwrap_or_default();
+            Ok((urls, name, sha1, project))
+        } else {
+            let (url, name, sha1, project) = crate::core::modrinth::modpack_file(client, version).await?;
+            Ok((vec![url], name, sha1, project))
+        }
     };
+    let (urls, name, sha1, project) = crate::core::download::unless_cancelled(cancel, lookup).await?;
     let safe = !name.is_empty() && name.len() <= 200 && !name.contains(['/', '\\', '\0']) && !name.starts_with('.');
     let mut urls = urls.into_iter().filter(|url| url.starts_with("https://"));
     let (Some(first), true) = (urls.next(), safe) else {
@@ -230,7 +233,7 @@ pub async fn download_online(client: &reqwest::Client, curseforge_key: &str, pat
     let task = DownloadTask::new(name.clone(), first, urls.collect(), target.clone(), sha1, None);
     let tasks = vec![task];
     let progress = std::sync::Arc::new(crate::core::download::DownloadProgress::new(&tasks));
-    let result = crate::core::download::download_all(tasks, client.clone(), 1, tokio_util::sync::CancellationToken::new(), progress).await;
+    let result = crate::core::download::download_all(tasks, client.clone(), 1, cancel.clone(), progress).await;
     if let Err(error) = result {
         let _ = fs::remove_file(&target);
         return Err(error);

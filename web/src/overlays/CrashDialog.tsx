@@ -70,6 +70,9 @@ export function CrashDialog({
     } else if (fix.kind === "openMods") {
       setState(index, "opened");
       s.openManage(instanceId, "mods");
+    } else if (fix.kind === "showMod") {
+      setState(index, "opened");
+      s.openManage(instanceId, "mods", fix.query);
     } else if (fix.kind === "openTools") {
       setState(index, "opened");
       s.openManage(instanceId, "tools");
@@ -225,6 +228,8 @@ function fixLabel(fix: CrashFix): string {
       return t(`下载 ${fix.query}`, `Download ${fix.query}`);
     case "openMods":
       return t("管理模组", "Manage mods");
+    case "showMod":
+      return t("查看模组", "Show mod");
     case "openTools":
       return t("打开工具", "Open tools");
     case "repair":

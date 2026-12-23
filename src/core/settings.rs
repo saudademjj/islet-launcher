@@ -63,7 +63,7 @@ pub struct Settings {
     pub check_updates: bool,
     pub system_notifications: bool,
     pub discord_application_id: String,
-    /// "system", "zh" or "en".
+    /// "system", "zh", "zh-Hant" or "en".
     pub language: String,
     pub proxy_mode: ProxyMode,
     /// The proxy for `ProxyMode::Custom`, e.g. `http://127.0.0.1:7890`.

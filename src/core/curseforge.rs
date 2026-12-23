@@ -266,6 +266,11 @@ fn require_key(key: &str) -> AppResult<&str> {
     Ok(key)
 }
 
+fn key_value(key: &str) -> AppResult<reqwest::header::HeaderValue> {
+    let key = require_key(key)?;
+    crate::core::net::key_header(key).ok_or_else(|| AppError::new("curseforge_key", crate::core::i18n::pick("CurseForge API Key 格式不对。", "The CurseForge API key looks wrong.")))
+}
+
 async fn get<T: serde::de::DeserializeOwned>(client: &reqwest::Client, key: &str, path: &str, query: &[(&str, String)]) -> AppResult<T> {
     let has_personal_key = !key.trim().is_empty();
     let base = if has_personal_key { API } else { api_base() };
@@ -274,7 +279,7 @@ async fn get<T: serde::de::DeserializeOwned>(client: &reqwest::Client, key: &str
         .query(query)
         .timeout(Duration::from_secs(30));
     if !has_custom_api() || has_personal_key {
-        request = request.header("x-api-key", require_key(key)?);
+        request = request.header("x-api-key", key_value(key)?);
     }
     check(request.send().await?).await
 }
@@ -287,7 +292,7 @@ async fn post<T: serde::de::DeserializeOwned>(client: &reqwest::Client, key: &st
         .json(body)
         .timeout(Duration::from_secs(30));
     if !has_custom_api() || has_personal_key {
-        request = request.header("x-api-key", require_key(key)?);
+        request = request.header("x-api-key", key_value(key)?);
     }
     check(request.send().await?).await
 }

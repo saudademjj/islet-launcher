@@ -6,13 +6,13 @@ import { Icon, type IconName } from "../components/Icon";
 import { BrandMark, PX, Terrain } from "../components/Pixel";
 import { PlayerFace } from "../components/PlayerFace";
 import { Button, Identicon, Kbd, ProgressBar } from "../components/ui";
-import { formatBytes, formatSpeed, loaderLabel, progressRatio, stageLabel } from "../lib/format";
+import { formatBytes, formatSpeed, launchStageLabel, loaderLabel, progressRatio, stageLabel } from "../lib/format";
 import { biomeStyle, useBiome } from "../lib/biome";
 import { glide } from "../lib/motion";
 import { LEVELS, roomLive, useP2p } from "../lib/p2p";
 import { MOD_KEY } from "../lib/platform";
 import { usePrefs } from "../lib/prefs";
-import { instanceState, useActiveAccount, useActiveInstance, useAutoMemory, usePick, useStore, type Page } from "../store";
+import { IMPORT_PACK, JAVA_DOWNLOAD, SHARED_FILES, STORAGE_MIGRATION, findInstance, instanceState, useActiveAccount, useActiveInstance, useAutoMemory, usePick, useStore, type Page } from "../store";
 import { t } from "../lib/i18n";
 
 const NAV: { page: Page; label: string; icon: IconName; key: string }[] = [
@@ -144,7 +144,7 @@ function RoomSegment() {
 /** The current world on its strip of ground, startable from any page but
     home, where the stage already carries the start button. */
 function CurrentWorld() {
-  const s = usePick((s) => ({ install: s.install, installQueue: s.installQueue, running: s.running,
+  const s = usePick((s) => ({ install: s.install, installQueue: s.installQueue, launchQueue: s.launchQueue, running: s.running,
     runningIds: s.runningIds, launchPending: s.launchPending, setPage: s.setPage, primaryAction: s.primaryAction, stopping: s.stopping }));
   const instance = useActiveInstance();
   const biome = useBiome(instance?.id ?? "");
@@ -270,18 +270,31 @@ function TaskPanel({ onClose }: { onClose: () => void }) {
     install: s.install,
     installQueue: s.installQueue,
     unqueueInstall: s.unqueueInstall,
-    fileBusy: s.fileBusy,
-    operationTask: s.operationTask,
+    operations: s.operations,
+    cancelOperation: s.cancelOperation,
+    remoteProgress: s.remoteProgress,
+    finishing: s.finishing,
     runningIds: s.runningIds,
     launchPending: s.launchPending,
+    launchStage: s.launchStage,
+    cancelLaunch: s.cancelLaunch,
     instances: s.instances,
+    serverProjects: s.serverProjects,
     cancelInstall: s.cancelInstall,
     primaryAction: s.primaryAction,
     openLogs: s.openLogs,
-    run: s.run,
     stopping: s.stopping,
   }));
-  const nameOf = (id: string) => s.instances.find((i) => i.id === id)?.name ?? t("世界", "Worlds");
+  const nameOf = (id: string) => findInstance(s, id)?.name ?? t("世界", "Worlds");
+  const operationLabel = (key: string) => {
+    if (key === IMPORT_PACK) return t("正在导入整合包或游戏…", "Importing a modpack or game…");
+    if (key === JAVA_DOWNLOAD) return t("正在准备 Java…", "Getting Java ready…");
+    if (key === SHARED_FILES) return t("正在清理文件…", "Cleaning up files…");
+    if (key === STORAGE_MIGRATION) return t("正在迁移数据目录…", "Moving the data folder…");
+    const upload = s.remoteProgress[key];
+    if (upload) return `${nameOf(key)} · ${upload.stage}`;
+    return t(`正在处理「${nameOf(key)}」的文件…`, `Working on files of ${nameOf(key)}…`);
+  };
   const ratio = s.install ? progressRatio(s.install.done, s.install.total, s.install.bytes, s.install.totalBytes) : null;
   return (
     <div className="task-panel" role="dialog" aria-label={t("任务", "Tasks")} onKeyDown={(e) => e.key === "Escape" && onClose()}>
@@ -313,23 +326,33 @@ function TaskPanel({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
       ))}
-      {s.fileBusy && (
-        <div className="task-row">
+      {Object.entries(s.operations).map(([key, operation]) => (
+        <div key={key} className="task-row">
           <span className="spinner" />
-          <span style={{ flex: 1 }}>{t("正在处理文件或下载内容…", "Working on files or downloading content…")}</span>
-          {s.operationTask && (
-            <Button size="sm" variant="ghost" onClick={() => void s.run("cancel_task", { taskId: s.operationTask })}>
-              {t("取消", "Cancel")}
+          <span className="truncate" style={{ flex: 1 }}>{operationLabel(key)}</span>
+          {operation.task && (
+            <Button size="sm" variant="ghost" disabled={operation.cancelling} onClick={() => s.cancelOperation(key)}>
+              {operation.cancelling ? t("正在取消…", "Cancelling…") : t("取消", "Cancel")}
             </Button>
           )}
         </div>
-      )}
+      ))}
+      {s.finishing.map((id) => (
+        <div key={id} className="task-row">
+          <span className="spinner" />
+          <span className="truncate" style={{ flex: 1 }}>{t(`正在备份「${nameOf(id)}」的存档…`, `Backing up saves of ${nameOf(id)}…`)}</span>
+        </div>
+      ))}
       {s.launchPending && (
         <div className="task-row">
           <span className="status tone-warn pulse" />
           <span className="truncate" style={{ flex: 1 }}>
             {t("正在启动 ", "Starting ")}{nameOf(s.launchPending)}
+            {s.launchStage && <span className="faint"> · {launchStageLabel(s.launchStage)}</span>}
           </span>
+          <Button size="sm" variant="ghost" disabled={s.stopping.includes(s.launchPending)} onClick={() => s.launchPending && s.cancelLaunch(s.launchPending)}>
+            {s.stopping.includes(s.launchPending) ? t("正在取消…", "Cancelling…") : t("取消", "Cancel")}
+          </Button>
         </div>
       )}
       {s.runningIds.map((id) => (
@@ -356,7 +379,8 @@ export function StatusBar() {
   const runningCount = useStore((s) => s.runningIds.length);
   const launchPending = useStore((s) => s.launchPending);
   const queued = useStore((s) => s.installQueue.length);
-  const fileBusy = useStore((s) => s.fileBusy);
+  const working = useStore((s) => Object.keys(s.operations).length);
+  const backingUp = useStore((s) => s.finishing.length);
   const instances = useStore((s) => s.instances);
   const settings = useStore((s) => s.settings);
   const appInfo = useStore((s) => s.appInfo);
@@ -398,11 +422,11 @@ export function StatusBar() {
         <span className="dim">{t("· 查看日志", "· show log")}</span>
       </button>
     );
-  } else if (fileBusy) {
+  } else if (working || backingUp) {
     task = (
       <div className="status-seg">
         <span className="spinner" />
-        {t("正在处理文件…", "Working on files…")}
+        {working ? t("正在处理文件…", "Working on files…") : t("正在备份存档…", "Backing up saves…")}
       </div>
     );
   } else {
@@ -426,7 +450,7 @@ export function StatusBar() {
         : `${settings.memoryMb}`;
   const source = t(`${settings.downloadSource === "bmclapi" ? "BMCLAPI" : "官方"} · ${settings.maxConcurrentDownloads} 并发`, `${settings.downloadSource === "bmclapi" ? "BMCLAPI" : "Official"} · ${settings.maxConcurrentDownloads} parallel`);
   const platform = `${appInfo.platform}-${appInfo.arch}`;
-  const activity = (install ? 1 : 0) + queued + (fileBusy ? 1 : 0) + runningCount + (launchPending ? 1 : 0);
+  const activity = (install ? 1 : 0) + queued + working + backingUp + runningCount + (launchPending ? 1 : 0);
   return (
     <footer className="statusbar">
       {task}

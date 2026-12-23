@@ -14,9 +14,16 @@ export type {
   ToastKind,
 } from "./types";
 export {
+  IMPORT_PACK,
+  JAVA_DOWNLOAD,
+  SHARED_FILES,
+  STORAGE_MIGRATION,
+  anyBusy,
+  anyWork,
   findInstance,
   hasOwner,
   instanceState,
+  isBusy,
   overlayOpen,
   useActiveAccount,
   useActiveInstance,

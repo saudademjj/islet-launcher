@@ -9,11 +9,11 @@ import { BrandMark, Sign } from "../../components/Pixel";
 import { Button, Empty, Input, Segmented, Switch } from "../../components/ui";
 import { useModIcons } from "../../lib/contentIcons";
 import { formatBytes, formatRelative, loaderLabel } from "../../lib/format";
-import { isEnglish, t } from "../../lib/i18n";
-import { findModName, zhDescription, type ModName } from "../../lib/modNames";
+import { isEnglish, locale, t } from "../../lib/i18n";
+import { chineseNames, findModName, zhDescription, type ModName } from "../../lib/modNames";
 import { SMALL_PX } from "../../lib/pixelScale";
 import { matchItem, queryWords } from "../../lib/search";
-import { usePick } from "../../store";
+import { usePick, useStore } from "../../store";
 import { isPluginServer, NeedsLoader, OperationLine } from "./shared";
 
 type ModFilter = "all" | "updates" | "disabled" | "broken";
@@ -29,7 +29,7 @@ function fileTitle(name: string): string {
 type ModRow = { mod: LocalMod; info?: ModInsight; meta?: ModMeta; named?: ModName; title: string };
 
 /** Mod names sort the way they read, numbers by value. */
-const titleOrder = new Intl.Collator(isEnglish ? "en" : "zh-Hans-CN", { numeric: true, sensitivity: "base" });
+const titleOrder = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
 
 /** How long the latest install or update stays offered for undoing. */
 const UNDO_DAYS = 7;
@@ -47,7 +47,7 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
     openModal: s.openModal,
   }));
   const [filter, setFilter] = useState<ModFilter>("all");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => useStore.getState().modFilter);
   const deferredQuery = useDeferredValue(query);
   // Selection mode: several mods on, off, updated or removed at once.
   const [picked, setPicked] = useState<Set<string> | null>(null);
@@ -181,7 +181,7 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
       const hasIssue = audits.get(row.mod.name)?.hasIssue ?? false;
       return (
         (filter === "all" || (filter === "updates" ? !!row.info?.update : filter === "broken" ? hasIssue : !row.mod.enabled)) &&
-        (words.length === 0 || !!matchItem(row.title, [row.mod.name, row.named?.zh ?? "", row.meta?.id ?? ""], words))
+        (words.length === 0 || !!matchItem(row.title, [row.mod.name, ...(row.named ? chineseNames(row.named) : []), row.meta?.id ?? ""], words))
       );
     });
   }, [rows, audits, filter, deferredQuery]);
@@ -313,7 +313,7 @@ export function ModsTab({ instance, busy, browse }: { instance: Instance; busy: 
             </Button>
           </div>
         </div>
-        <OperationLine />
+        <OperationLine id={instance.id} />
         {s.mods.length > 0 && (
           <div className="row wrap">
             <Segmented

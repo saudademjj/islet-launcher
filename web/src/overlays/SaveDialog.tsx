@@ -7,15 +7,15 @@ import { Modal } from "../components/overlay";
 import { Button, Identicon, Input } from "../components/ui";
 import { formatBytes, formatRelative } from "../lib/format";
 import { useWorlds } from "../lib/worlds";
-import { usePick, useStore } from "../store";
-import { isEnglish, t } from "../lib/i18n";
+import { usePick, useStore, isBusy } from "../store";
+import { locale, t } from "../lib/i18n";
 
 /** One save of a world, the way the game's "Edit World" screen offers it:
     rename, back up and restore, export, its datapacks, and removal. */
 export function SaveDialog({ id, folder }: { id: string; folder: string }) {
   const s = usePick((s) => ({
     instance: s.instances.find((i) => i.id === id) ?? null,
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, id),
     gameBusy: s.runningIds.includes(id) || s.launchPending === id || s.install?.instanceId === id,
     account: s.settings.activeAccountId,
     filesChanged: s.filesChanged,
@@ -213,7 +213,7 @@ export function SaveDialog({ id, folder }: { id: string; folder: string }) {
                   <div key={backup.path} className="list-row">
                     <Icon name="archive" className="faint" />
                     <div className="col fill gap-2">
-                      <span style={{ fontWeight: 600 }}>{new Date(backup.createdMs).toLocaleString(isEnglish ? "en-US" : "zh-CN", { hour12: false })}</span>
+                      <span style={{ fontWeight: 600 }}>{new Date(backup.createdMs).toLocaleString(locale, { hour12: false })}</span>
                       <span className="faint" style={{ fontSize: "var(--text-xs)" }}>
                         <span className="mono">{formatBytes(backup.bytes)}</span>
                         {backup.auto ? t(" · 自动", " · Auto") : t(" · 手动", " · Manual")}

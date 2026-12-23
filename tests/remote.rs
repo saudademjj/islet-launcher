@@ -79,7 +79,7 @@ fn operation(events: &Receiver<UiEvent>, runtime: &tokio::runtime::Runtime) -> S
             println!("  {stage} {done}/{total}");
             None
         }
-        UiEvent::OperationComplete(result) => Some(result.unwrap_or_else(|error| panic!("operation failed: {error:?}"))),
+        UiEvent::OperationComplete { result, .. } => Some(result.unwrap_or_else(|error| panic!("operation failed: {error:?}"))),
         _ => None,
     })
 }
@@ -195,8 +195,32 @@ fn deploy_manage_update_and_join() {
     let properties = std::fs::read_to_string(host_dir.join("server.properties")).unwrap();
     std::fs::write(host_dir.join("server.properties"), properties.replace("motd=", "motd=kept-by-host ")).unwrap();
     std::fs::write(host_dir.join("mods/stale.jar"), b"old").unwrap();
+
+    // An update that fails halfway: a plugin that can't be moved out of the
+    // way. The old server is whole again, and runs.
+    let allow = |mode: &str, dir: &Path| assert!(Command::new("chmod").arg(mode).arg(dir).status().unwrap().success());
+    let plugins = host_dir.join("plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::write(plugins.join("stuck.jar"), b"old").unwrap();
+    allow("555", &plugins);
+    services.file_operation(&world.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
+    let error = wait(&events, &runtime, "the failed update", Duration::from_secs(10 * 60), |event| match event {
+        UiEvent::OperationComplete { result, .. } => Some(result.unwrap_err()),
+        _ => None,
+    });
+    println!("failed update: {error:?}");
+    assert!(error.message.contains("已经恢复成原来的服务器"), "{error:?}");
+    assert!(host_dir.join("mods/stale.jar").exists());
+    assert!(runtime.block_on(services.remote_status(&world.id)).unwrap().state.running);
+    allow("755", &plugins);
+    std::fs::remove_dir_all(&plugins).unwrap();
+
+    // As if another game version ran there: its world is copied first.
+    std::fs::write(host_dir.join(".islet/version"), "1.0\n").unwrap();
     services.file_operation(&world.id, FileOperation::DeployServer { options: DeployOptions { accept_eula: true, world: None } }).unwrap();
     println!("update: {}", operation(&events, &runtime));
+    let backups = runtime.block_on(services.remote_status(&world.id)).unwrap().state.backups;
+    assert!(backups.iter().any(|(name, _)| name.starts_with("backups/world-update-")), "{backups:?}");
     assert!(std::fs::read_to_string(host_dir.join("server.properties")).unwrap().contains("kept-by-host"));
     assert!(host_dir.join("world/level.dat").exists());
     assert!(!host_dir.join("mods/stale.jar").exists(), "mods are replaced, not merged");
@@ -361,8 +385,7 @@ fn large_loopback_upload_handles_backpressure_and_early_exit() {
         f.sync_all().unwrap();
     }
 
-    // Also prepare a 64 MiB gzipped tar archive to exercise the real `tar -xzf -`
-    // unpack path (where `tar` may exit 0 right after seeing the gzip trailer).
+    // Also prepare a 64 MiB gzipped tar archive for a real upload and unpack.
     let archive_src = root.path().join("archive-src");
     let archive_path = root.path().join("archive.tar.gz");
     std::fs::create_dir_all(&archive_src).unwrap();
@@ -394,22 +417,49 @@ fn large_loopback_upload_handles_backpressure_and_early_exit() {
         assert!(output.stderr.contains("warn-219"), "stderr truncated: {}", output.stderr);
         assert_eq!(last_progress.load(std::sync::atomic::Ordering::Relaxed), total_bytes);
 
-        // 2. Real `tar -xzf -` archive upload on loopback.
+        // 2. A real archive: it arrives and unpacks beside the server's files,
+        //    which only the switch afterwards touches.
         let unpack_dir = root.path().join("unpacked");
+        let dir = unpack_dir.display().to_string();
+        let uploads = || std::fs::read_dir(unpack_dir.join(".islet")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("deploy-")).count();
+        std::fs::create_dir_all(&unpack_dir).unwrap();
+        std::fs::write(unpack_dir.join("start.sh"), "old").unwrap();
+        let probe = session.run(&islet::core::remote::probe_script(&dir)).await.unwrap();
+        let deploy = islet::core::remote::Deploy::new(&dir, &islet::core::remote::parse_probe(&probe.stdout));
         let tar_progress = |_: u64| {};
-        let tar_out = tokio::time::timeout(
-            Duration::from_secs(30),
-            session.upload(
-                &islet::core::remote::unpack_script(&unpack_dir.display().to_string(), false),
-                &archive_path,
-                &tar_progress,
-            ),
-        )
-        .await
-        .expect("tar loopback upload timed out")
-        .unwrap();
-        assert!(tar_out.ok(), "tar unpack failed: {tar_out:?}");
+        let archive_size = std::fs::metadata(&archive_path).unwrap().len();
+        let send = async |size: u64| {
+            tokio::time::timeout(Duration::from_secs(30), session.upload(&deploy.receive(size), &archive_path, &tar_progress))
+                .await
+                .expect("archive upload timed out")
+                .unwrap()
+        };
+        // One that isn't the size it should be is refused, and can be cleared.
+        assert!(!send(archive_size + 1).await.ok());
+        assert_eq!(uploads(), 1);
+        assert!(session.run(&deploy.discard()).await.unwrap().ok());
+        assert_eq!(uploads(), 0);
+
+        let sent = send(archive_size).await;
+        assert!(sent.ok(), "upload failed: {sent:?}");
+        let unpacked = session.run(&deploy.unpack()).await.unwrap();
+        assert!(unpacked.ok(), "unpack failed: {unpacked:?}");
+        assert_eq!(std::fs::read_to_string(unpack_dir.join("start.sh")).unwrap(), "old");
+        let begun = session.run(&deploy.begin(false, "true")).await.unwrap();
+        assert!(begun.ok(), "{begun:?}");
+        let ended = loop {
+            let seen = session.run(&deploy.look(false)).await.unwrap();
+            let switch = islet::core::remote::parse_switch(&seen.stdout);
+            if switch.ended.is_some() {
+                break switch;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        };
+        assert_eq!(ended.ended, Some(islet::core::remote::Ended::Ok), "{ended:?}");
+        assert!(session.run(&deploy.discard()).await.unwrap().ok());
         assert_eq!(std::fs::metadata(unpack_dir.join("blob.bin")).unwrap().len(), total_bytes);
+        assert_eq!(std::fs::read_to_string(unpack_dir.join("start.sh")).unwrap(), "#!/bin/sh\n");
+        assert_eq!(uploads(), 0);
 
         // 3. Remote exits early with a non-zero status while the send window is
         //    under heavy pressure: must not hang and must preserve remote stderr.

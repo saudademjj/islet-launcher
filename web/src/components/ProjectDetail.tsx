@@ -27,7 +27,7 @@ function render(details: ProjectDetails): Promise<string> {
 /** A search result opened up: description, gallery and links, with the
  *  newest compatible version one click away. */
 export function ProjectDetail({ project, kind, glyph, busy, onInstall, onBack, pick }: { project: ModProject; kind: ContentKind; glyph: IconName; busy: boolean; onInstall: (version: string) => void; onBack: () => void; /** Versions listed by the caller (modpacks), instead of the store's. */ pick?: { loading: boolean; newest: { id: string; version_number: string } | null } }) {
-  const s = usePick((s) => ({ versions: s.modVersions, activeId: s.settings.activeInstanceId, manageId: s.modal?.kind === "manage" ? s.modal.id : null, installMod: s.installMod, openUrl: s.openUrl, fileBusy: s.fileBusy }));
+  const s = usePick((s) => ({ versions: s.modVersions, activeId: s.settings.activeInstanceId, manageId: s.modal?.kind === "manage" ? s.modal.id : null, installMod: s.installMod, openUrl: s.openUrl }));
   const [details, setDetails] = useState<ProjectDetails | null>(null);
   const [html, setHtml] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +94,7 @@ export function ProjectDetail({ project, kind, glyph, busy, onInstall, onBack, p
           </span>
         </div>
         {instanceId && (
-          <Button variant="primary" icon="download" disabled={busy || s.fileBusy || !newest} onClick={() => newest && onInstall(newest.id)}>
+          <Button variant="primary" icon="download" disabled={busy || !newest} onClick={() => newest && onInstall(newest.id)}>
             {versions?.loading ? t("正在获取版本…", "Loading versions…") : newest ? t(`安装 ${newest.version_number}`, `Install ${newest.version_number}`) : t("没有兼容版本", "No compatible version")}
           </Button>
         )}

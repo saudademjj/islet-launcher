@@ -1,16 +1,16 @@
 import { Modal } from "../components/overlay";
 import { Button, Notice } from "../components/ui";
 import type { ServerModCheck } from "../api/types";
-import { usePick, useStore } from "../store";
+import { usePick, isBusy } from "../store";
 import { t } from "../lib/i18n";
 
 /** Before joining a server made with Islet: the mods it runs that this
     world lacks, fetched in one go so the server doesn't turn the player away. */
 export function ServerModsDialog({ id, address, check }: { id: string; address: string; check: ServerModCheck }) {
   const s = usePick((s) => ({
-    fileBusy: s.fileBusy,
+    fileBusy: isBusy(s, id),
     closeModal: s.closeModal,
-    fileOperation: s.fileOperation,
+    fixServerMods: s.fixServerMods,
     launchInstance: s.launchInstance,
   }));
   const join = () => {
@@ -20,8 +20,7 @@ export function ServerModsDialog({ id, address, check }: { id: string; address: 
   const fix = () => {
     if (s.fileBusy) return;
     s.closeModal();
-    useStore.setState({ joinAfterFix: { id, address } });
-    void s.fileOperation(id, { kind: "fixServerMods", address });
+    void s.fixServerMods(id, address);
   };
   const shown = check.missing.slice(0, 12);
   return (

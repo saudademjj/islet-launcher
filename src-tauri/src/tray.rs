@@ -1,7 +1,7 @@
 //! Native tray and the lifetime of background work. Read current services
 //! on every action so moving the data directory does not leave stale paths.
 use crate::LauncherState;
-use islet::core::i18n::{english, pick};
+use islet::core::i18n::{Language, language, pick};
 use islet::services::{Activity, UiEvent};
 use std::sync::{
     Mutex,
@@ -35,7 +35,7 @@ struct TrayState {
 
 #[derive(PartialEq, Eq, Clone)]
 struct View {
-    english: bool,
+    language: Language,
     activity: Activity,
     games: usize,
     world: Option<String>,
@@ -230,7 +230,7 @@ pub(crate) fn refresh(app: &AppHandle) {
     let services = app.state::<LauncherState>().services();
     let settings = services.settings.get();
     let view = View {
-        english: english(),
+        language: language(),
         activity: services.activity(),
         games: services.running_instance_ids().len(),
         world: settings

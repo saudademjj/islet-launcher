@@ -53,7 +53,7 @@ impl Waiter {
 
     fn operation(&self) -> String {
         self.until("the operation", Duration::from_secs(20 * 60), |event| match event {
-            UiEvent::OperationComplete(result) => Some(result.unwrap_or_else(|error| panic!("operation failed: {error:?}"))),
+            UiEvent::OperationComplete { result, .. } => Some(result.unwrap_or_else(|error| panic!("operation failed: {error:?}"))),
             _ => None,
         })
     }

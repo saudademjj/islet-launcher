@@ -164,22 +164,23 @@ pub async fn list_worlds(state: State<'_, LauncherState>, id: String) -> CmdResu
     .await
 }
 
-/// File work runs in the background and ends with an `operationComplete` event.
+/// File work runs in the background and ends with an `operationComplete`
+/// event. Returns a task id when it can be cancelled.
 #[tauri::command]
 pub async fn file_operation(
     state: State<'_, LauncherState>,
     id: Option<String>,
     operation: FileOperation,
-) -> CmdResult<()> {
+) -> CmdResult<Option<String>> {
     let operation = blocking(move || authorize_operation(operation)).await?;
     // Importing creates a new instance, so it locks a placeholder id.
-    let id = id.unwrap_or_else(|| "import-pack".into());
-    state
+    let id = id.unwrap_or_else(|| islet::services::IMPORT_PACK.into());
+    let task = state
         .services()
         .file_operation(&id, operation)
         .map_err(fail)?;
     crate::tray::wake_watcher();
-    Ok(())
+    Ok(task)
 }
 
 fn authorize_operation(mut operation: FileOperation) -> islet::core::error::AppResult<FileOperation> {
@@ -294,8 +295,11 @@ pub async fn modpack_update(state: State<'_, LauncherState>, id: String) -> CmdR
 #[tauri::command]
 pub async fn set_resource_packs(state: State<'_, LauncherState>, id: String, packs: Vec<String>) -> CmdResult<()> {
     let services = state.services();
-    services.ensure_idle(&id).map_err(fail)?;
-    blocking(move || core_content::set_resource_packs(&services.paths, &id, &packs)).await
+    blocking(move || {
+        let _busy = services.claim(&id)?;
+        core_content::set_resource_packs(&services.paths, &id, &packs)
+    })
+    .await
 }
 
 /// Modpacks on Modrinth or CurseForge, optionally for one Minecraft version,

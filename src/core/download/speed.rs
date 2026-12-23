@@ -70,8 +70,7 @@ pub async fn fastest_first(
 /// failed or offers a file of another size (an error page, say).
 async fn probe(client: &reqwest::Client, url: &str, size: Option<u64>, deadline: tokio::time::Instant) -> f64 {
     let started = Instant::now();
-    let request = client
-        .get(url)
+    let request = crate::core::net::get(client, url)
         .header(reqwest::header::RANGE, format!("bytes=0-{}", PROBE_BYTES - 1));
     let Ok(Ok(response)) = tokio::time::timeout_at(deadline, request.send()).await else {
         return 0.0;

@@ -107,6 +107,12 @@ export function stageLabel(stage: string): string {
   }
 }
 
+/** What a launch is waiting for, with the bytes when something downloads. */
+export function launchStageLabel({ stage, done, total }: { stage: string; done: number; total: number }): string {
+  if (total > 0) return `${stage} · ${formatBytes(done)} / ${formatBytes(total)}`;
+  return done > 0 ? `${stage} · ${formatBytes(done)}` : `${stage}…`;
+}
+
 /** Byte progress when sizes are known, else file count; null while unknown. */
 export function progressRatio(done: number, total: number, bytes: number, totalBytes: number): number | null {
   if (totalBytes > 0) return Math.min(1, bytes / totalBytes);

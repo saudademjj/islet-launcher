@@ -1,4 +1,4 @@
-use crate::core::download::{DownloadProgress, DownloadTask, download_all};
+use crate::core::download::{DownloadProgress, DownloadTask, download_all, unless_cancelled};
 use crate::core::error::{AppError, AppResult};
 use crate::core::java::detect::{self, JavaInstallation};
 use crate::core::paths::AppPaths;
@@ -176,6 +176,13 @@ pub async fn ensure_java_with_source(
     report: Option<JavaProgress>,
     source: DownloadSource,
 ) -> AppResult<JavaInstallation> {
+    if let Some(java) = find_installed_java(paths, major, override_path, arch, cancel).await? {
+        return Ok(java);
+    }
+    // Two worlds can need the same runtime at once. One installs it; the
+    // others wait here and then find it installed.
+    static INSTALLING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _installing = unless_cancelled(cancel, async { Ok(INSTALLING.lock().await) }).await?;
     if let Some(java) = find_installed_java(paths, major, override_path, arch, cancel).await? {
         return Ok(java);
     }

@@ -13,7 +13,7 @@ import { MOD_KEY } from "../lib/platform";
 import { usePrefs } from "../lib/prefs";
 import { matchItem, queryWords } from "../lib/search";
 import { Toolbar } from "../layout/Shell";
-import { usePick, useStore } from "../store";
+import { usePick, useStore, anyBusy } from "../store";
 import { LanguageRow, LeaveQuestion, Presets, REPOSITORY, SECTIONS, Section, THEMES, ThemePreview } from "./settings/shared";
 import { StorageSection } from "./settings/StorageSection";
 import { UpdateRows } from "./settings/UpdateRows";
@@ -67,7 +67,7 @@ export function SettingsPage() {
     settings: s.settings,
     appInfo: s.appInfo,
     systemMemory: s.systemMemory,
-    fileBusy: s.fileBusy,
+    fileBusy: anyBusy(s),
     showAzureHelp: s.showAzureHelp,
     loginConfigured: s.loginConfigured,
     reduceMotion: s.reduceMotion,

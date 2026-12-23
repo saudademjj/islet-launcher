@@ -5,7 +5,7 @@ import type { GameOptions, Instance } from "../api/types";
 import { Button, Segmented, Slider, Switch } from "../components/ui";
 import { useFormGuard } from "../lib/formGuard";
 import { usePick } from "../store";
-import { t } from "../lib/i18n";
+import { isEnglish, isTraditional, LANGUAGE_NAMES, t } from "../lib/i18n";
 
 interface Form {
   lang: string;
@@ -19,16 +19,16 @@ interface Form {
 }
 
 const LANGUAGES = [
-  { value: "zh_cn", label: t("简体中文", "简体中文") },
-  { value: "zh_tw", label: t("繁體中文", "繁體中文") },
-  { value: "en_us", label: "English" },
-  { value: "ja_jp", label: t("日本語", "日本語") },
+  { value: "zh_cn", label: LANGUAGE_NAMES.simplified },
+  { value: "zh_tw", label: LANGUAGE_NAMES.traditional },
+  { value: "en_us", label: LANGUAGE_NAMES.english },
+  { value: "ja_jp", label: LANGUAGE_NAMES.japanese },
 ];
 
 /** The game's defaults for options the file does not set. */
 function toForm(options: GameOptions, autoChinese: boolean): Form {
   return {
-    lang: options.lang ?? (autoChinese ? "zh_cn" : "en_us"),
+    lang: options.lang ?? (!autoChinese || isEnglish ? "en_us" : isTraditional ? "zh_tw" : "zh_cn"),
     renderDistance: options.renderDistance ?? 12,
     maxFps: options.maxFps ?? 120,
     guiScale: options.guiScale ?? 0,

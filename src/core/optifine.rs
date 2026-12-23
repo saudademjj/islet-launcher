@@ -198,6 +198,17 @@ pub async fn install_local_vanilla(
     validate_local_jar(&staged_jar)?;
     let base: crate::core::mojang::version::VersionJson =
         serde_json::from_slice(&std::fs::read(paths.version_json(&instance.version_id))?)?;
+    let java = crate::core::java::runtime::ensure_java(
+        client,
+        paths,
+        17,
+        None,
+        crate::core::platform::normalize_arch(std::env::consts::ARCH),
+        cancel,
+        None,
+    )
+    .await?;
+    let turn = crate::core::loaders::installer_turn(cancel).await?;
     let dir = paths.version_cache_dir(&base.id);
     std::fs::create_dir_all(&dir)?;
     crate::core::util::atomic_write(&dir.join(format!("{}.json", base.id)), &serde_json::to_vec(&base)?)?;
@@ -212,16 +223,6 @@ pub async fn install_local_vanilla(
         &helper,
         br#"class InstallOptiFine { public static void main(String[] a) throws Exception { Class.forName("optifine.Installer").getMethod("doInstall", java.io.File.class).invoke(null, new java.io.File(a[0])); } }"#,
     )?;
-    let java = crate::core::java::runtime::ensure_java(
-        client,
-        paths,
-        17,
-        None,
-        crate::core::platform::normalize_arch(std::env::consts::ARCH),
-        cancel,
-        None,
-    )
-    .await?;
     let mut command = tokio::process::Command::from(crate::core::platform::quiet_command(&java.path));
     command
         .args(["-Djava.awt.headless=true", "-cp"])
@@ -258,6 +259,7 @@ pub async fn install_local_vanilla(
         )
     })?;
     let overlay: crate::core::mojang::version::VersionJson = serde_json::from_slice(&std::fs::read(profile)?)?;
+    drop(turn);
     let merged = crate::core::loaders::merge(&base, overlay)?;
     crate::core::util::atomic_write(&instance_dir.join("launch-version.json"), &serde_json::to_vec_pretty(&merged)?)?;
     if selected {

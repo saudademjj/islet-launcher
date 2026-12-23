@@ -544,7 +544,7 @@ async fn attempt_download_inner(
         }
     }
 
-    let mut request = client.get(url);
+    let mut request = crate::core::net::get(client, url);
     if partial.len > 0 {
         request = request
             .header(reqwest::header::RANGE, format!("bytes={}-", partial.len))
@@ -839,7 +839,16 @@ impl Partial {
     }
 }
 
-pub(super) fn cancelled_error() -> AppError {
+/// Waits for `future` unless `cancel` comes first, which drops it.
+pub(crate) async fn unless_cancelled<T>(cancel: &CancellationToken, future: impl Future<Output = AppResult<T>>) -> AppResult<T> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => Err(cancelled_error()),
+        result = future => result,
+    }
+}
+
+pub(crate) fn cancelled_error() -> AppError {
     AppError::new("cancelled", crate::core::i18n::pick("操作已取消。", "Cancelled."))
 }
 

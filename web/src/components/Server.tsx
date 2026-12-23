@@ -96,6 +96,7 @@ export function JoinButton({ instance, server, onJoin, size = "sm" }: { instance
     busy: s.runningIds.includes(instance.id) || s.launchPending != null || s.install?.instanceId === instance.id,
     install: s.install,
     installQueue: s.installQueue,
+    launchQueue: s.launchQueue,
     running: s.running,
     runningIds: s.runningIds,
     launchPending: s.launchPending,

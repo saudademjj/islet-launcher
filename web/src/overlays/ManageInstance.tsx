@@ -12,7 +12,7 @@ import { normal } from "../lib/motion";
 import { SMALL_PX } from "../lib/pixelScale";
 import { useShots } from "../lib/screenshots";
 import { useServers } from "../lib/servers";
-import { findInstance, usePick, useStore, type ManageTab } from "../store";
+import { findInstance, usePick, useStore, type ManageTab, isBusy } from "../store";
 import { BrowseTab } from "./manage/BrowseTab";
 import { GeneralTab } from "./manage/GeneralTab";
 import { ModsTab } from "./manage/ModsTab";
@@ -28,7 +28,7 @@ export function ManageInstance({ id, tab }: { id: string; tab: ManageTab }) {
   const s = usePick((s) => ({
     instance: findInstance(s, id),
     modCount: s.localMods.length,
-    busy: s.fileBusy || s.runningIds.includes(id) || s.launchPending === id || s.install?.instanceId === id,
+    busy: isBusy(s, id) || s.runningIds.includes(id) || s.launchPending === id || s.install?.instanceId === id,
     closeModal: s.closeModal,
     leaving: s.leaving,
     leave: s.leave,
